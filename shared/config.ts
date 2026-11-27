@@ -45,13 +45,15 @@ export const STALL_SPACING = 6.5; // m giữa hai sạp
 export const STALL_OFFSET_X = 8.6; // tâm sạp cách giữa lối đi
 export const STREET_HALF_WIDTH = 5.2; // nửa bề rộng lối đi lát gạch
 
-/** Vùng người chơi được đi (server kiểm tra). */
-export const BOUNDS = {
-  minX: -6.2,
-  maxX: 6.2,
-  minZ: -6,
-  maxZ: (STALLS_PER_SIDE - 1) * STALL_SPACING + 6,
-};
+export interface Bounds { minX: number; maxX: number; minZ: number; maxZ: number }
+
+/** Vùng người chơi được đi (server kiểm tra), theo số hàng sạp hiện có. */
+export function boundsForRows(rows: number): Bounds {
+  return { minX: -6.2, maxX: 6.2, minZ: -6, maxZ: (rows - 1) * STALL_SPACING + 6 };
+}
+
+/** Vùng đi mặc định (12 hàng). Server/client dùng boundsForRows(catalog.rows) khi đã có catalog. */
+export const BOUNDS: Bounds = boundsForRows(STALLS_PER_SIDE);
 
 // ---- Trang phục / ngoại hình ----
 // Mọi lựa chọn là CHỈ SỐ vào bảng dưới đây → mỗi trường chỉ 1 byte trên mạng,
@@ -119,46 +121,7 @@ export function randomLook(): Look {
   return look;
 }
 
-const STALL_NAMES = [
-  "SẠP CỦA TRAVIS TRƯỜNG", "SẠP CỦA ANH NGÔ TUẤN", "IPHONE & ĐIỆN THOẠI", "DNIC STORE",
-  "LAPTOP CŨ GIÁ TỐT", "PHỤ KIỆN MINH ANH", "TAI NGHE & LOA", "SẠP THANH NGỌC",
-  "MÁY ẢNH CŨ", "ĐỒNG HỒ THÔNG MINH", "BÀN PHÍM CƠ", "SẠC & CÁP", "MACBOOK ZIN",
-  "SẠP CHỊ HƯƠNG", "GAMING GEAR", "ỐP LƯNG XINH", "MÁY TÍNH BẢNG", "LINH KIỆN PC",
-  "SẠP BẢO NAM", "MÀN HÌNH CŨ", "ĐIỆN THOẠI CỔ", "SẠP CÔ BA", "LOA BLUETOOTH", "CHUỘT & PAD",
-];
-
 export const AWNING_COLORS = [0xf0735a, 0x4f8fe8, 0x3fb57b, 0xf2b33d, 0x2fb5c2, 0xe85d9a];
-
-export interface StallDef {
-  id: number;
-  x: number;
-  z: number;
-  /** -1 = bên trái (x âm), 1 = bên phải */
-  side: -1 | 1;
-  name: string;
-  code: string;
-  awning: number;
-}
-
-export const STALLS: StallDef[] = (() => {
-  const list: StallDef[] = [];
-  let id = 0;
-  for (const side of [-1, 1] as const) {
-    for (let i = 0; i < STALLS_PER_SIDE; i++) {
-      list.push({
-        id,
-        x: side * STALL_OFFSET_X,
-        z: i * STALL_SPACING,
-        side,
-        name: STALL_NAMES[id % STALL_NAMES.length],
-        code: `${side < 0 ? "A" : "B"}${String(i + 1).padStart(2, "0")}`,
-        awning: AWNING_COLORS[(id * 7 + side + 6) % AWNING_COLORS.length],
-      });
-      id++;
-    }
-  }
-  return list;
-})();
 
 export function clamp(v: number, lo: number, hi: number) {
   return v < lo ? lo : v > hi ? hi : v;

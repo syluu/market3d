@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { cleanupOrphans } from "./cleanup.ts";
-import { PUBLIC_BUCKET } from "../imageStore.ts";
+import { PENDING_BUCKET, PUBLIC_BUCKET } from "../imageStore.ts";
 import { createTestDb, type TestDb } from "../test/db.ts";
 import { MemoryImageStore } from "../test/imageStore.ts";
 import { seedSellers } from "../test/seller.ts";
@@ -54,3 +54,18 @@ describe("cleanupOrphans", () => {
     expect(store.has(PUBLIC_BUCKET, "stalls/9/menu/0.webp")).toBe(true);
   });
 });
+
+  it("bucket pending: xóa bản chờ cũ không còn ai tham chiếu; giữ bản đang chờ (cả _s) và file mới; sạp đã gỡ thì xóa", async () => {
+    await db.sql`update stalls set banner_pending_path = 'stalls/1/banner/p.webp' where id = ${stall}`;
+    await db.sql`update stalls set banner_pending_path = 'stalls/2/banner/g.webp', deleted_at = now() where id = ${stall2}`;
+    for (const k of ["stalls/1/banner/p.webp", "stalls/1/banner/p_s.webp", "stalls/1/banner/old.webp", "stalls/1/banner/old_s.webp", "stalls/2/banner/g.webp"]) {
+      store.put(PENDING_BUCKET, k, 10, OLD);
+    }
+    store.put(PENDING_BUCKET, "stalls/1/banner/new.webp", 10, new Date()); // vừa upload, chưa confirm
+    const r = await cleanupOrphans(db.sql, store);
+    expect(r.pending.removed.sort()).toEqual(["stalls/1/banner/old.webp", "stalls/1/banner/old_s.webp", "stalls/2/banner/g.webp"]);
+    expect(r.pending.scanned).toBe(6);
+    expect(r.removed).toEqual([]);
+    expect(store.has(PENDING_BUCKET, "stalls/1/banner/p_s.webp")).toBe(true);
+    expect(store.has(PENDING_BUCKET, "stalls/1/banner/new.webp")).toBe(true);
+  });

@@ -13,7 +13,8 @@ interface StallRow {
   seller_id: string | null;
 }
 
-const url = (base: string, path: string | null) => (path && base ? base + path : null);
+/** Như ảnh menu/sản phẩm: base rỗng (chạy local không có Supabase) thì trả nguyên đường dẫn trong DB. */
+const url = (base: string, path: string | null) => (path ? base + path : null);
 
 function toStall(r: StallRow, base: string, counter: CatalogStall["counter"]): CatalogStall {
   return {

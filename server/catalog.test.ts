@@ -49,6 +49,12 @@ describe("loadCatalog", () => {
   });
 });
 
+  it("imageBase rỗng (chạy local không có Supabase): bannerUrl là đường dẫn nguyên văn, như ảnh menu/sản phẩm", async () => {
+    const [a, b] = (await loadCatalog(db.sql, "")).stalls;
+    expect(a.bannerUrl).toBe("stalls/1/banner/b.webp");
+    expect(b.bannerUrl).toBeNull();
+  });
+
 describe("loadCatalogAndOwners", () => {
   it("trả chủ sạp (chỉ sạp đã có seller_id), không đưa user id vào catalog công khai", async () => {
     const { catalog, owners } = await loadCatalogAndOwners(db.sql, IMG);

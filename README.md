@@ -118,11 +118,21 @@ Repo có sẵn `render.yaml`. Chỉ cần **một** web service: server Node v�
 - **0.1 CPU:** mượt với ~50 người cùng lúc (xem bảng trên). Đông hơn thì nên lên gói Starter ($7, 0.5 CPU) hoặc VPS.
 - Ổ đĩa không lưu lại: mọi thứ cần giữ (tài khoản, sạp…) phải để ở database ngoài.
 
+### Mua hàng và thanh toán (VietQR)
+
+- Người mua thêm món vào giỏ (mỗi giỏ một sạp), đặt hàng rồi nhận **mã VietQR** có sẵn số tiền và nội dung là mã đơn (`M3D…`). Hàng được giữ **15 phút**; quá hạn mà chưa báo chuyển khoản thì đơn hết hạn và hàng về kho.
+- Người bán khai **tài khoản nhận tiền** ở `/seller` → tab Thanh toán (quét thử QR xem trước để chắc đúng tên). Khi thấy tiền có đúng mã đơn trong app ngân hàng thì bấm **Đã nhận tiền** ở tab Đơn hàng.
+- Tiền vào thẳng tài khoản người bán; server không giữ tiền. Admin xem và xử lý mọi đơn ở `/admin` → Đơn hàng (xuất CSV), và xem doanh thu ở tab Doanh thu.
+- Tồn kho mặc định là 0: người bán nhập "Còn bán được" ở tab Doanh thu.
+- Trang /seller (tab Thanh toán, Đơn hàng, Doanh thu) có sau bước 3; trước đó admin xử lý đơn ở /admin.
+
 ## Cấu trúc
 
 ```
 shared/config.ts       hằng số dùng chung: tick rate, tốc độ đi, bố cục sạp, vùng được đi
 shared/catalog.ts      kiểu dữ liệu API, loại sản phẩm, công thức ô → vị trí (A01, B01…)
+shared/orders.ts       kiểu đơn hàng, trạng thái và giới hạn dùng chung
+shared/vietqr.ts       tạo nội dung và mã VietQR (số tiền, mã đơn M3D…)
 server/
   env.ts               biến môi trường (DATABASE_URL, SUPABASE_URL, ADMIN_EMAILS…)
   db/                  kết nối Postgres, migration SQL, seed sạp mẫu
@@ -134,6 +144,7 @@ server/
   MarketRoom.ts        vị trí + kiểm tra tốc độ/biên, AOI, chat theo bán kính, trang phục, reconnect
   aoiSettings.ts       cấu hình AOI đổi được lúc chạy (tab Cài đặt của /admin)
   admin/               hàm DB cho trang quản trị (stalls.ts, users.ts)
+  orders/              đơn hàng: giữ kho, chuyển trạng thái, thanh toán VietQR, số liệu doanh thu, kiểm tra đầu vào
   api/admin.ts         /api/admin/* — sạp, người dùng, AOI (chỉ admin)
   validate.ts          kiểm tra dữ liệu đầu vào
   index.ts             defineServer + phục vụ client/dist + /healthz + log hiệu năng

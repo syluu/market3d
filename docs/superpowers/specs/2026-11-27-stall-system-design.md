@@ -7,10 +7,10 @@ Ngày: 27/11/2026 · Trạng thái: chờ duyệt
 1. **Admin** tạo và sửa sạp (ô, tên sạp, màu mái, người bán), quản lý vai trò người dùng, duyệt banner quảng cáo, chỉnh AOI.
 2. **Người bán** quản lý sạp của mình: sản phẩm (tên, giá, mô tả, loại, ảnh), ảnh menu, banner, trang phục.
 3. **Người bán trong chợ 3D:** ngồi trong sạp, đứng dậy đi lại và chat như mọi người. Khi offline vẫn hiện đang ngồi trong sạp.
-4. **Người mua:** click bảng menu để xem menu, click sản phẩm để mở popup. Click món bày trên quầy để mở popup sản phẩm đó. Nút "Mua" có sẵn nhưng ở trạng thái "Sắp có".
+4. **Người mua:** click bảng menu để xem menu, click sản phẩm để mở popup. Click món bày trên quầy để mở popup sản phẩm đó. Nút "Mua" đặt hàng và thanh toán bằng VietQR (xem 2026-11-28-orders-payment-design.md).
 5. **Đăng nhập Google** cho mọi người. Admin thấy nút **Admin**, người bán thấy nút **Quản lý sạp**, người dùng thường không thấy hai nút này. **Bắt buộc đăng nhập Google mới vào được chợ.** Tên trên đầu nhân vật mặc định là tên Google, người dùng đổi được (lần đầu vào chợ được hỏi có muốn đổi không); tên và trang phục lưu trong DB nên đi theo tài khoản. Chỉ khi server chưa cấu hình Supabase, hoặc chạy bot load test với `ALLOW_GUESTS=1`, thì mới có khách không đăng nhập.
 
-**Ngoài phạm vi:** giỏ hàng, đặt hàng, thanh toán; nhiều người bán cho một sạp; người bán tự đổi tên sạp; trình kéo thả vị trí sạp tự do; loại sản phẩm do admin tự định nghĩa.
+**Ngoài phạm vi:** nhiều người bán cho một sạp; người bán tự đổi tên sạp; trình kéo thả vị trí sạp tự do; loại sản phẩm do admin tự định nghĩa.
 
 ## 2. Các quyết định đã chốt
 
@@ -215,7 +215,7 @@ Mọi thao tác ghi đều tăng `stalls.version`, cập nhật catalog cache v�
 
 ### Popup
 - **Menu:** ảnh menu (vuốt, bấm để phóng to) và danh sách sản phẩm theo loại (ảnh nhỏ, tên, giá). Click sản phẩm mở popup sản phẩm.
-- **Sản phẩm:** thư viện ảnh (dùng ảnh 400 px rồi chuyển sang 1600 px khi phóng to), tên, giá định dạng `vi-VN`, mô tả (chỉ hiện dạng text), nút ‹ › để xem sản phẩm khác của sạp, nút **Mua** ở trạng thái mờ "Sắp có".
+- **Sản phẩm:** thư viện ảnh (dùng ảnh 400 px rồi chuyển sang 1600 px khi phóng to), tên, giá định dạng `vi-VN`, mô tả (chỉ hiện dạng text), nút ‹ › để xem sản phẩm khác của sạp, "Còn N" cùng nút **Thêm vào giỏ** / **Mua ngay** (bước 7).
 - Popup viết bằng DOM thuần trong `client/src/stallPopup.ts`. Esc hoặc click nền để đóng. Phím di chuyển và phím chat bị khóa khi popup mở.
 - Dữ liệu `GET /api/stalls/:id` chỉ tải khi click lần đầu, cache theo `version`.
 
@@ -309,6 +309,7 @@ Mỗi bước chạy được và demo được, không phụ thuộc các bư�
 4. **Người mua:** đồ trên quầy theo loại, bảng menu, chọn bằng chuột/chạm, các popup.
 5. **Người bán trong chợ:** `onAuth`, `stall`/`pose`/`presence`, ngồi và đứng, người ngồi tĩnh.
 6. **Banner:** upload, duyệt, hiển thị trong chợ có giới hạn số lượng.
+7. **Mua hàng:** giữ kho, VietQR, người bán xác nhận, doanh thu. Spec riêng: 2026-11-28-orders-payment-design.md. Chỉ cần bước 3 và 4. Phần A (server, admin, giỏ hàng và màn hình QR trong chợ) đã xong; Phần B (tab người bán, nút Mua trong popup) chờ bước 3–4.
 
 ## 13. Việc bạn cần làm (khi tới bước 1)
 

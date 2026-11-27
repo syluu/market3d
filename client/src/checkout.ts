@@ -3,7 +3,7 @@ import { clearCart, getCart, onCartChange, setQty } from "./cart.ts";
 import { buyerApi, stallStock } from "./orders/api.ts";
 import { accessToken, signInWithGoogle } from "./auth.ts";
 import { openPayment } from "./payment.ts";
-import { invalidateStock } from "./buyButton.ts";
+import { invalidateStock } from "./stockCache.ts";
 import { formatVnd, MAX_QTY, NOTE_MAX } from "../../shared/orders.ts";
 
 /** Modal giỏ hàng: sửa số lượng, ghi chú, đặt hàng → màn hình QR. */

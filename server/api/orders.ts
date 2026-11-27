@@ -4,7 +4,7 @@ import type { Sql } from "../db/index.ts";
 import { parseId } from "../validate.ts";
 import { vnToday } from "../../shared/orders.ts";
 import { createOrder, getOrder, listBuyerOrders, transition, type Action, type Scope } from "../orders/orders.ts";
-import { getPayment, setPayment, setStock, stallStock } from "../orders/payment.ts";
+import { cachedStallStock, getPayment, setPayment, setStock } from "../orders/payment.ts";
 import { adminStats, listOrders, ordersCsv, sellerStats } from "../orders/reports.ts";
 import {
   parseListQuery, parseOrderInput, parsePaymentInput, parseRange, parseReason, parseStock,
@@ -29,10 +29,10 @@ function staffActions(r: Router, sql: Sql, scopeOf: (req: Request) => Scope) {
 }
 
 export function orderApiRoutes(app: Application, d: OrderDeps) {
-  // Công khai: tồn kho để popup hiện "Còn N". Không cache vì đổi liên tục.
+  // Công khai: tồn kho để popup hiện "Còn N". Trình duyệt không cache (đổi liên tục); server memo 2 giây.
   app.get("/api/stalls/:id/stock", handle(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
-    res.json({ stock: await stallStock(d.sql, idOf(req)) });
+    res.json({ stock: await cachedStallStock(d.sql, idOf(req)) });
   }));
 
   // ---- Người mua ----

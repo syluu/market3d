@@ -7,6 +7,7 @@ import {
   type OrderItemView, type OrderStatus, type OrderView,
 } from "../../shared/orders.ts";
 import { ConflictError, NotFoundError } from "../admin/errors.ts";
+import { invalidateStockCache } from "./payment.ts";
 import { ValidationError } from "../validate.ts";
 import type { OrderInput } from "./validate.ts";
 
@@ -108,9 +109,10 @@ async function insertOrder(tx: Tx, buyerId: string, input: OrderInput, code: str
   // Khóa dòng user: hai request song song của cùng người không vượt MAX_OPEN_ORDERS.
   await tx`select id from users where id = ${buyerId} for update`;
   const [{ n }] = await tx<{ n: number }[]>`
-    select count(*)::int as n from orders where buyer_id = ${buyerId} and status = 'pending'`;
+    select count(*)::int as n from orders where buyer_id = ${buyerId} and status in ('pending', 'claimed')`;
   if (n >= MAX_OPEN_ORDERS) {
-    throw new ConflictError(`Bạn đang có ${n} đơn chưa thanh toán. Thanh toán hoặc huỷ bớt trước khi đặt thêm.`);
+    throw new ConflictError(
+      `Bạn đang có ${n} đơn chưa xong (chờ chuyển khoản hoặc chờ xác nhận). Chờ người bán xác nhận hoặc huỷ bớt trước khi đặt thêm.`);
   }
 
   const [stall] = await tx<{ seller_id: string | null; pay_bank: string | null; pay_account: string | null; pay_name: string | null }[]>`
@@ -154,6 +156,7 @@ export async function createOrder(sql: Sql, buyerId: string, input: OrderInput):
   for (let attempt = 0; ; attempt++) {
     try {
       const id = await sql.begin((tx) => insertOrder(tx, buyerId, input, newOrderCode()));
+      invalidateStockCache(input.stallId);
       return getOrder(sql, { buyerId }, id);
     } catch (e) {
       const err = e as { code?: string; constraint_name?: string };
@@ -194,7 +197,9 @@ export async function transition(
     return true;
   });
   if (!ok) await explain(sql, scope, id);
-  return getOrder(sql, scope, id);
+  const view = await getOrder(sql, scope, id);
+  invalidateStockCache(view.stall.id);
+  return view;
 }
 
 // ---- Hết hạn ----
@@ -207,5 +212,5 @@ export async function expireOrders(sql: Sql): Promise<number> {
       returning id`;
     await restoreStock(tx, rows.map((r) => r.id));
     return rows.length;
-  });
+  }).finally(() => invalidateStockCache());
 }

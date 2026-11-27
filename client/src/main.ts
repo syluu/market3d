@@ -11,7 +11,7 @@ import { AvatarSystem, type Avatar } from "./avatars.ts";
 import { ChatBubbles, NameLabels } from "./labels.ts";
 import { loadLook, loadName, openCustomizer, saveLook, saveName } from "./customizer.ts";
 import { onUiLockChange, uiLocked } from "./uiLock.ts";
-import { addToCart, cartCount, onCartChange } from "./cart.ts";
+import { addToCart, cartCount, clearCart, onCartChange } from "./cart.ts";
 import { openCheckout } from "./checkout.ts";
 import { openMyOrders } from "./myOrders.ts";
 
@@ -190,7 +190,7 @@ function note(text: string) {
 $("loginBtn").addEventListener("click", () => { void signInWithGoogle(); });
 $("joinLoginBtn").addEventListener("click", () => { void signInWithGoogle(); });
 // Đăng xuất: tải lại trang → về màn hình đăng nhập (cách đơn giản và chắc chắn đúng nhất).
-$("logoutBtn").addEventListener("click", async () => { await signOut(); location.reload(); });
+$("logoutBtn").addEventListener("click", async () => { clearCart(); await signOut(); location.reload(); });
 // Bấm vào tên trên thanh trên cùng để đổi tên hiển thị.
 $("userName").addEventListener("click", async () => {
   if (!meInfo) return;

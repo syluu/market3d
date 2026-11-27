@@ -9,6 +9,7 @@ import { Auth } from "../auth.ts";
 import { CatalogStore, loadCatalog } from "../catalog.ts";
 import { createTestDb, type TestDb } from "../test/db.ts";
 import { createTestSigner, TEST_ISSUER } from "../test/jwt.ts";
+import { invalidateStockCache } from "../orders/payment.ts";
 import { ADMIN, BUYER, SELLER, SELLER2, seedMarket, type Market } from "../test/orders.ts";
 
 type Who = "buyer" | "seller" | "seller2" | "admin";
@@ -34,7 +35,8 @@ beforeAll(async () => {
   }
 });
 afterAll(async () => { server.close(); catalog.stop(); await db.drop(); });
-beforeEach(async () => { m = await seedMarket(db.sql); });
+// seedMarket ghi thẳng DB (ngoài API) → xoá memo tồn kho để test không thấy số của test trước.
+beforeEach(async () => { m = await seedMarket(db.sql); invalidateStockCache(); });
 
 const call = (method: string, path: string, who?: Who, body?: unknown) =>
   fetch(base + path, { method, headers: who ? H[who] : {}, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -72,6 +74,22 @@ describe("quyền", () => {
     const r = await call("GET", `/api/stalls/${m.stall1}/stock`);
     expect(r.headers.get("cache-control")).toBe("no-store");
     expect((await r.json()).stock).toEqual({ [m.tea]: 5, [m.bread]: 1 });
+  });
+});
+
+describe("memo tồn kho", () => {
+  it("đọc lại trong 2 giây trả số đã memo; ghi qua API thì xoá memo", async () => {
+    const stock = async () => (await json("GET", `/api/stalls/${m.stall1}/stock`)).stock[m.tea];
+    expect(await stock()).toBe(5);
+    await db.sql`update products set stock = 9 where id = ${m.tea}`; // ghi ngoài API
+    expect(await stock()).toBe(5);
+    expect(await stock()).toBe(5);
+    await buyTea(1); // đặt đơn → xoá memo, đọc lại từ DB: 9 - 1
+    expect(await stock()).toBe(8);
+    await db.sql`update products set stock = 20 where id = ${m.tea}`;
+    expect(await stock()).toBe(8);
+    await json("PUT", `/api/seller/products/${m.tea}/stock`, "seller", { stock: 7 });
+    expect(await stock()).toBe(7);
   });
 });
 

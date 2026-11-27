@@ -1,6 +1,6 @@
-import { toCanvas } from "qrcode";
 import { errMsg, h, openModal } from "./modal.ts";
 import { buyerApi } from "./orders/api.ts";
+import { serverNow } from "./api.ts";
 import { vietQrPayload } from "../../shared/vietqr.ts";
 import { bankName, formatVnd, type OrderStatus, type OrderView } from "../../shared/orders.ts";
 
@@ -57,7 +57,7 @@ export function openPayment(initial: OrderView) {
     h("div", { class: "pay-total" }, "Tổng", h("b", {}, formatVnd(order.total))));
   m.body.append(status, qrBox, countdown, items, net, actions);
 
-  drawQr(canvas, qrBox, () => vietQrPayload({ bin: p.bank, account: p.account, amount: order.total, content: order.code }));
+  void drawQr(canvas, qrBox, () => vietQrPayload({ bin: p.bank, account: p.account, amount: order.total, content: order.code }));
 
   let busy = false;   // đang gửi claim/cancel: nút khoá, poll không ghi đè
   let seq = 0;        // tăng mỗi khi một thao tác bắt đầu/kết thúc → bỏ kết quả poll gửi trước đó
@@ -68,7 +68,7 @@ export function openPayment(initial: OrderView) {
   const stop = () => { stopped = true; clearInterval(tick); clearTimeout(poll); };
   m.onClose(stop);
 
-  const expiredHere = () => order.status === "pending" && Date.parse(order.expiresAt) <= Date.now();
+  const expiredHere = () => order.status === "pending" && Date.parse(order.expiresAt) <= serverNow();
   const setBusy = (b: boolean) => {
     busy = b;
     for (const btn of actions.querySelectorAll("button")) btn.disabled = b;
@@ -112,7 +112,7 @@ export function openPayment(initial: OrderView) {
   function renderCountdown() {
     if (order.status === "pending" && `${order.status}|${expiredHere()}` !== shown) { render(); return; }
     countdown.textContent = order.status === "pending" && !expiredHere()
-      ? `Giữ hàng còn ${mmss(Date.parse(order.expiresAt) - Date.now())}` : "";
+      ? `Giữ hàng còn ${mmss(Date.parse(order.expiresAt) - serverNow())}` : "";
   }
 
   /** Hỏi lại server; lần sau chỉ hẹn khi lần này xong (không chồng request). */
@@ -135,14 +135,15 @@ export function openPayment(initial: OrderView) {
   }
 }
 
-/** Vẽ mã VietQR; lỗi thì ẩn canvas, vẫn để thông tin chuyển khoản bên dưới. */
-function drawQr(canvas: HTMLCanvasElement, box: HTMLElement, payload: () => string) {
+/** Vẽ mã VietQR (thư viện qrcode chỉ tải khi cần); lỗi thì ẩn canvas, vẫn để thông tin chuyển khoản bên dưới. */
+async function drawQr(canvas: HTMLCanvasElement, box: HTMLElement, payload: () => string) {
   const fail = () => {
     canvas.hidden = true;
     box.prepend(h("p", { class: "err" }, "Không tạo được mã QR — chuyển khoản theo thông tin bên dưới."));
   };
   const width = matchMedia("(max-width: 400px)").matches ? 200 : 240;
   try {
-    toCanvas(canvas, payload(), { width, margin: 2, errorCorrectionLevel: "M" }).catch(fail);
+    const { toCanvas } = await import("qrcode");
+    await toCanvas(canvas, payload(), { width, margin: 2, errorCorrectionLevel: "M" });
   } catch { fail(); }
 }

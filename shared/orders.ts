@@ -3,7 +3,7 @@
 export const ORDER_TTL_MIN = 15;
 export const MAX_ORDER_ITEMS = 20;
 export const MAX_QTY = 99;
-/** Số đơn "pending" tối đa một người mua được giữ cùng lúc */
+/** Số đơn chưa xong ("pending" + "claimed") tối đa một người mua được giữ cùng lúc */
 export const MAX_OPEN_ORDERS = 3;
 export const MAX_ORDER_TOTAL = 50_000_000;
 export const MAX_STOCK = 9999;

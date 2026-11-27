@@ -24,6 +24,7 @@ export async function setStock(sql: Sql, stallId: number, productId: number, sto
     update products set stock = ${stock}
     where id = ${productId} and stall_id = ${stallId} and deleted_at is null returning id, stock`;
   if (!r) throw new NotFoundError("Không có sản phẩm");
+  invalidateStockCache(stallId);
   return { productId: r.id, stock: r.stock };
 }
 
@@ -33,4 +34,25 @@ export async function stallStock(sql: Sql, stallId: number): Promise<Record<numb
     select p.id, p.stock from products p join stalls s on s.id = p.stall_id
     where p.stall_id = ${stallId} and p.deleted_at is null and s.deleted_at is null`;
   return Object.fromEntries(rows.map((r) => [r.id, r.stock]));
+}
+
+// Memo 2 giây cho API công khai: nhiều khách mở popup cùng sạp không đập DB mỗi lần.
+// Mọi thao tác đổi kho đi qua code (đặt/chuyển trạng thái/hết hạn đơn, setStock) đều xoá memo.
+const STOCK_CACHE_MS = 2000;
+const stockCache = new Map<number, { at: number; stock: Promise<Record<number, number>> }>();
+
+/** stallStock có memo 2 giây mỗi sạp (lỗi thì không giữ). */
+export function cachedStallStock(sql: Sql, stallId: number): Promise<Record<number, number>> {
+  const c = stockCache.get(stallId);
+  if (c && Date.now() - c.at < STOCK_CACHE_MS) return c.stock;
+  const stock = stallStock(sql, stallId);
+  stockCache.set(stallId, { at: Date.now(), stock });
+  stock.catch(() => { if (stockCache.get(stallId)?.stock === stock) stockCache.delete(stallId); });
+  return stock;
+}
+
+/** Xoá memo tồn kho của một sạp; không truyền stallId thì xoá hết. */
+export function invalidateStockCache(stallId?: number) {
+  if (stallId === undefined) stockCache.clear();
+  else stockCache.delete(stallId);
 }

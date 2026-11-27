@@ -5,6 +5,20 @@ export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
+// Lệch đồng hồ: giờ server (header Date) trừ giờ máy. Hạn giữ hàng do server tính nên so theo giờ server.
+let clockOffset = 0;
+
+/** Giờ hiện tại theo server (ms), bù lệch đồng hồ máy người dùng. */
+export function serverNow(): number {
+  return Date.now() + clockOffset;
+}
+
+function syncClock(res: Response) {
+  const d = res.headers.get("Date");
+  const ms = d ? Date.parse(d) : NaN;
+  if (Number.isFinite(ms)) clockOffset = ms - Date.now();
+}
+
 export async function api<T>(path: string, init: RequestInit & { auth?: boolean } = {}): Promise<T> {
   const { auth = true, ...rest } = init;
   init = rest;
@@ -13,6 +27,7 @@ export async function api<T>(path: string, init: RequestInit & { auth?: boolean 
   if (token) headers.set("Authorization", `Bearer ${token}`);
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   const res = await fetch(path, { ...init, headers });
+  syncClock(res);
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new ApiError(res.status, body.error ?? `HTTP ${res.status}`);

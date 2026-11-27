@@ -58,6 +58,15 @@ describe("createOrder", () => {
     await expect(order(BUYER, [[m.tea, 1]])).resolves.toMatchObject({ status: "pending" });
   });
 
+  it("đơn đã báo chuyển khoản (claimed) vẫn tính vào giới hạn 3 đơn", async () => {
+    for (let i = 0; i < 3; i++) {
+      const o = await order(BUYER, [[m.tea, 1]]);
+      await transition(db.sql, { buyerId: BUYER }, o.id, "claim", { actorId: BUYER });
+    }
+    await expect(order(BUYER, [[m.tea, 1]])).rejects.toThrow(/3 đơn chưa xong/);
+    expect(await stockOf(m.tea)).toBe(2);
+  });
+
   it("hai đơn song song cùng người mua khi đã có 2 đơn chờ → đúng một đơn thành công", async () => {
     await order(BUYER, [[m.tea, 1]]);
     await order(BUYER, [[m.tea, 1]]);

@@ -2,6 +2,7 @@ import { useState } from "preact/hooks";
 import { errMsg, html } from "../admin/html.ts";
 import { ORDER_STATUS_LABEL, formatVnd, formatVnTime, type OrderView } from "../../../shared/orders.ts";
 import type { StaffApi } from "./api.ts";
+import { serverNow } from "../api.ts";
 
 const STALE_CLAIM_MS = 24 * 3600_000;
 const isOpen = (o: OrderView) => o.status === "pending" || o.status === "claimed";
@@ -35,7 +36,7 @@ export function OrderTable(p: { orders: OrderView[]; staff: StaffApi; showStall:
         <th>Đơn</th>${p.showStall && html`<th>Sạp</th>`}<th>Người mua</th><th>Món</th><th>Tổng</th><th>Trạng thái</th><th></th>
       </tr></thead>
       <tbody>${p.orders.map((o) => {
-        const stale = o.status === "claimed" && !!o.claimedAt && Date.now() - Date.parse(o.claimedAt) > STALE_CLAIM_MS;
+        const stale = o.status === "claimed" && !!o.claimedAt && serverNow() - Date.parse(o.claimedAt) > STALE_CLAIM_MS;
         return html`<tr key=${o.id} class=${o.status === "claimed" ? (stale ? "claimed stale" : "claimed") : ""}>
           <td><b>${o.code}</b><br /><small class="muted">${formatVnTime(o.createdAt)}</small></td>
           ${p.showStall && html`<td>${o.stall.code}<br /><small class="muted">${o.stall.name}</small></td>`}

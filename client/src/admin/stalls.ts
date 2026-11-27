@@ -1,0 +1,129 @@
+import { useEffect, useState } from "preact/hooks";
+import { errMsg, hex, html, val } from "./html.ts";
+import { api } from "../api.ts";
+import { AWNING_COLORS } from "../../../shared/config.ts";
+import { rowsFor, slotPosition } from "../../../shared/catalog.ts";
+import { MAX_SLOT, STALL_NAME_MAX, type AdminStall } from "../../../shared/admin.ts";
+
+interface Draft { id: number | null; slot: number; name: string; awningColor: number; sellerEmail: string }
+
+const newDraft = (slot: number): Draft => ({ id: null, slot, name: "", awningColor: 0, sellerEmail: "" });
+
+function StallForm(p: {
+  draft: Draft; slots: number[]; busy: boolean;
+  onChange: (d: Draft) => void; onSave: () => void; onCancel: () => void;
+}) {
+  const d = p.draft;
+  const set = (x: Partial<Draft>) => p.onChange({ ...d, ...x });
+  return html`
+    <form class="card" onSubmit=${(e: Event) => { e.preventDefault(); p.onSave(); }}>
+      <h3>${d.id === null ? "Tạo sạp" : "Sửa sạp"}</h3>
+      <label>Ô
+        <select value=${d.slot} onChange=${(e: Event) => set({ slot: Number(val(e)) })}>
+          ${p.slots.map((i) => html`<option value=${i}>${slotPosition(i).code}</option>`)}
+        </select>
+      </label>
+      <label>Tên sạp
+        <input required maxLength=${STALL_NAME_MAX} value=${d.name} onInput=${(e: Event) => set({ name: val(e) })} />
+      </label>
+      <div class="field">Màu mái
+        <div class="colors">
+          ${AWNING_COLORS.map((c, i) => html`<button type="button" aria-label=${"Màu " + (i + 1)}
+            class=${"sw" + (i === d.awningColor ? " on" : "")} style=${{ background: hex(c) }}
+            onClick=${() => set({ awningColor: i })}></button>`)}
+        </div>
+      </div>
+      <label>Email Google của người bán <small class="muted">(để trống nếu chưa có)</small>
+        <input type="email" value=${d.sellerEmail} onInput=${(e: Event) => set({ sellerEmail: val(e) })} />
+      </label>
+      <div class="row">
+        <button class="primary" disabled=${p.busy}>${p.busy ? "Đang lưu…" : "Lưu"}</button>
+        <button type="button" onClick=${p.onCancel}>Hủy</button>
+      </div>
+    </form>`;
+}
+
+export function StallsTab() {
+  const [stalls, setStalls] = useState<AdminStall[] | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const load = async () => {
+    try { setStalls((await api<{ stalls: AdminStall[] }>("/api/admin/stalls")).stalls); setErr(""); }
+    catch (e) { setErr(errMsg(e)); }
+  };
+  useEffect(() => { void load(); }, []);
+
+  if (!stalls) return html`<p class=${err ? "err" : "muted"}>${err || "Đang tải…"}</p>`;
+
+  const bySlot = new Map(stalls.map((s) => [s.slot, s]));
+  const rows = rowsFor(stalls.reduce((m, s) => Math.max(m, s.slot), -1));
+  const slots = Array.from({ length: rows * 2 }, (_, i) => i);
+  const free = slots.filter((i) => !bySlot.has(i));
+  // Thêm 2 ô của hàng kế tiếp để dãy có thể dài ra.
+  for (const i of [rows * 2, rows * 2 + 1]) if (i <= MAX_SLOT) free.push(i);
+
+  const save = async () => {
+    if (!draft) return;
+    setBusy(true); setErr("");
+    const body = JSON.stringify({
+      slot: draft.slot, name: draft.name, awningColor: draft.awningColor,
+      sellerEmail: draft.sellerEmail.trim() || null,
+    });
+    try {
+      if (draft.id === null) await api("/api/admin/stalls", { method: "POST", body });
+      else await api(`/api/admin/stalls/${draft.id}`, { method: "PATCH", body });
+      setDraft(null);
+      await load();
+    } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
+  };
+
+  const remove = async (s: AdminStall) => {
+    if (!confirm(`Gỡ sạp "${s.name}" (${s.code})? Ô sẽ thành "Cho thuê", người bán mất quyền quản lý sạp.`)) return;
+    try { await api(`/api/admin/stalls/${s.id}`, { method: "DELETE" }); await load(); }
+    catch (e) { setErr(errMsg(e)); }
+  };
+
+  const edit = (s: AdminStall) => setDraft({
+    id: s.id, slot: s.slot, name: s.name, awningColor: s.awningColor, sellerEmail: s.sellerEmail ?? "",
+  });
+
+  return html`
+    <div class="bar">
+      <span><b>${stalls.length}</b> sạp · ${rows} hàng</span>
+      <span class="grow"></span>
+      <button class="primary" disabled=${free.length === 0} onClick=${() => setDraft(newDraft(free[0]))}>+ Thêm sạp</button>
+    </div>
+    ${err && html`<p class="err">${err}</p>`}
+    ${draft && html`<${StallForm} draft=${draft} busy=${busy}
+      slots=${draft.id === null ? free : [draft.slot, ...free].sort((a, b) => a - b)}
+      onChange=${setDraft} onSave=${save} onCancel=${() => setDraft(null)} />`}
+    <table>
+      <thead><tr><th>Ô</th><th>Tên sạp</th><th>Mái</th><th>Người bán</th><th></th></tr></thead>
+      <tbody>
+        ${slots.map((i) => {
+          const s = bySlot.get(i);
+          const code = slotPosition(i).code;
+          if (!s) {
+            return html`<tr key=${i} class="vacant">
+              <td>${code}</td><td colspan="3"><i class="muted">Cho thuê</i></td>
+              <td class="act"><button onClick=${() => setDraft(newDraft(i))}>Tạo sạp</button></td>
+            </tr>`;
+          }
+          return html`<tr key=${i}>
+            <td>${code}</td>
+            <td>${s.name}</td>
+            <td><span class="sw" style=${{ background: hex(AWNING_COLORS[s.awningColor]) }}></span></td>
+            <td>${s.sellerEmail
+              ? html`${s.sellerName ?? html`<i class="muted">chưa đăng nhập</i>`}<br /><small class="muted">${s.sellerEmail}</small>`
+              : html`<i class="muted">—</i>`}</td>
+            <td class="act">
+              <button onClick=${() => edit(s)}>Sửa</button>
+              <button class="danger" onClick=${() => { void remove(s); }}>Gỡ</button>
+            </td>
+          </tr>`;
+        })}
+      </tbody>
+    </table>`;
+}

@@ -1766,6 +1766,7 @@ Expected: tất cả tiêu chí ✅, băng thông tương đương trước.
 4. Supabase → Authentication → URL Configuration:
    - Site URL: `https://<tên-service>.onrender.com`
    - Redirect URLs: thêm `http://localhost:5173/**` và `https://<tên-service>.onrender.com/**`
+5. Authentication → Sign In / Providers → **Email**: tắt. Server chỉ chấp nhận token đăng nhập Google.
 
 ## 3. Biến môi trường
 Local: tạo `.env.local` (không commit) rồi chạy `set -a; . ./.env.local; set +a; npm run dev`.

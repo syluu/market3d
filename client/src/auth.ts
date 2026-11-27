@@ -9,7 +9,26 @@ export async function initAuth(cfg: AppConfig): Promise<void> {
   sb = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
     auth: { flowType: "pkce", persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
   });
-  await sb.auth.getSession();
+  const params = new URLSearchParams(location.search);
+  const hadError = params.has("error") || params.has("error_description");
+  let failed = hadError;
+  try {
+    const { error } = await sb.auth.getSession();
+    if (error) failed = true;
+  } catch (e) {
+    failed = true;
+    console.warn("[auth] getSession lỗi:", e);
+  }
+  if (failed) cleanAuthParams();
+}
+
+/** Xoá tham số OAuth (code/error…) khỏi URL, giữ các tham số khác. */
+function cleanAuthParams(): void {
+  try {
+    const url = new URL(location.href);
+    for (const k of ["code", "error", "error_code", "error_description"]) url.searchParams.delete(k);
+    history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+  } catch { /* bỏ qua */ }
 }
 
 export const authEnabled = () => sb !== null;

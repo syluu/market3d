@@ -63,7 +63,6 @@ $("app").appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.3, 140);
 const appConfig = await getConfig();
-await initAuth(appConfig);
 const catalog = await loadCatalog();
 const bounds = boundsForRows(catalog.rows);
 const market = await buildMarket(scene, catalog);
@@ -136,8 +135,10 @@ async function renderAuth() {
 }
 $("loginBtn").addEventListener("click", () => { void signInWithGoogle(); });
 $("logoutBtn").addEventListener("click", async () => { await signOut(); await renderAuth(); });
-onAuthChange(() => { void renderAuth(); });
-void renderAuth();
+// Đăng nhập chạy nền: Supabase chậm/hỏng không được làm treo việc dựng chợ.
+void initAuth(appConfig)
+  .then(() => { onAuthChange(() => { void renderAuth(); }); return renderAuth(); })
+  .catch((e) => console.warn("[auth] Khởi tạo đăng nhập lỗi:", e));
 
 // ---------- Vào phòng ----------
 let joined = false; // đã từng vào thành công → nếu mất phòng thì tự vào lại

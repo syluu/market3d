@@ -140,7 +140,20 @@ export const JOIN_AUTH_REJECTED = 4401;
 /** Server không kiểm tra được đăng nhập (JWKS/mạng) → client thử lại sau. */
 export const JOIN_AUTH_UNAVAILABLE = 4503;
 
+// ---- Người bán trong chợ ----
+/** Player.stall của khách và người không có sạp. */
+export const NO_STALL = -1;
+export const POSE_STAND = 0;
+export const POSE_SIT = 1;
+/** Giá trị trong MarketState.presence (không có khóa = vắng). */
+export const PRESENCE_AWAY = 1;
+export const PRESENCE_SEATED = 2;
+/** Mã đóng kết nối khi cùng người bán vào phòng ở tab khác → client không tự vào lại. */
+export const JOIN_REPLACED = 4409;
+export const MSG_REPLACED = "Bạn đã vào chợ ở tab khác";
+
 // ---- Kiểu message ----
 export interface MoveMsg { x: number; z: number }
 export interface ChatMsg { from: string; text: string }
-export interface CorrectMsg { x: number; z: number }
+/** pose có mặt khi server đặt chỗ vì ngồi/đứng; client đổi tư thế cùng lúc với vị trí. */
+export interface CorrectMsg { x: number; z: number; pose?: number }

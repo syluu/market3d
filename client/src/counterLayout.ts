@@ -1,5 +1,6 @@
 import type { CategoryId } from "../../shared/catalog.ts";
 import { COUNTER_MAX } from "../../shared/seller.ts";
+import { STALL_DEPTH, STALL_WIDTH } from "../../shared/seat.ts";
 
 /**
  * Bố cục đồ trên quầy và bảng menu của một sạp. Hàm thuần (không DOM, không three) để test được.
@@ -12,8 +13,8 @@ export interface CounterPlacement extends Placement { productId: number; categor
 export interface SlotLike { x: number; z: number; side: -1 | 1 }
 
 /** Bề ngang sạp theo trục z và chiều sâu theo trục x (scene.ts dùng chung hai số này). */
-export const STALL_W = 5.4;
-export const STALL_D = 3.2;
+export const STALL_W = STALL_WIDTH;
+export const STALL_D = STALL_DEPTH;
 /** Mặt trên tấm gỗ quầy (tops ở y = 1.03, dày 0.07). */
 export const COUNTER_TOP_Y = 1.065;
 /** Khoảng cách giữa hai vị trí bày hàng. 5 vị trí chiếm 3.8 m trên quầy dài 5.2 m. */

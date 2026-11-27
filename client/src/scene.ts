@@ -1,8 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import {
-  STALLS, STALL_SPACING, STALLS_PER_SIDE, STREET_HALF_WIDTH, type StallDef,
-} from "../../shared/config.ts";
+import { AWNING_COLORS, STALL_SPACING, STREET_HALF_WIDTH } from "../../shared/config.ts";
+import { slotPosition, type Catalog, type CatalogStall } from "../../shared/catalog.ts";
 
 /**
  * Dựng khu chợ low‑poly với số draw call tối thiểu:
@@ -48,6 +47,37 @@ function rng(seed: number) {
   };
 }
 
+/** Một ô trong chợ: có sạp (stall) hoặc trống ("Cho thuê"). */
+export interface SlotView {
+  slot: number;
+  code: string;
+  x: number;
+  z: number;
+  side: -1 | 1;
+  name: string;
+  /** Màu mái (hex) */
+  awning: number;
+  stall: CatalogStall | null;
+}
+
+const VACANT_AWNING = 0xc9ccd1;
+
+export function slotViews(catalog: Catalog): SlotView[] {
+  const bySlot = new Map(catalog.stalls.map((s) => [s.slot, s]));
+  const out: SlotView[] = [];
+  for (let slot = 0; slot < catalog.rows * 2; slot++) {
+    const p = slotPosition(slot);
+    const st = bySlot.get(slot) ?? null;
+    out.push({
+      slot, code: p.code, x: p.x, z: p.z, side: p.side,
+      name: st ? st.name : "CHO THUÊ",
+      awning: st ? AWNING_COLORS[st.awningColor % AWNING_COLORS.length] : VACANT_AWNING,
+      stall: st,
+    });
+  }
+  return out;
+}
+
 // ---------- Texture vẽ bằng canvas ----------
 
 function tileTexture(): THREE.Texture {
@@ -69,16 +99,17 @@ function tileTexture(): THREE.Texture {
   return t;
 }
 
-const ATLAS_COLS = 4, ATLAS_ROWS = 8, CELL_W = 512, CELL_H = 128;
+const ATLAS_COLS = 4, CELL_W = 512, CELL_H = 128;
+const atlasRows = (n: number) => Math.ceil(n / ATLAS_COLS);
 
-function signAtlas(stalls: StallDef[]): THREE.Texture {
+function signAtlas(slots: SlotView[]): THREE.Texture {
   const c = document.createElement("canvas");
   c.width = ATLAS_COLS * CELL_W;
-  c.height = ATLAS_ROWS * CELL_H;
+  c.height = atlasRows(slots.length) * CELL_H;
   const g = c.getContext("2d")!;
-  stalls.forEach((s, i) => {
+  slots.forEach((s, i) => {
     const x = (i % ATLAS_COLS) * CELL_W, y = Math.floor(i / ATLAS_COLS) * CELL_H;
-    g.fillStyle = "#1f2a3a";
+    g.fillStyle = s.stall ? "#1f2a3a" : "#5b6470";
     g.fillRect(x, y, CELL_W, CELL_H);
     g.strokeStyle = "#" + s.awning.toString(16).padStart(6, "0");
     g.lineWidth = 10;
@@ -119,20 +150,23 @@ function bannerTexture(text: string): THREE.Texture {
 export interface MarketScene {
   /** Các đối tượng chỉ để trang trí, tắt khi chất lượng thấp. */
   decor: THREE.Object3D[];
+  slots: SlotView[];
 }
 
-export async function buildMarket(scene: THREE.Scene): Promise<MarketScene> {
+export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise<MarketScene> {
   // Chờ font để chữ trên biển hiệu đúng kiểu.
   try { await document.fonts.load('700 40px "Be Vietnam Pro"'); } catch { /* bỏ qua */ }
 
   const rand = rng(42);
   const decor: THREE.Object3D[] = [];
-  const streetLen = (STALLS_PER_SIDE - 1) * STALL_SPACING;
+  const slots = slotViews(catalog);
+  const streetLen = (catalog.rows - 1) * STALL_SPACING;
 
-  // Nền gạch
+  // Nền gạch (dài theo dãy)
+  const groundLen = streetLen + 90;
   const tiles = tileTexture();
-  tiles.repeat.set(60, 80);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 160), new THREE.MeshLambertMaterial({ map: tiles }));
+  tiles.repeat.set(60, groundLen / 2);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, groundLen), new THREE.MeshLambertMaterial({ map: tiles }));
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(0, 0, streetLen / 2);
   scene.add(ground);
@@ -156,7 +190,7 @@ export async function buildMarket(scene: THREE.Scene): Promise<MarketScene> {
   const W = 5.4; // bề ngang sạp theo trục z
   const D = 3.2; // chiều sâu theo trục x
 
-  for (const st of STALLS) {
+  for (const st of slots) {
     const { x, z, side: s } = st;
     const front = x - s * (D / 2); // mép trước, hướng về lối đi
     const back = x + s * (D / 2);
@@ -182,25 +216,31 @@ export async function buildMarket(scene: THREE.Scene): Promise<MarketScene> {
     const signX = front - s * 0.15;
     boards.push({ p: [signX + s * 0.04, 2.45, z], s: [0.06, 1.15, 4.4] });
     const sg = new THREE.PlaneGeometry(4.2, 1.05);
-    const cell = st.id;
+    const cell = st.slot;
+    const rowsN = atlasRows(slots.length);
     const u0 = (cell % ATLAS_COLS) / ATLAS_COLS, u1 = u0 + 1 / ATLAS_COLS;
-    const v1 = 1 - Math.floor(cell / ATLAS_COLS) / ATLAS_ROWS, v0 = v1 - 1 / ATLAS_ROWS;
+    const v1 = 1 - Math.floor(cell / ATLAS_COLS) / rowsN, v0 = v1 - 1 / rowsN;
     const uv = sg.attributes.uv as THREE.BufferAttribute;
     uv.setXY(0, u0, v1); uv.setXY(1, u1, v1); uv.setXY(2, u0, v0); uv.setXY(3, u1, v0);
     sg.applyMatrix4(new THREE.Matrix4().makeRotationY(-s * Math.PI / 2));
     sg.translate(signX, 2.45, z);
     signGeos.push(sg);
 
-    // Hàng hóa trên quầy (điện thoại, laptop…)
+    // Hàng hóa trên quầy (bước 4 sẽ thay bằng mô hình theo loại sản phẩm).
+    // Ô trống không bày hàng nhưng vẫn gọi rand() đủ số lần, đúng thứ tự cũ (laptop, iz, góc xoay, màu)
+    // để cây, chậu, đèn ở các sạp khác không bị xáo khi một ô đổi trạng thái.
     const n = 3 + Math.floor(rand() * 3);
     for (let i = 0; i < n; i++) {
       const laptop = rand() < 0.4;
       const iz = z - W / 2 + 0.8 + (i + rand() * 0.5) * ((W - 1.6) / n);
+      const ry = rand() * 0.6 - 0.3;
+      const color = [0x2b2f36, 0xc8ccd2, 0x9fb7d9, 0xe7b9a5, 0x3a3f47][Math.floor(rand() * 5)];
+      if (!st.stall) continue;
       items.push({
         p: [front + s * 0.5, laptop ? 1.12 : 1.14, iz],
-        r: [0, rand() * 0.6 - 0.3, 0],
+        r: [0, ry, 0],
         s: laptop ? [0.5, 0.04, 0.7] : [0.16, 0.02, 0.3],
-        c: [0x2b2f36, 0xc8ccd2, 0x9fb7d9, 0xe7b9a5, 0x3a3f47][Math.floor(rand() * 5)],
+        c: color,
       });
     }
     // Bảng phấn chữ A trước sạp
@@ -249,7 +289,7 @@ export async function buildMarket(scene: THREE.Scene): Promise<MarketScene> {
   add(instanced(new THREE.IcosahedronGeometry(0.22, 1), new THREE.MeshBasicMaterial({ color: 0xffb98a }), lanterns), true);
 
   // Biển tên: 1 mesh, 1 texture atlas
-  const signs = new THREE.Mesh(mergeGeometries(signGeos)!, new THREE.MeshBasicMaterial({ map: signAtlas(STALLS) }));
+  const signs = new THREE.Mesh(mergeGeometries(signGeos)!, new THREE.MeshBasicMaterial({ map: signAtlas(slots) }));
   scene.add(signs);
 
   // ---- Cây xanh phía sau các sạp ----
@@ -292,13 +332,13 @@ export async function buildMarket(scene: THREE.Scene): Promise<MarketScene> {
   scene.background = new THREE.Color(0xdfe7ee);
   scene.fog = new THREE.Fog(0xdfe7ee, 45, 115);
 
-  return { decor };
+  return { decor, slots };
 }
 
-/** Tên sạp gần nhất để hiển thị "Bạn đang ở". */
-export function nearestStall(x: number, z: number): StallDef {
-  let best = STALLS[0], bd = Infinity;
-  for (const s of STALLS) {
+/** Ô gần nhất để hiển thị "Bạn đang ở". */
+export function nearestStall(slots: SlotView[], x: number, z: number): SlotView {
+  let best = slots[0], bd = Infinity;
+  for (const s of slots) {
     const d = (s.x - x) ** 2 + (s.z - z) ** 2;
     if (d < bd) { bd = d; best = s; }
   }

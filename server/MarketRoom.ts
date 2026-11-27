@@ -246,6 +246,11 @@ export class MarketRoom extends Room<{ state: MarketState }> {
       const p = this.state.players.get(sid);
       if (!p) continue;
       const next = ownedStall(tr.userId, world.stallOwners);
+      // Cùng sạp nhưng admin đã chuyển sạp sang ô khác khi đang ngồi → đứng dậy (ghế cũ không còn là của mình).
+      if (next === p.stall && p.pose === POSE_SIT && world.stallOwners.get(next)?.slot !== tr.seatSlot) {
+        this.standUp(sid, p, tr);
+        continue;
+      }
       if (next === p.stall) continue;
       if (p.pose === POSE_SIT) this.standUp(sid, p, tr);
       p.stall = next;

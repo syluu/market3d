@@ -151,6 +151,8 @@ function requestSeat(kind: "sit" | "stand") {
   const now = performance.now();
   if (!room || now - lastSeatReq < 400) return;
   lastSeatReq = now;
+  // Đang đi tới điểm vừa chạm mà bấm "Ngồi": bỏ điểm đến, nếu không frame sau sẽ gửi "stand" ngay.
+  if (kind === "sit") moveTarget = null;
   room.send(kind);
 }
 /** Đứng cách mép trước quầy sạp mình ≤ 3 m (server cho tới 3.5 m). */

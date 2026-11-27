@@ -7,9 +7,10 @@ import type { SellerView } from "../../../shared/seller.ts";
 import { StallTab } from "./stall.ts";
 import { ProductsTab } from "./products.ts";
 import { MenuTab } from "./menu.ts";
+import { BannerTab } from "./banner.ts";
 
-type Tab = "stall" | "products" | "menu";
-const TABS: [Tab, string][] = [["stall", "Sạp của tôi"], ["products", "Sản phẩm"], ["menu", "Menu"]];
+type Tab = "stall" | "products" | "menu" | "banner";
+const TABS: [Tab, string][] = [["stall", "Sạp của tôi"], ["products", "Sản phẩm"], ["menu", "Menu"], ["banner", "Banner"]];
 
 export function App(p: { imageBase: string }) {
   // undefined = đang tải, null = chưa đăng nhập
@@ -63,6 +64,7 @@ export function App(p: { imageBase: string }) {
       case "stall": return html`<${StallTab} data=${data} />`;
       case "products": return html`<${ProductsTab} data=${data} imageBase=${p.imageBase} reload=${reload} />`;
       case "menu": return html`<${MenuTab} data=${data} imageBase=${p.imageBase} reload=${reload} />`;
+      case "banner": return html`<${BannerTab} data=${data} imageBase=${p.imageBase} reload=${reload} />`;
     }
   };
 

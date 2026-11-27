@@ -41,3 +41,13 @@ td.act button + button { margin-left: 6px; }
   td.act { white-space: normal; }
   td.act button { margin: 2px 0; }
 }
+
+/* Banner (bước 6): dùng ở /seller/ (tab Banner) và /admin/ (tab Duyệt banner) */
+.banner-figs { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; margin: 8px 0; }
+.banner-fig { margin: 0; }
+.banner-fig.big { flex: 1 1 320px; max-width: 520px; }
+.banner-fig.small { flex: 0 0 200px; }
+.banner-fig img, .banner-empty { display: block; width: 100%; aspect-ratio: 2 / 1; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); background: #f1f1ee; }
+.banner-empty { display: grid; place-items: center; color: var(--muted); font-size: 13px; }
+.banner-fig figcaption { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; font-size: 13px; color: var(--muted); }
+.banner-card form.row input { flex: 1; min-width: 0; }

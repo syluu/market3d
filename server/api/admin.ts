@@ -1,4 +1,4 @@
-import express, { type Application, type NextFunction, type Request, type Response } from "express";
+import express, { type Application } from "express";
 import type { AoiStatus } from "../../shared/admin.ts";
 import { requireRole, type Auth, type AuthedRequest } from "../auth.ts";
 import type { CatalogStore } from "../catalog.ts";
@@ -6,8 +6,8 @@ import type { Sql } from "../db/index.ts";
 import { AOI_LIMITS, aoiSettings, updateAoiSettings } from "../aoiSettings.ts";
 import { createStall, deleteStall, listStalls, updateStall } from "../admin/stalls.ts";
 import { listUsers, updateUser } from "../admin/users.ts";
-import { ConflictError, NotFoundError } from "../admin/errors.ts";
 import { parseId, parseStallInput, parseUserPatch, parseUuid, ValidationError } from "../validate.ts";
+import { handle } from "./handle.ts";
 
 export interface AdminDeps {
   auth: Auth;
@@ -16,18 +16,6 @@ export interface AdminDeps {
   /** Số người online và số người mỗi người thấy trung bình (từ room) */
   stats: () => Promise<{ online: number; visibleAvg: number }>;
 }
-
-type Handler = (req: Request, res: Response) => Promise<void>;
-
-/** Bọc handler: lỗi nghiệp vụ → 400/404/409, còn lại → apiFallbacks (500). */
-const handle = (fn: Handler) => async (req: Request, res: Response, next: NextFunction) => {
-  try { await fn(req, res); } catch (e) {
-    if (e instanceof ValidationError) res.status(400).json({ error: e.message });
-    else if (e instanceof NotFoundError) res.status(404).json({ error: e.message });
-    else if (e instanceof ConflictError) res.status(409).json({ error: e.message });
-    else next(e);
-  }
-};
 
 export function adminApiRoutes(app: Application, d: AdminDeps) {
   const r = express.Router();

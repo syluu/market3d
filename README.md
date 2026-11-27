@@ -11,7 +11,9 @@ npm run dev          # server Colyseus :2567 + client Vite :5173
 
 Mở http://localhost:5173 (thêm `?name=Ten` để vào thẳng). Mở nhiều tab để thấy đồng bộ.
 
-Không có `DATABASE_URL` thì chợ vẫn chạy, nhưng mọi ô là "Cho thuê" và không có đăng nhập. Muốn có sạp và đăng nhập Google: xem [`docs/supabase-setup.md`](docs/supabase-setup.md).
+Không có `DATABASE_URL` thì chợ vẫn chạy, nhưng mọi ô là "Cho thuê" và không có đăng nhập (ai cũng vào như khách, tự nhập tên). Muốn có sạp và đăng nhập Google: xem [`docs/supabase-setup.md`](docs/supabase-setup.md).
+
+Khi đã cấu hình Supabase (`SUPABASE_URL` + `DATABASE_URL`), **phải đăng nhập Google mới vào được chợ**: client gửi token khi vào phòng, server kiểm tra trong `onAuth` và từ chối nếu thiếu/sai token hoặc tài khoản bị khóa. Tên trên đầu nhân vật mặc định là tên Google; lần đầu vào chợ được hỏi có muốn đổi không, sau đó bấm vào tên trên thanh trên cùng để đổi. Tên và trang phục lưu trong DB (`users.display_name`, `users.look`) nên đi theo tài khoản.
 
 **Test:** `npm run test:db` (một lần, cần Docker — Postgres 16 ở cổng 54329) rồi `npm test`. Dev với DB local: `DATABASE_URL=postgres://postgres:test@localhost:54329/postgres npm run db:seed` để có 24 sạp mẫu.
 
@@ -30,11 +32,11 @@ Chi phí:
 - **Mạng:** 10 trường uint8, khoảng 10 byte, chỉ gửi khi vào phòng và khi đổi đồ.
 - **Server:** kiểm tra từng chỉ số có nằm trong bảng màu/kiểu không (`sanitizeLook`). Dữ liệu sai bị bỏ qua.
 
-Khi lên sản phẩm, trang phục nên lưu theo tài khoản trong DB thay vì `localStorage`.
+Khi đã đăng nhập, trang phục còn được lưu theo tài khoản trong DB (`PATCH /api/me`) và server dùng bản trong DB khi vào phòng; `localStorage` chỉ là bản dự phòng cho khách.
 
 ## Load test bằng bot
 
-Server phải đang chạy (`npm run server` hoặc `npm run dev`), sau đó:
+Server phải đang chạy (`npm run server` hoặc `npm run dev`). Bot vào chợ như **khách** (không đăng nhập), nên nếu server đã cấu hình Supabase thì phải chạy server với `ALLOW_GUESTS=1` (ví dụ `ALLOW_GUESTS=1 npm run server`), nếu không bot sẽ bị từ chối "Cần đăng nhập Google để vào chợ". Sau đó:
 
 ```bash
 npm run bots                                    # 100 bot, 60 giây
@@ -90,10 +92,12 @@ Repo có sẵn `render.yaml`. Chỉ cần **một** web service: server Node v�
    - Health check path: `/healthz`
    - Biến môi trường: `NODE_ENV=production`, cùng các biến Supabase (xem dưới)
 2. Chờ build xong và mở `https://<tên-service>.onrender.com`.
-3. Đo server thật từ máy bạn:
+3. Đo server thật từ máy bạn (chỉ được khi service chưa cấu hình Supabase, vì bot là khách):
    ```bash
    npm run bots -- --url wss://<tên-service>.onrender.com --count 30 --duration 60
    ```
+
+**Không bao giờ đặt `ALLOW_GUESTS` trên Render** — biến này cho người không đăng nhập vào chợ, chỉ dùng khi chạy bot load test trên máy mình.
 
 ### Trang quản trị `/admin/`
 

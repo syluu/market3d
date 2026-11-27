@@ -44,6 +44,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #dfe7ee; fon
 .chatlog { position: fixed; left: 8px; bottom: 56px; width: min(360px, calc(100% - 16px)); display: flex; flex-direction: column; gap: 4px; z-index: 5; pointer-events: none; }
 .chatlog div { background: var(--panel); padding: 6px 10px; border-radius: 8px; font-size: 13px; animation: fade 8s forwards; }
 .chatlog b { color: var(--accent); }
+.chatlog .note { color: var(--muted); font-style: italic; }
 @keyframes fade { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
 
 .hint { position: fixed; right: 8px; bottom: 12px; background: var(--panel); padding: 8px 14px; border-radius: 10px; font-size: 13px; color: var(--muted); z-index: 4; white-space: nowrap; }
@@ -94,7 +95,11 @@ body.customizing .hint, body.customizing .where { display: none; }
 .join-card input:focus { border-color: var(--accent); }
 .join-card button { width: 100%; padding: 12px; border: 0; border-radius: 10px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
 .join-card .err { color: var(--bad); margin: 10px 0 0; min-height: 1em; }
+.join-card .join-status { color: var(--text); }
+.join-card .join-label { display: block; margin: 0 0 6px; color: var(--muted); font-size: 13px; }
 
 .hidden { display: none !important; }
 .user-box { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.user-name { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.user-name:hover { color: var(--text); }
 @media (max-width: 560px) { #userName { display: none; } }

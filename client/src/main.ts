@@ -1,11 +1,11 @@
 import * as THREE from "three";
 import {
-  INTERP_DELAY_MS, LOOK_KEYS, POS_SCALE, ROOM_NAME, SEND_HZ, SERVER_PORT, WALK_SPEED, boundsForRows, clamp,
-  type ChatMsg, type CorrectMsg, type Look,
+  INTERP_DELAY_MS, JOIN_AUTH_REJECTED, LOOK_KEYS, NAME_MAX_LEN, POS_SCALE, ROOM_NAME, SEND_HZ, SERVER_PORT, WALK_SPEED,
+  boundsForRows, clamp, type ChatMsg, type CorrectMsg, type Look,
 } from "../../shared/config.ts";
 import { buildMarket, disposeMarket, nearestStall } from "./scene.ts";
-import { getConfig, getMe, loadCatalog } from "./api.ts";
-import { authEnabled, initAuth, onAuthChange, signInWithGoogle, signOut } from "./auth.ts";
+import { api, getConfig, loadCatalog } from "./api.ts";
+import { accessToken, authEnabled, initAuth, onAuthChange, signInWithGoogle, signOut } from "./auth.ts";
 import type { MeView } from "../../shared/catalog.ts";
 import { AvatarSystem, type Avatar } from "./avatars.ts";
 import { ChatBubbles, NameLabels } from "./labels.ts";
@@ -119,7 +119,7 @@ let pingMs = NaN;
 // ---------- Trang phục ----------
 let customizing = false;
 let previewYaw = 0;
-/** Trang phục đã xác nhận (đã lưu + gửi server). null = người dùng mới. */
+/** Trang phục đã xác nhận (đã lưu + gửi server). null = người dùng mới. Đăng nhập rồi thì lấy bản trong DB. */
 let confirmedLook: Look | null = loadLook();
 
 function startCustomize(firstTime: boolean) {
@@ -138,6 +138,7 @@ function startCustomize(firstTime: boolean) {
       confirmedLook = l;
       saveLook(l);
       room?.send("look", l); // gửi 1 lần, ~10 byte
+      if (meInfo) saveLookToAccount(l);
     },
     onCancel: () => {
       customizing = false;
@@ -148,36 +149,177 @@ function startCustomize(firstTime: boolean) {
 $("outfitBtn").addEventListener("click", () => startCustomize(false));
 
 // ---------- Đăng nhập ----------
+/** Người đang đăng nhập (null = chưa đăng nhập hoặc chưa cấu hình Supabase). */
 let meInfo: MeView | null = null;
+/** Lỗi khi hỏi /api/me (tài khoản bị khóa, email trùng, server lỗi…) → hiện trên thẻ vào chợ. */
+let meError = "";
 
-async function renderAuth() {
-  if (!authEnabled()) return; // server chưa cấu hình Supabase → ẩn hết
-  meInfo = await getMe();
-  $("loginBtn").classList.toggle("hidden", meInfo !== null);
+async function loadMe() {
+  meError = "";
+  if (!(await accessToken())) { meInfo = null; return; }
+  try { meInfo = await api<MeView>("/api/me"); } catch (e) { meInfo = null; meError = (e as Error).message; }
+}
+
+function renderUserBox() {
+  $("loginBtn").classList.toggle("hidden", !authEnabled() || meInfo !== null);
   $("userBox").classList.toggle("hidden", meInfo === null);
   $("userName").textContent = meInfo?.displayName ?? "";
   $("adminLink").classList.toggle("hidden", meInfo?.role !== "admin");
-  // Gợi ý tên trong form vào chợ bằng tên Google nếu người dùng chưa nhập gì.
-  const input = $("nameInput") as HTMLInputElement;
-  if (meInfo && !input.value) input.value = meInfo.displayName.slice(0, 24);
 }
+
+/** Trang phục theo tài khoản: lưu nền, lỗi thì chỉ cảnh báo (localStorage vẫn giữ bản sao). */
+function saveLookToAccount(look: Look) {
+  api<MeView>("/api/me", { method: "PATCH", body: JSON.stringify({ look }) })
+    .then((m) => { if (meInfo) meInfo.look = m.look; })
+    .catch((e) => console.warn("[me] Không lưu được trang phục:", e));
+}
+
+/** Ghi một dòng thông báo vào khung chat. */
+function note(text: string) {
+  const div = document.createElement("div");
+  div.className = "note";
+  div.textContent = text;
+  $("chatLog").append(div);
+  while ($("chatLog").children.length > 6) $("chatLog").firstElementChild!.remove();
+}
+
 $("loginBtn").addEventListener("click", () => { void signInWithGoogle(); });
-$("logoutBtn").addEventListener("click", async () => { await signOut(); await renderAuth(); });
-// Đăng nhập chạy nền: Supabase chậm/hỏng không được làm treo việc dựng chợ.
-void initAuth(appConfig)
-  .then(() => { onAuthChange(() => { void renderAuth(); }); return renderAuth(); })
-  .catch((e) => console.warn("[auth] Khởi tạo đăng nhập lỗi:", e));
+$("joinLoginBtn").addEventListener("click", () => { void signInWithGoogle(); });
+// Đăng xuất: tải lại trang → về màn hình đăng nhập (cách đơn giản và chắc chắn đúng nhất).
+$("logoutBtn").addEventListener("click", async () => { await signOut(); location.reload(); });
+// Bấm vào tên trên thanh trên cùng để đổi tên hiển thị.
+$("userName").addEventListener("click", async () => {
+  if (!meInfo) return;
+  const raw = prompt(`Tên hiển thị trong chợ (tối đa ${NAME_MAX_LEN} ký tự):`, meInfo.displayName);
+  if (raw === null) return;
+  const name = raw.replace(/\s+/g, " ").trim();
+  if (!name || name === meInfo.displayName) return;
+  try {
+    meInfo = await api<MeView>("/api/me", { method: "PATCH", body: JSON.stringify({ displayName: name }) });
+    renderUserBox();
+    if (room) note("Tên mới hiển thị từ lần vào chợ sau.");
+  } catch (e) {
+    alert(`Không đổi được tên: ${(e as Error).message}`);
+  }
+});
+
+// ---------- Thẻ "Vào chợ" ----------
+/**
+ * guest: chưa cấu hình Supabase → tự nhập tên như trước.
+ * checking: đang kiểm tra đăng nhập · login: cần đăng nhập Google
+ * confirm: đã đăng nhập lần đầu → hỏi có đổi tên không · joining: đang vào phòng.
+ */
+type JoinView = "guest" | "checking" | "login" | "confirm" | "joining";
+let joinView: JoinView = "checking";
+
+function showJoin(view: JoinView, err = "") {
+  joinView = view;
+  $("join").classList.remove("hidden");
+  const status: Partial<Record<JoinView, string>> = {
+    checking: "Đang kiểm tra đăng nhập…",
+    login: "Đăng nhập bằng Google để vào chợ",
+    joining: "Đang vào chợ…",
+  };
+  $("joinStatus").textContent = status[view] ?? "";
+  $("joinStatus").classList.toggle("hidden", !status[view]);
+  $("joinIntro").classList.toggle("hidden", view !== "guest");
+  const askName = view === "guest" || view === "confirm";
+  $("nameLabel").classList.toggle("hidden", view !== "confirm");
+  $("nameInput").classList.toggle("hidden", !askName);
+  ($("nameInput") as HTMLInputElement).required = askName;
+  $("joinBtn").textContent = view === "confirm" ? "Vào chợ" : "Đi dạo";
+  $("joinBtn").classList.toggle("hidden", !askName);
+  $("joinLoginBtn").classList.toggle("hidden", view !== "login");
+  $("joinErr").textContent = err;
+  if (askName) $("nameInput").focus();
+}
+
+/** Đã biết trạng thái đăng nhập → chưa đăng nhập: nút Google; lần đầu: hỏi tên; còn lại: vào luôn. */
+function proceedLoggedIn() {
+  if (joined || joinView === "joining") return;
+  if (!meInfo) { showJoin("login", meError); return; }
+  if (meInfo.look) confirmedLook = meInfo.look;
+  else if (confirmedLook) saveLookToAccount(confirmedLook); // trang phục chọn trước khi có tài khoản
+  if (!meInfo.nameConfirmed) {
+    ($("nameInput") as HTMLInputElement).value = meInfo.displayName.slice(0, NAME_MAX_LEN);
+    showJoin("confirm");
+    return;
+  }
+  void startJoin();
+}
+
+/** Chờ khởi tạo đăng nhập (tối đa 8 giây, quá thì coi như chưa đăng nhập). */
+async function bootJoin() {
+  if (!appConfig.supabaseUrl || !appConfig.supabaseAnonKey) { bootGuest(); return; }
+  showJoin("checking");
+  const ready = initAuth(appConfig).catch((e) => console.warn("[auth] Khởi tạo đăng nhập lỗi:", e));
+  const late = await Promise.race([ready.then(() => false), new Promise<boolean>((r) => setTimeout(() => r(true), 8000))]);
+  if (!authEnabled()) { bootGuest(); return; }
+  if (!late) await loadMe();
+  renderUserBox();
+  proceedLoggedIn();
+  void ready.then(async () => {
+    if (late) { await loadMe(); renderUserBox(); proceedLoggedIn(); }
+    onAuthChange(async (event) => {
+      // Đăng xuất (kể cả ở tab khác) khi đang trong chợ → tải lại trang.
+      if (event === "SIGNED_OUT" && joined) { location.reload(); return; }
+      await loadMe();
+      renderUserBox();
+      if (!joined && (joinView === "login" || joinView === "checking")) proceedLoggedIn();
+    });
+  });
+}
+
+/** Chưa cấu hình Supabase: như trước — nhập tên (hoặc ?name=... để vào thẳng, tiện cho test tự động). */
+function bootGuest() {
+  renderUserBox();
+  const qsName = new URLSearchParams(location.search).get("name");
+  showJoin("guest");
+  if (qsName) { guestName = qsName; void startJoin(); return; }
+  ($("nameInput") as HTMLInputElement).value = loadName();
+}
+
+$("joinForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = ($("nameInput") as HTMLInputElement).value.replace(/\s+/g, " ").trim().slice(0, NAME_MAX_LEN);
+  if (!name) return;
+  if (joinView === "guest") { guestName = name; void startJoin(); return; }
+  if (joinView !== "confirm" || !meInfo) return;
+  // Lần đầu: giữ tên Google (confirmName) hoặc đổi tên — cả hai đều không hỏi lại lần sau.
+  const body = name === meInfo.displayName ? { confirmName: true } : { displayName: name };
+  ($("joinBtn") as HTMLButtonElement).disabled = true;
+  try {
+    meInfo = await api<MeView>("/api/me", { method: "PATCH", body: JSON.stringify(body) });
+    renderUserBox();
+    void startJoin();
+  } catch (err) {
+    $("joinErr").textContent = `Không lưu được tên: ${(err as Error).message}`;
+  } finally {
+    ($("joinBtn") as HTMLButtonElement).disabled = false;
+  }
+});
 
 // ---------- Vào phòng ----------
 let joined = false; // đã từng vào thành công → nếu mất phòng thì tự vào lại
+/** Tên khách tự nhập (chỉ dùng khi không đăng nhập). */
+let guestName = "";
 
-async function join(name: string) {
+/** Server từ chối vì đăng nhập (chưa đăng nhập / phiên hỏng / bị khóa) → không thử lại. */
+const isAuthRejection = (e: unknown) => (e as { code?: unknown } | null)?.code === JOIN_AUTH_REJECTED;
+
+async function join() {
+  const name = meInfo?.displayName ?? guestName;
   myName = name;
-  saveName(name);
+  if (!meInfo) saveName(name);
   const client = new Client(SERVER_URL);
   // Người cũ gửi kèm trang phục đã lưu; người mới để server chọn ngẫu nhiên rồi mở bảng chọn.
   // Khi vào lại sau sự cố, gửi kèm vị trí cũ để không bị đưa về đầu dãy.
   const opts: Record<string, unknown> = { name };
+  // Token lấy mới mỗi lần vào (supabase-js tự làm mới token hết hạn).
+  if (authEnabled()) {
+    const token = await accessToken();
+    if (token) opts.token = token;
+  }
   if (confirmedLook) opts.look = confirmedLook;
   if (joined) { opts.x = my.x; opts.z = my.z; }
   room = await client.joinOrCreate(ROOM_NAME, opts);
@@ -205,6 +347,8 @@ async function join(name: string) {
       me = a;
       my.x = p.x / POS_SCALE;
       my.z = p.z / POS_SCALE;
+      // Tên do server quyết định (người đăng nhập: tên trong DB).
+      myName = p.name || myName;
       // Lần đầu vào chợ (chưa lưu trang phục) → mở bảng chọn ngay.
       if (!confirmedLook) startCustomize(true);
     } else {
@@ -245,7 +389,7 @@ async function join(name: string) {
   room.onLeave(() => {
     if (room !== thisRoom) return;
     resetWorld();
-    rejoin(name);
+    void rejoin();
   });
 
   room.send("ping", performance.now());
@@ -263,17 +407,25 @@ function resetWorld() {
 }
 
 let rejoinAttempt = 0;
-async function rejoin(name: string) {
+async function rejoin() {
   rejoinAttempt++;
   const wait = Math.min(1000 * 2 ** (rejoinAttempt - 1), 10000);
   setConn("wait", `Server đang khởi động lại, vào lại sau ${Math.round(wait / 1000)}s…`);
   await new Promise((r) => setTimeout(r, wait));
   try {
-    await join(name);
+    await join();
     rejoinAttempt = 0;
-  } catch {
-    rejoin(name);
+  } catch (e) {
+    if (isAuthRejection(e)) { authRejected(e); return; }
+    void rejoin();
   }
+}
+
+/** Bị từ chối vì đăng nhập: hiện lại thẻ đăng nhập kèm lý do, không thử lại. */
+function authRejected(e: unknown) {
+  rejoinAttempt = 0;
+  setConn("bad", "Cần đăng nhập");
+  showJoin("login", (e as Error)?.message ?? "");
 }
 
 function setConn(kind: "ok" | "bad" | "wait", text: string) {
@@ -281,36 +433,28 @@ function setConn(kind: "ok" | "bad" | "wait", text: string) {
   $("connText").textContent = text;
 }
 
-// Form vào chợ (hoặc ?name=... để vào thẳng — tiện cho test tự động)
-const qsName = new URLSearchParams(location.search).get("name");
-async function startJoin(name: string) {
+async function startJoin() {
+  const view = joinView;
+  showJoin("joining");
   // Thử vài lần: trên Render Free server có thể đang "ngủ dậy" (~1 phút).
   for (let i = 0; i < 6; i++) {
     try {
-      await join(name);
+      await join();
       $("join").classList.add("hidden");
       $("joinErr").textContent = "";
       return;
     } catch (e: any) {
+      if (isAuthRejection(e)) { authRejected(e); return; }
       $("joinErr").textContent = `Đang chờ server (lần ${i + 1})… ${e?.message ?? ""}`;
       setConn("wait", "Đang chờ server…");
       await new Promise((r) => setTimeout(r, 3000 * (i + 1)));
     }
   }
-  $("joinErr").textContent = "Không kết nối được server. Thử tải lại trang sau ít phút.";
+  // Hết lượt: cho người dùng bấm vào lại (khách: form tên; đăng nhập: thẻ xác nhận tên).
+  showJoin(view === "guest" ? "guest" : "confirm", "Không kết nối được server. Thử tải lại trang sau ít phút.");
   setConn("bad", "Lỗi kết nối");
 }
-$("joinForm").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const name = ($("nameInput") as HTMLInputElement).value.trim();
-  if (name) startJoin(name);
-});
-if (qsName) startJoin(qsName);
-else {
-  const input = $("nameInput") as HTMLInputElement;
-  input.value = loadName();
-  input.focus();
-}
+void bootJoin();
 
 // ---------- Điều khiển ----------
 const keys = new Set<string>();

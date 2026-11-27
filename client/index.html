@@ -18,7 +18,7 @@
     <div class="top-right">
       <button type="button" class="outfit-btn hidden" id="loginBtn">Đăng nhập Google</button>
       <span class="user-box hidden" id="userBox">
-        <span id="userName"></span>
+        <button type="button" class="user-name" id="userName" title="Đổi tên hiển thị"></button>
         <a class="outfit-btn hidden" id="adminLink" href="/admin/">Admin</a>
         <button type="button" class="outfit-btn" id="logoutBtn">Đăng xuất</button>
       </span>
@@ -55,9 +55,12 @@
   <div class="join" id="join">
     <form id="joinForm" class="join-card" autocomplete="off">
       <h1>Vào chợ</h1>
-      <p>Prototype chợ 3D low‑poly — đồng bộ nhiều người qua Colyseus.</p>
-      <input id="nameInput" maxlength="24" placeholder="Tên của bạn" required />
-      <button type="submit">Đi dạo</button>
+      <p id="joinIntro" class="hidden">Prototype chợ 3D low‑poly — đồng bộ nhiều người qua Colyseus.</p>
+      <p id="joinStatus" class="join-status">Đang tải…</p>
+      <label id="nameLabel" class="join-label hidden" for="nameInput">Tên hiển thị trong chợ (có thể đổi)</label>
+      <input id="nameInput" class="hidden" maxlength="24" placeholder="Tên của bạn" />
+      <button type="submit" id="joinBtn" class="hidden">Đi dạo</button>
+      <button type="button" id="joinLoginBtn" class="hidden">Đăng nhập Google</button>
       <p class="err" id="joinErr"></p>
     </form>
   </div>

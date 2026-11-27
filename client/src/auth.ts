@@ -48,8 +48,8 @@ export async function signOut(): Promise<void> {
   await sb?.auth.signOut();
 }
 
-export function onAuthChange(fn: () => void): void {
+export function onAuthChange(fn: (event: "SIGNED_IN" | "SIGNED_OUT") => void): void {
   sb?.auth.onAuthStateChange((event) => {
-    if (event === "SIGNED_IN" || event === "SIGNED_OUT") fn();
+    if (event === "SIGNED_IN" || event === "SIGNED_OUT") fn(event);
   });
 }

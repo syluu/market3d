@@ -52,8 +52,8 @@ export function ProductForm(p: {
     }
   };
 
-  const setImages = async (paths: string[]) => {
-    await api(`/api/seller/products/${p.product!.id}`, { method: "PATCH", body: JSON.stringify({ imagePaths: paths }) });
+  const patchImages = async (body: object) => {
+    await api(`/api/seller/products/${p.product!.id}`, { method: "PATCH", body: JSON.stringify(body) });
     await p.onImagesChanged();
   };
 
@@ -89,7 +89,8 @@ export function ProductForm(p: {
           ? html`<${ImageManager} paths=${p.product.imagePaths} max=${PRODUCT_IMAGES_MAX}
               target=${{ kind: "product", productId: p.product.id }}
               imageBase=${p.imageBase} uploadsEnabled=${p.uploadsEnabled}
-              onSetPaths=${setImages} onUploaded=${() => { void p.onImagesChanged(); }} />`
+              onReorder=${(imagePaths: string[]) => patchImages({ imagePaths })}
+              onRemove=${(path: string) => patchImages({ removeImagePaths: [path] })} onUploaded=${() => { void p.onImagesChanged(); }} />`
           : html`<p class="muted"><small>Lưu sản phẩm trước, rồi thêm ảnh.</small></p>`}
       </div>
       <div class="row">

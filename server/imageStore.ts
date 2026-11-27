@@ -58,9 +58,9 @@ export class SupabaseImageStore implements ImageStore {
     const { data, error } = await this.bucket(bucket).info(path);
     // size có thể thiếu ở Storage cũ → 0; bucket đã chặn file > 2 MB nên vẫn an toàn.
     if (!error) return data.size ?? 0;
-    // exists(): false khi Storage báo không có file; lỗi khác (mạng, khóa sai…) thì throw.
-    const ex = await this.bucket(bucket).exists(path);
-    if (ex.data === false) return null;
+    // Storage báo không có file (404 / NoSuchKey) → null; lỗi khác (mạng, khóa sai…) thì throw.
+    const e = error as { status?: number; code?: string };
+    if (e.code === "NoSuchKey" || (e.status === 404 && e.code === undefined)) return null;
     throw error;
   }
 

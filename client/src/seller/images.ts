@@ -1,4 +1,5 @@
 import { useRef, useState } from "preact/hooks";
+import { ApiError } from "../api.ts";
 import { errMsg, html } from "../admin/html.ts";
 import { thumbPath, type UploadTarget } from "../../../shared/seller.ts";
 import { uploadImage } from "../ui/upload.ts";
@@ -12,9 +13,11 @@ export interface ImageManagerProps {
   target: UploadTarget;
   imageBase: string;
   uploadsEnabled: boolean;
-  /** Lưu danh sách ảnh mới (đổi thứ tự hoặc bớt ảnh). Lỗi thì throw. */
-  onSetPaths: (paths: string[]) => Promise<void>;
-  /** Một ảnh vừa upload và xác nhận xong. */
+  /** Lưu thứ tự mới (hoán vị của `paths`). Lỗi thì throw. */
+  onReorder: (paths: string[]) => Promise<void>;
+  /** Xóa đúng ảnh này. Lỗi thì throw. */
+  onRemove: (path: string) => Promise<void>;
+  /** Tải lại dữ liệu: sau khi một ảnh upload xong, hoặc khi server báo danh sách đã đổi (409). */
   onUploaded: () => void;
 }
 
@@ -55,17 +58,26 @@ export function ImageManager(p: ImageManagerProps) {
   };
   const drop = (id: number) => setJobs((js) => js.filter((j) => j.id !== id));
 
-  const save = async (next: string[]) => {
+  // Đang có ảnh chờ/đang upload thì khóa ‹ › ✕: danh sách trên màn hình sắp đổi.
+  const uploading = jobs.some((j) => j.status !== "error");
+  const lock = busy || uploading;
+
+  const save = async (op: () => Promise<void>) => {
     setBusy(true);
     setErr("");
-    try { await p.onSetPaths(next); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
+    try {
+      await op();
+    } catch (e) {
+      setErr(errMsg(e));
+      if (e instanceof ApiError && e.status === 409) p.onUploaded(); // danh sách đã đổi → tải lại
+    } finally { setBusy(false); }
   };
   const move = (i: number, d: -1 | 1) => {
     const n = [...p.paths];
     [n[i], n[i + d]] = [n[i + d], n[i]];
-    void save(n);
+    void save(() => p.onReorder(n));
   };
-  const remove = (i: number) => { if (confirm("Xóa ảnh này?")) void save(p.paths.filter((_, k) => k !== i)); };
+  const remove = (i: number) => { if (confirm("Xóa ảnh này?")) void save(() => p.onRemove(p.paths[i])); };
 
   return html`
     <div class="images">
@@ -73,9 +85,9 @@ export function ImageManager(p: ImageManagerProps) {
         <img src=${p.imageBase + thumbPath(path)} alt="" loading="lazy" />
         ${i === 0 && p.target.kind === "product" && html`<span class="tag">Ảnh chính</span>`}
         <div class="thumb-act">
-          <button type="button" disabled=${busy || i === 0} aria-label="Lên trước" onClick=${() => move(i, -1)}>‹</button>
-          <button type="button" disabled=${busy || i === p.paths.length - 1} aria-label="Ra sau" onClick=${() => move(i, 1)}>›</button>
-          <button type="button" class="danger" disabled=${busy} aria-label="Xóa ảnh" onClick=${() => remove(i)}>✕</button>
+          <button type="button" disabled=${lock || i === 0} aria-label="Lên trước" onClick=${() => move(i, -1)}>‹</button>
+          <button type="button" disabled=${lock || i === p.paths.length - 1} aria-label="Ra sau" onClick=${() => move(i, 1)}>›</button>
+          <button type="button" class="danger" disabled=${lock} aria-label="Xóa ảnh" onClick=${() => remove(i)}>✕</button>
         </div>
       </figure>`)}
       ${jobs.map((j) => html`<figure key=${"job" + j.id} class="thumb job">

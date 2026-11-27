@@ -106,7 +106,24 @@ export class CatalogStore {
 
   stop() { if (this.retry) clearTimeout(this.retry); this.retry = null; }
 
-  async reload(): Promise<void> {
+  private running: Promise<void> | null = null;
+  private queued: Promise<void> | null = null;
+
+  /**
+   * Tuần tự hóa: tối đa một lần tải đang chạy và một lần chờ. Người gọi luôn đợi được một lần tải
+   * BẮT ĐẦU sau lời gọi của mình, nên admin vừa ghi sẽ thấy thay đổi của mình, và lần tải cũ về muộn không đè bản mới.
+   */
+  reload(): Promise<void> {
+    if (!this.loader) return Promise.resolve();
+    if (!this.running) {
+      this.running = this.load().finally(() => { this.running = null; });
+      return this.running;
+    }
+    this.queued ??= this.running.then(() => { this.queued = null; return this.reload(); });
+    return this.queued;
+  }
+
+  private async load(): Promise<void> {
     if (!this.loader) return;
     try {
       const catalog = await this.loader();

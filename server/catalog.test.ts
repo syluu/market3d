@@ -87,6 +87,22 @@ describe("CatalogStore", () => {
     vi.useRealTimers();
   });
 
+  it("reload chồng nhau: lần tải cũ về muộn không đè bản mới", async () => {
+    const resolvers: ((rows: number) => void)[] = [];
+    const store = new CatalogStore(() => new Promise((res) => {
+      resolvers.push((rows) => res({ rows, stalls: [] }));
+    }));
+    const p1 = store.reload();
+    const p2 = store.reload();
+    expect(resolvers.length).toBe(1);
+    resolvers[0](5); // bản cũ
+    await p1;
+    await vi.waitFor(() => expect(resolvers.length).toBe(2));
+    resolvers[1](7); // bản mới (bắt đầu sau lời gọi thứ hai)
+    await p2;
+    expect(store.current.catalog.rows).toBe(7);
+  });
+
   it("ETag đổi khi nội dung đổi", async () => {
     let rows = 12;
     const store = new CatalogStore(async () => ({ rows, stalls: [] }));

@@ -11,7 +11,7 @@ import { CatalogStore, loadCatalog } from "./catalog.ts";
 import { Auth, remoteJwks } from "./auth.ts";
 import { publicRoutes, apiFallbacks } from "./api/public.ts";
 import { adminApiRoutes } from "./api/admin.ts";
-import { catalogChanged, setRows } from "./world.ts";
+import { catalogChanged, setRows, world } from "./world.ts";
 
 /** Render (và đa số PaaS) truyền cổng qua biến môi trường PORT. */
 const port = Number(process.env.PORT ?? SERVER_PORT);
@@ -51,7 +51,11 @@ void catalog.start();
 const auth = sql && env.supabaseUrl
   ? new Auth({ sql, jwks: remoteJwks(env.supabaseUrl), issuer: `${env.supabaseUrl}/auth/v1`, adminEmails: env.adminEmails, onLinked: () => { void catalog.reload(); } })
   : null;
-if (!auth) console.warn("[auth] Chưa đặt SUPABASE_URL/DATABASE_URL → tắt đăng nhập");
+if (!auth) console.warn("[auth] Chưa đặt SUPABASE_URL/DATABASE_URL → tắt đăng nhập, ai cũng vào chợ như khách");
+// Room bắt buộc đăng nhập Google khi có auth; ALLOW_GUESTS=1 chỉ để chạy bot load test.
+world.auth = auth;
+world.allowGuests = env.allowGuests;
+if (auth && env.allowGuests) console.warn("[auth] ALLOW_GUESTS=1 → khách không đăng nhập vẫn vào được chợ (chỉ dùng cho load test)");
 
 const server = defineServer({
   rooms: {

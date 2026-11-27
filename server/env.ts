@@ -8,6 +8,8 @@ export const env = {
   supabaseUrl: (process.env.SUPABASE_URL ?? "").replace(/\/+$/, ""),
   supabaseAnonKey: process.env.SUPABASE_ANON_KEY ?? "",
   adminEmails: parseEmails(process.env.ADMIN_EMAILS),
+  /** Cho khách (không token) vào chợ dù đã cấu hình Supabase — CHỈ dùng khi chạy bot load test. */
+  allowGuests: process.env.ALLOW_GUESTS === "1",
 };
 
 /** URL công khai của ảnh trong bucket public-images (bước 3 mới có ảnh thật). */

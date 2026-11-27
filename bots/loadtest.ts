@@ -5,6 +5,9 @@
  *   npm run bots -- --count 150 --duration 120
  *   npm run bots -- --url ws://IP-SERVER:2567 --count 100
  *
+ * Bot vào chợ như khách (không token). Server đã cấu hình Supabase thì phải chạy với ALLOW_GUESTS=1,
+ * nếu không mọi bot bị từ chối "Cần đăng nhập Google để vào chợ". Không đặt ALLOW_GUESTS trên Render.
+ *
  * Đo:
  *  - RTT (ping → pong) p50/p95/p99
  *  - Tần số patch state mỗi bot nhận được và khoảng cách giữa hai patch (p95, max)

@@ -134,6 +134,12 @@ export function randomSpawn(): { x: number; z: number } {
   return { x: (Math.random() - 0.5) * 8, z: -3 + Math.random() * 6 };
 }
 
+// ---- Mã lỗi khi server từ chối vào phòng (onAuth) ----
+/** Chưa đăng nhập / phiên hỏng / tài khoản bị khóa → client hiện lại nút đăng nhập, không thử lại. */
+export const JOIN_AUTH_REJECTED = 4401;
+/** Server không kiểm tra được đăng nhập (JWKS/mạng) → client thử lại sau. */
+export const JOIN_AUTH_UNAVAILABLE = 4503;
+
 // ---- Kiểu message ----
 export interface MoveMsg { x: number; z: number }
 export interface ChatMsg { from: string; text: string }

@@ -1,7 +1,13 @@
 import { BOUNDS, boundsForRows, type Bounds } from "../shared/config.ts";
+import type { Auth } from "./auth.ts";
 
-/** Trạng thái thế giới dùng chung cho mọi room; cập nhật khi catalog đổi số hàng. */
-export const world: { bounds: Bounds } = { bounds: { ...BOUNDS } };
+/**
+ * Trạng thái thế giới dùng chung cho mọi room; bounds cập nhật khi catalog đổi số hàng.
+ * auth/allowGuests do server/index.ts đặt lúc khởi động (room kiểm tra đăng nhập khi vào).
+ */
+export const world: { bounds: Bounds; auth: Auth | null; allowGuests: boolean } = {
+  bounds: { ...BOUNDS }, auth: null, allowGuests: false,
+};
 
 export function setRows(rows: number) {
   Object.assign(world.bounds, boundsForRows(rows));

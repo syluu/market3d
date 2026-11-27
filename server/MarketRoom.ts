@@ -1,12 +1,18 @@
-import { Room, type Client } from "colyseus";
+import { Room, ServerError, type Client } from "colyseus";
 import { StateView } from "@colyseus/schema";
 import { Look, MarketState, Player } from "./schema.ts";
 import {
-  AOI_HZ, CHAT_MAX_LEN, CHAT_RADIUS, MAX_CLIENTS, MAX_SPEED, POS_SCALE,
-  RECONNECT_SECONDS, TICK_HZ, clamp, randomLook, randomSpawn, sanitizeLook, type MoveMsg,
+  AOI_HZ, CHAT_MAX_LEN, CHAT_RADIUS, JOIN_AUTH_REJECTED, JOIN_AUTH_UNAVAILABLE, MAX_CLIENTS, MAX_SPEED,
+  NAME_MAX_LEN, POS_SCALE, RECONNECT_SECONDS, TICK_HZ, clamp, randomLook, randomSpawn, sanitizeLook, type MoveMsg,
 } from "../shared/config.ts";
 import { AOI_HYSTERESIS, aoiSettings } from "./aoiSettings.ts";
 import { onCatalogChanged, world } from "./world.ts";
+import { authorizeJoin, JoinRejectedError, type JoinIdentity } from "./joinAuth.ts";
+
+/** client.auth của người đã đăng nhập (khách thì client.auth = true). */
+function isIdentity(v: unknown): v is JoinIdentity {
+  return typeof v === "object" && v !== null && typeof (v as JoinIdentity).userId === "string";
+}
 
 /** Bộ đếm dùng cho log hiệu năng ở server/index.ts */
 export const roomStats = { msgsIn: 0, corrections: 0, chats: 0, aoiVisibleAvg: 0 };
@@ -99,6 +105,21 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     });
   }
 
+  /**
+   * Colyseus gọi trước onJoin. Giá trị trả về (truthy) thành client.auth; ném lỗi → từ chối vào,
+   * client nhận ServerError(code, message). Khách được phép thì trả true (falsy sẽ bị coi là thất bại).
+   */
+  async onAuth(_client: Client, options: { token?: unknown } | undefined): Promise<JoinIdentity | true> {
+    try {
+      return (await authorizeJoin(options?.token, world)) ?? true;
+    } catch (e) {
+      if (e instanceof JoinRejectedError) {
+        throw new ServerError(e.retry ? JOIN_AUTH_UNAVAILABLE : JOIN_AUTH_REJECTED, e.message);
+      }
+      throw e;
+    }
+  }
+
   onJoin(client: Client, options: { name?: string; look?: unknown; x?: unknown; z?: unknown } = {}) {
     // Client vào lại sau khi server khởi động lại có thể gửi vị trí cũ (chỉ nhận nếu hợp lệ).
     const spawn = typeof options.x === "number" && Number.isFinite(options.x) &&
@@ -106,11 +127,15 @@ export class MarketRoom extends Room<{ state: MarketState }> {
       ? { x: clamp(options.x, world.bounds.minX, world.bounds.maxX), z: clamp(options.z, world.bounds.minZ, world.bounds.maxZ) }
       : randomSpawn();
     const p = new Player();
-    p.name = String(options.name ?? "Khách").replace(/\s+/g, " ").trim().slice(0, 24) || "Khách";
+    const id = isIdentity(client.auth) ? client.auth : null;
+    // Người đã đăng nhập: tên theo tài khoản (bỏ qua options.name); khách: tên tự nhập.
+    p.name = id
+      ? id.name.slice(0, NAME_MAX_LEN)
+      : String(options.name ?? "Khách").replace(/\s+/g, " ").trim().slice(0, NAME_MAX_LEN) || "Khách";
     p.x = Math.round(spawn.x * POS_SCALE);
     p.z = Math.round(spawn.z * POS_SCALE);
-    // Người cũ gửi trang phục đã lưu; người mới (hoặc bot) nhận trang phục ngẫu nhiên.
-    p.look = Object.assign(new Look(), sanitizeLook(options.look) ?? randomLook());
+    // Trang phục: theo tài khoản → bản client gửi (đã lưu ở máy) → ngẫu nhiên (người mới, bot).
+    p.look = Object.assign(new Look(), id?.look ?? sanitizeLook(options.look) ?? randomLook());
     this.state.players.set(client.sessionId, p);
     this.tracks.set(client.sessionId, { x: spawn.x, z: spawn.z, t: performance.now() });
     this.state.online = this.state.players.size;

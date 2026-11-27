@@ -1,9 +1,8 @@
 import type { Sql } from "../db/index.ts";
 import { slotPosition } from "../../shared/catalog.ts";
-import type { BannerStatus, SellerView } from "../../shared/seller.ts";
+import type { BannerStatus, MenuEdit, SellerView } from "../../shared/seller.ts";
 import { NotFoundError } from "../admin/errors.ts";
-import { ValidationError } from "../validate.ts";
-import { toSellerProduct, type ProductRow } from "./products.ts";
+import { editImageList, toSellerProduct, type ProductRow } from "./products.ts";
 
 interface StallRow {
   id: number; slot: number; name: string; awning_color: number; version: number;
@@ -28,16 +27,14 @@ export async function getSellerView(sql: Sql, stallId: number, uploads: boolean)
   };
 }
 
-/** Thứ tự mới hoặc bớt ảnh menu (ảnh mới chỉ vào qua confirmUpload). Trả kèm ảnh bị bỏ để xóa file. */
-export async function setMenu(sql: Sql, stallId: number, paths: string[]): Promise<{ menuPaths: string[]; removed: string[] }> {
+/** Đổi thứ tự (paths: hoán vị của danh sách hiện có) hoặc bớt ảnh menu (remove). Ảnh mới chỉ vào qua confirmUpload. */
+export async function setMenu(sql: Sql, stallId: number, edit: MenuEdit): Promise<{ menuPaths: string[]; removed: string[] }> {
   return sql.begin(async (tx) => {
     const [s] = await tx<{ menu_paths: string[] }[]>`
       select menu_paths from stalls where id = ${stallId} and deleted_at is null for update`;
     if (!s) throw new NotFoundError("Không có sạp");
-    if (paths.some((p) => !s.menu_paths.includes(p))) {
-      throw new ValidationError("Danh sách ảnh menu có ảnh không thuộc sạp. Tải lại trang rồi thử lại.");
-    }
-    await tx`update stalls set menu_paths = ${paths}::text[], version = version + 1 where id = ${stallId}`;
-    return { menuPaths: paths, removed: s.menu_paths.filter((p) => !paths.includes(p)) };
+    const { next, removed } = editImageList(s.menu_paths, edit);
+    await tx`update stalls set menu_paths = ${next}::text[], version = version + 1 where id = ${stallId}`;
+    return { menuPaths: next, removed };
   });
 }

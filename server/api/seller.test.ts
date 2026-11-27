@@ -118,13 +118,21 @@ describe("upload ảnh", () => {
     return { t, res: await json(who, "POST", "/api/uploads/confirm", { ...target, path: t.path }) };
   }
 
-  it("ảnh sản phẩm: vé → PUT → confirm; PATCH bớt ảnh thì xóa file; xóa sản phẩm thì xóa hết", async () => {
+  it("ảnh sản phẩm: vé → PUT → confirm; PATCH imagePaths chỉ đổi thứ tự (409 nếu thiếu), removeImagePaths thì xóa file; xóa sản phẩm thì xóa hết", async () => {
     const p = await json("seller", "POST", "/api/seller/products", { name: "A", price: 1, category: "food" });
     const target = { kind: "product", productId: p.id };
     const a = await upload("seller", target);
     const b = await upload("seller", target);
     expect(b.res).toEqual({ imagePaths: [a.t.path, b.t.path] });
-    await json("seller", "PATCH", `/api/seller/products/${p.id}`, { imagePaths: [b.t.path] });
+    // Danh sách thiếu ảnh (như khi ảnh mới vừa confirm ở nơi khác) → 409, không xóa file nào.
+    const stale = await call("seller", "PATCH", `/api/seller/products/${p.id}`, { imagePaths: [b.t.path] });
+    expect(stale.status).toBe(409);
+    expect(store.has(PUBLIC_BUCKET, a.t.path)).toBe(true);
+    expect(store.has(PUBLIC_BUCKET, thumbPath(a.t.path))).toBe(true);
+    expect(store.has(PUBLIC_BUCKET, b.t.path)).toBe(true);
+    expect((await call("seller", "PATCH", `/api/seller/products/${p.id}`, { removeImagePaths: ["nope.webp"] })).status).toBe(409);
+    await json("seller", "PATCH", `/api/seller/products/${p.id}`, { imagePaths: [b.t.path, a.t.path] });
+    await json("seller", "PATCH", `/api/seller/products/${p.id}`, { removeImagePaths: [a.t.path] });
     expect(store.has(PUBLIC_BUCKET, a.t.path)).toBe(false);
     expect(store.has(PUBLIC_BUCKET, thumbPath(a.t.path))).toBe(false);
     expect(store.has(PUBLIC_BUCKET, b.t.path)).toBe(true);
@@ -142,10 +150,12 @@ describe("upload ảnh", () => {
     expect((await call("seller", "POST", "/api/uploads", { kind: "banner" })).status).toBe(400);
   });
 
-  it("menu: thêm ảnh; PUT /menu bớt ảnh thì xóa file", async () => {
+  it("menu: thêm ảnh; PUT /menu: paths chỉ đổi thứ tự (409 nếu thiếu), remove thì xóa file", async () => {
     const a = await upload("seller", { kind: "menu" });
     const b = await upload("seller", { kind: "menu" });
-    expect(await json("seller", "PUT", "/api/seller/menu", { paths: [b.t.path] })).toEqual({ menuPaths: [b.t.path] });
+    expect((await call("seller", "PUT", "/api/seller/menu", { paths: [b.t.path] })).status).toBe(409);
+    expect(store.has(PUBLIC_BUCKET, a.t.path)).toBe(true);
+    expect(await json("seller", "PUT", "/api/seller/menu", { remove: [a.t.path] })).toEqual({ menuPaths: [b.t.path] });
     expect(store.has(PUBLIC_BUCKET, a.t.path)).toBe(false);
     expect((await json("seller", "GET", "/api/seller/stall")).stall.menuPaths).toEqual([b.t.path]);
   });

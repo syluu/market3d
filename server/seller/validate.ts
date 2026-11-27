@@ -1,7 +1,7 @@
 import { isCategory } from "../../shared/catalog.ts";
 import {
   MENU_IMAGES_MAX, PRICE_MAX, PRODUCT_DESC_MAX, PRODUCT_IMAGES_MAX, PRODUCT_NAME_MAX, PRODUCTS_MAX,
-  type ProductInput, type UploadConfirm, type UploadTarget,
+  type MenuEdit, type ProductInput, type UploadConfirm, type UploadTarget,
 } from "../../shared/seller.ts";
 import { asObject, ValidationError } from "../validate.ts";
 
@@ -54,6 +54,10 @@ export function parseProductInput(body: unknown, mode: "create" | "update"): Pro
     if (mode === "create") throw new ValidationError("Thêm ảnh bằng /api/uploads sau khi tạo sản phẩm");
     out.imagePaths = uniqueList(b.imagePaths, PRODUCT_IMAGES_MAX, pathItem, "Danh sách ảnh");
   }
+  if (b.removeImagePaths !== undefined) {
+    if (mode === "create") throw new ValidationError("Chưa có ảnh nào để xóa");
+    out.removeImagePaths = uniqueList(b.removeImagePaths, PRODUCT_IMAGES_MAX, pathItem, "Danh sách ảnh cần xóa");
+  }
   if (mode === "create") {
     if (out.name === undefined) throw new ValidationError("Thiếu tên sản phẩm");
     if (out.price === undefined) throw new ValidationError("Thiếu giá");
@@ -69,9 +73,12 @@ export function parseIdList(body: unknown): number[] {
   return uniqueList(asObject(body).ids, PRODUCTS_MAX, (x) => intIn(x, 1, ID_MAX, "id không hợp lệ"), "Danh sách sản phẩm");
 }
 
-/** PUT /api/seller/menu → { paths } */
-export function parseMenuPaths(body: unknown): string[] {
-  return uniqueList(asObject(body).paths, MENU_IMAGES_MAX, pathItem, "Danh sách ảnh menu");
+/** PUT /api/seller/menu → { paths } (đổi thứ tự) hoặc { remove } (bớt ảnh) */
+export function parseMenuEdit(body: unknown): MenuEdit {
+  const b = asObject(body);
+  if ((b.paths === undefined) === (b.remove === undefined)) throw new ValidationError("Gửi paths (đổi thứ tự) hoặc remove (bớt ảnh)");
+  if (b.paths !== undefined) return { paths: uniqueList(b.paths, MENU_IMAGES_MAX, pathItem, "Danh sách ảnh menu") };
+  return { remove: uniqueList(b.remove, MENU_IMAGES_MAX, pathItem, "Danh sách ảnh cần xóa") };
 }
 
 /** POST /api/uploads → { kind: 'product', productId } | { kind: 'menu' }. Banner để bước 6. */

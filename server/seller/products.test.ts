@@ -38,13 +38,32 @@ describe("sản phẩm", () => {
     await createProduct(db.sql, stall2, item("Y", true));
   });
 
-  it("sửa: chỉ đổi trường gửi lên; imagePaths chỉ được bớt hoặc đổi thứ tự", async () => {
+  it("sửa: chỉ đổi trường gửi lên; imagePaths là hoán vị, không xóa gì", async () => {
+    const p = await createProduct(db.sql, stall, item("A"));
+    const three = ["i/1.webp", "i/2.webp", "i/3.webp"];
+    await db.sql`update products set image_paths = ${three}::text[] where id = ${p.id}`;
+    const r = await updateProduct(db.sql, stall, p.id, { price: 5, imagePaths: ["i/3.webp", "i/1.webp", "i/2.webp"] });
+    expect(r.product).toMatchObject({ name: "A", price: 5, imagePaths: ["i/3.webp", "i/1.webp", "i/2.webp"] });
+    expect(r.removed).toEqual([]);
+  });
+
+  it("imagePaths thiếu ảnh (vd ảnh vừa confirm ở tab khác) hoặc lạ → 409, DB giữ nguyên", async () => {
+    const p = await createProduct(db.sql, stall, item("A"));
+    await db.sql`update products set image_paths = ${["i/1.webp", "i/2.webp"]}::text[] where id = ${p.id}`;
+    await expect(updateProduct(db.sql, stall, p.id, { imagePaths: ["i/1.webp"] })).rejects.toBeInstanceOf(ConflictError);
+    await expect(updateProduct(db.sql, stall, p.id, { imagePaths: ["i/1.webp", "i/9.webp"] })).rejects.toBeInstanceOf(ConflictError);
+    await expect(updateProduct(db.sql, stall, p.id, { imagePaths: ["i/1.webp", "i/2.webp", "i/3.webp"] })).rejects.toThrow(/tải lại/);
+    const [row] = await db.sql`select image_paths from products where id = ${p.id}`;
+    expect(row.image_paths).toEqual(["i/1.webp", "i/2.webp"]);
+  });
+
+  it("removeImagePaths: bớt ảnh có thật và trả để xóa file; ảnh lạ → 409", async () => {
     const p = await createProduct(db.sql, stall, item("A"));
     await db.sql`update products set image_paths = ${["i/1.webp", "i/2.webp", "i/3.webp"]}::text[] where id = ${p.id}`;
-    const r = await updateProduct(db.sql, stall, p.id, { price: 5, imagePaths: ["i/3.webp", "i/1.webp"] });
-    expect(r.product).toMatchObject({ name: "A", price: 5, imagePaths: ["i/3.webp", "i/1.webp"] });
+    const r = await updateProduct(db.sql, stall, p.id, { removeImagePaths: ["i/2.webp"] });
+    expect(r.product.imagePaths).toEqual(["i/1.webp", "i/3.webp"]);
     expect(r.removed).toEqual(["i/2.webp"]);
-    await expect(updateProduct(db.sql, stall, p.id, { imagePaths: ["i/9.webp"] })).rejects.toBeInstanceOf(ValidationError);
+    await expect(updateProduct(db.sql, stall, p.id, { removeImagePaths: ["i/2.webp"] })).rejects.toBeInstanceOf(ConflictError);
   });
 
   it("không sửa/xóa được sản phẩm của sạp khác hoặc đã xóa", async () => {
@@ -92,11 +111,14 @@ describe("sạp và menu", () => {
     });
   });
 
-  it("setMenu: chỉ bớt hoặc đổi thứ tự, trả ảnh bị bỏ, tăng version", async () => {
+  it("setMenu: hoán vị đổi thứ tự (không xóa), thiếu/lạ → 409, remove bớt ảnh và trả để xóa file", async () => {
     await db.sql`update stalls set menu_paths = ${["m/1.webp", "m/2.webp"]}::text[] where id = ${stall}`;
     const v0 = await version(stall);
-    expect(await setMenu(db.sql, stall, ["m/2.webp"])).toEqual({ menuPaths: ["m/2.webp"], removed: ["m/1.webp"] });
+    expect(await setMenu(db.sql, stall, { paths: ["m/2.webp", "m/1.webp"] })).toEqual({ menuPaths: ["m/2.webp", "m/1.webp"], removed: [] });
     expect(await version(stall)).toBe(v0 + 1);
-    await expect(setMenu(db.sql, stall, ["m/9.webp"])).rejects.toBeInstanceOf(ValidationError);
+    await expect(setMenu(db.sql, stall, { paths: ["m/2.webp"] })).rejects.toBeInstanceOf(ConflictError);
+    await expect(setMenu(db.sql, stall, { paths: ["m/2.webp", "m/9.webp"] })).rejects.toBeInstanceOf(ConflictError);
+    await expect(setMenu(db.sql, stall, { remove: ["m/9.webp"] })).rejects.toBeInstanceOf(ConflictError);
+    expect(await setMenu(db.sql, stall, { remove: ["m/2.webp"] })).toEqual({ menuPaths: ["m/1.webp"], removed: ["m/2.webp"] });
   });
 });

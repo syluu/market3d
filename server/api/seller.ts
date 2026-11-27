@@ -11,7 +11,7 @@ import { getSellerView, setMenu } from "../seller/stall.ts";
 import { confirmUpload, createUpload } from "../seller/uploads.ts";
 import { withThumbs } from "../seller/paths.ts";
 import {
-  parseIdList, parseMenuPaths, parseProductInput, parseUploadConfirm, parseUploadTarget,
+  parseIdList, parseMenuEdit, parseProductInput, parseUploadConfirm, parseUploadTarget,
 } from "../seller/validate.ts";
 
 export interface SellerDeps {
@@ -82,7 +82,7 @@ export function sellerApiRoutes(app: Application, d: SellerDeps): Router {
   }));
 
   r.put("/menu", handle(async (req, res) => {
-    const { menuPaths, removed } = await setMenu(d.sql, stallOf(req), parseMenuPaths(req.body));
+    const { menuPaths, removed } = await setMenu(d.sql, stallOf(req), parseMenuEdit(req.body));
     await changed();
     await dropFiles(removed);
     res.json({ menuPaths });

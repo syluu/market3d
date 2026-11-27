@@ -26,6 +26,25 @@ export async function lockStall(tx: Tx, stallId: number): Promise<void> {
   if (!s) throw new NotFoundError("Không có sạp");
 }
 
+export const IMAGES_STALE = "Danh sách ảnh đã thay đổi, hãy tải lại";
+
+/**
+ * Áp một sửa đổi danh sách ảnh lên danh sách hiện có (đọc dưới khóa sạp). Danh sách client gửi
+ * chỉ để đổi thứ tự (phải là hoán vị của danh sách hiện có); bớt ảnh phải nêu rõ bằng `remove`.
+ * Nhờ vậy ảnh mới vừa confirm mà client chưa thấy không bao giờ bị xóa nhầm.
+ */
+export function editImageList(cur: string[], edit: { paths?: string[]; remove?: string[] }): { next: string[]; removed: string[] } {
+  let next = cur;
+  const removed = edit.remove ?? [];
+  if (removed.some((x) => !cur.includes(x))) throw new ConflictError(IMAGES_STALE);
+  next = cur.filter((x) => !removed.includes(x));
+  if (edit.paths) {
+    if (edit.paths.length !== next.length || edit.paths.some((x) => !next.includes(x))) throw new ConflictError(IMAGES_STALE);
+    next = edit.paths;
+  }
+  return { next, removed };
+}
+
 export async function bumpVersion(tx: Tx, stallId: number): Promise<void> {
   await tx`update stalls set version = version + 1 where id = ${stallId}`;
 }
@@ -64,7 +83,7 @@ export async function createProduct(sql: Sql, stallId: number, input: NewProduct
   });
 }
 
-/** Sửa sản phẩm. Trả kèm danh sách ảnh bị bỏ (để xóa file sau khi DB đã ghi xong). */
+/** Sửa sản phẩm. Trả kèm danh sách ảnh bị bỏ (chỉ khi removeImagePaths) (để xóa file sau khi DB đã ghi xong). */
 export async function updateProduct(
   sql: Sql, stallId: number, id: number, input: ProductInput,
 ): Promise<{ product: SellerProduct; removed: string[] }> {
@@ -73,13 +92,10 @@ export async function updateProduct(
     const cur = await findProduct(tx, stallId, id);
     if (input.onCounter && !cur.on_counter) await assertCounterRoom(tx, stallId, id);
     let removed: string[] = [];
-    if (input.imagePaths) {
-      const next = input.imagePaths;
-      if (next.some((p) => !cur.image_paths.includes(p))) {
-        throw new ValidationError("Danh sách ảnh có ảnh không thuộc sản phẩm này. Tải lại trang rồi thử lại.");
-      }
-      removed = cur.image_paths.filter((p) => !next.includes(p));
-      await tx`update products set image_paths = ${next}::text[] where id = ${id}`;
+    if (input.imagePaths || input.removeImagePaths) {
+      const e = editImageList(cur.image_paths, { paths: input.imagePaths, remove: input.removeImagePaths });
+      removed = e.removed;
+      await tx`update products set image_paths = ${e.next}::text[] where id = ${id}`;
     }
     const fields: Record<string, unknown> = {};
     if (input.name !== undefined) fields.name = input.name;

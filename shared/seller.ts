@@ -56,7 +56,10 @@ export interface SellerView {
   uploads: boolean;
 }
 
-/** Body tạo/sửa sản phẩm sau khi kiểm tra. imagePaths chỉ dùng khi sửa (đổi thứ tự, bớt ảnh). */
+/**
+ * Body tạo/sửa sản phẩm sau khi kiểm tra. Chỉ dùng khi sửa: imagePaths = đổi thứ tự (phải là hoán vị
+ * của danh sách hiện có), removeImagePaths = bớt đúng những ảnh này.
+ */
 export interface ProductInput {
   name?: string;
   price?: number;
@@ -64,7 +67,11 @@ export interface ProductInput {
   category?: CategoryId;
   onCounter?: boolean;
   imagePaths?: string[];
+  removeImagePaths?: string[];
 }
+
+/** PUT /api/seller/menu: đúng một trong hai. */
+export type MenuEdit = { paths: string[]; remove?: undefined } | { remove: string[]; paths?: undefined };
 
 export type UploadTarget = { kind: "product"; productId: number } | { kind: "menu" };
 export type UploadConfirm = UploadTarget & { path: string };

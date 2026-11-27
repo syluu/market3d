@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseIdList, parseMenuPaths, parseProductInput, parseUploadConfirm, parseUploadTarget } from "./validate.ts";
+import { parseIdList, parseMenuEdit, parseProductInput, parseUploadConfirm, parseUploadTarget } from "./validate.ts";
 import { ValidationError } from "../validate.ts";
 
 describe("parseProductInput", () => {
@@ -31,6 +31,13 @@ describe("parseProductInput", () => {
     expect(parseProductInput({ description: " a\r\nb " }, "update")).toEqual({ description: "a\nb" });
   });
 
+  it("removeImagePaths: chỉ khi sửa, không trùng", () => {
+    expect(parseProductInput({ removeImagePaths: ["a.webp"] }, "update")).toEqual({ removeImagePaths: ["a.webp"] });
+    expect(() => parseProductInput({ removeImagePaths: ["a", "a"] }, "update")).toThrow(/trùng/);
+    expect(() => parseProductInput({ name: "A", price: 1, category: "food", removeImagePaths: ["a"] }, "create"))
+      .toThrow(ValidationError);
+  });
+
   it("imagePaths: chỉ khi sửa, tối đa 10, không trùng; sửa rỗng → lỗi", () => {
     expect(parseProductInput({ imagePaths: ["a.webp", "b.webp"] }, "update")).toEqual({ imagePaths: ["a.webp", "b.webp"] });
     expect(() => parseProductInput({ imagePaths: ["a", "a"] }, "update")).toThrow(/trùng/);
@@ -50,9 +57,13 @@ describe("danh sách và upload", () => {
     }
   });
 
-  it("parseMenuPaths: tối đa 5 ảnh", () => {
-    expect(parseMenuPaths({ paths: [] })).toEqual([]);
-    expect(() => parseMenuPaths({ paths: ["1", "2", "3", "4", "5", "6"] })).toThrow(ValidationError);
+  it("parseMenuEdit: đúng một trong paths / remove, tối đa 5 ảnh", () => {
+    expect(parseMenuEdit({ paths: [] })).toEqual({ paths: [] });
+    expect(parseMenuEdit({ remove: ["a"] })).toEqual({ remove: ["a"] });
+    expect(() => parseMenuEdit({ paths: ["1", "2", "3", "4", "5", "6"] })).toThrow(ValidationError);
+    expect(() => parseMenuEdit({})).toThrow(ValidationError);
+    expect(() => parseMenuEdit({ paths: [], remove: [] })).toThrow(ValidationError);
+    expect(() => parseMenuEdit({ remove: ["a", "a"] })).toThrow(ValidationError);
   });
 
   it("parseUploadTarget / parseUploadConfirm", () => {

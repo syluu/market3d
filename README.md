@@ -150,11 +150,30 @@ Người bán đăng nhập Google bằng đúng email mà admin đã gán cho s
   - Tô sáng chỉ đổi màu một instance.
   - Chọn vật chỉ thử tia với hộp của các sạp gần, không raycast vào mesh.
 
+### Người bán trong chợ
+
+- **Ngồi vào sạp:** người bán đứng cách mép trước quầy sạp mình ≤ 3 m thì thấy nút **Ngồi vào sạp (E)**. Bấm nút hoặc phím E: nhân vật ngồi lên ghế sau quầy, quay mặt ra lối đi, camera chuyển ra lối đi nhìn vào. Bấm phím di chuyển, chạm mặt đất hoặc E lần nữa để đứng dậy ở mép lối đi trước sạp. Đang ngồi vẫn chat và bấm món trên quầy được.
+- **Server quyết định vị trí:** client chỉ gửi `sit`/`stand`. Server kiểm tra sạp có đúng của người gửi không (theo catalog mới nhất) và khoảng cách ≤ 3.5 m, rồi tự đặt ghế (ngoài vùng đi được) và gửi `correct` kèm tư thế. Khi đang ngồi, server bỏ qua `move`.
+- **Người khác thấy gì** (`presence`, gửi cho mọi người, vài byte mỗi lần đổi):
+
+  | Trạng thái người bán | Người khác thấy |
+  |---|---|
+  | Không trong chợ | Người ngồi tĩnh trong sạp (trang phục của người bán), nhãn mờ "Tên · Chủ sạp (vắng)" |
+  | Trong chợ, không ngồi | Ghế trống và bảng "Chủ sạp đang dạo chợ" |
+  | Đang ngồi | Nhân vật thật đang ngồi; nếu ở ngoài tầm nhìn AOI thì người ngồi tĩnh, không có "(vắng)" |
+
+- Nhãn tên người bán có thêm "· Chủ sạp".
+- **Mở tab thứ hai:** tab cũ bị ngắt, hiện "Bạn đã vào chợ ở tab khác" và nút **Vào chợ ở tab này**.
+- **Admin đổi người bán của sạp:** người bán cũ đang trong chợ trở thành người thường ngay (đang ngồi thì đứng dậy), không bị ngắt kết nối. Người được gán sạp trong lúc đang ở chợ có sạp ngay, không cần vào lại.
+- **Chi phí:** người ngồi tĩnh dùng chung các InstancedMesh của nhân vật (không thêm draw call). Ghế đẩu thêm 1 draw call. Bảng "đang dạo" dùng chung pool nhãn tên.
+- **Thử không cần Google:** `npm run demo:presence` (server demo, cổng 2567, không DB) và `npm run client`. Mở `http://localhost:5173/?name=Khach` để xem ba trạng thái (bot sạp B01 ngồi/đứng/rời theo chu kỳ 15 giây), hoặc `?name=A&devToken=demo-a` để làm người bán sạp A01. `devToken` chỉ có tác dụng khi chạy Vite dev.
+
 ## Cấu trúc
 
 ```
 shared/config.ts       hằng số dùng chung: tick rate, tốc độ đi, bố cục sạp, vùng được đi
 shared/catalog.ts      kiểu dữ liệu API, loại sản phẩm, công thức ô → vị trí (A01, B01…)
+shared/seat.ts         vị trí ghế người bán, chỗ đứng dậy, khoảng cách ngồi
 server/
   env.ts               biến môi trường (DATABASE_URL, SUPABASE_URL, ADMIN_EMAILS…)
   db/                  kết nối Postgres, migration SQL, seed sạp mẫu
@@ -162,8 +181,9 @@ server/
   auth.ts              kiểm tra JWT Supabase (chỉ Google), tạo user, vai trò, nối người bán
   api/public.ts        /api/config, /api/me, /api/stalls, /api/stalls/:id
   world.ts             vùng đi theo số hàng sạp
-  schema.ts            state: players (lọc theo StateView), online; Player { name, x, z: int16, look }
-  MarketRoom.ts        vị trí + kiểm tra tốc độ/biên, AOI, chat theo bán kính, trang phục, reconnect
+  schema.ts            state: players (lọc theo StateView), online, presence; Player { name, x, z: int16, look, stall, pose }
+  MarketRoom.ts        vị trí + kiểm tra tốc độ/biên, AOI, chat theo bán kính, trang phục, reconnect, người bán ngồi/đứng
+  presence.ts          presence người bán, kiểm tra ngồi (hàm thuần)
   aoiSettings.ts       cấu hình AOI đổi được lúc chạy (tab Cài đặt của /admin)
   admin/               hàm DB cho trang quản trị (stalls.ts, users.ts)
   api/admin.ts         /api/admin/* — sạp, người dùng, AOI (chỉ admin)
@@ -173,6 +193,7 @@ server/
   rateLimit.ts         giới hạn tốc độ theo người dùng (429)
   validate.ts          kiểm tra dữ liệu đầu vào
   index.ts             defineServer + phục vụ client/dist + /healthz + log hiệu năng
+  dev/presenceDemo.ts  server demo người bán (đăng nhập giả), chỉ để thử trên máy dev
 render.yaml            Blueprint deploy Render Free
 client/
   index.html, src/style.css
@@ -186,6 +207,7 @@ client/
   src/avatars.ts       mọi nhân vật = ~17 InstancedMesh cố định (kể cả trang phục), hoa văn bằng shader
   src/customizer.ts    bảng chọn trang phục + lưu localStorage
   src/labels.ts        bảng tên / bong bóng chat dạng sprite, chỉ cho người gần
+  src/sellerSeats.ts   người ngồi tĩnh ở sạp vắng, bảng "đang dạo"
   src/main.ts          kết nối, nội suy (Predict), điều khiển, camera, bảng đo, nút đăng nhập
   src/api.ts           gọi /api kèm token, tải catalog (dự phòng localStorage)
   src/auth.ts          supabase-js: đăng nhập/đăng xuất Google

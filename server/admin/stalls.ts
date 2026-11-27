@@ -3,6 +3,7 @@ import type { Sql } from "../db/index.ts";
 import { slotPosition } from "../../shared/catalog.ts";
 import type { AdminStall } from "../../shared/admin.ts";
 import type { StallInput } from "../validate.ts";
+import { MAX_SLOT } from "../../shared/admin.ts";
 import { ConflictError, NotFoundError } from "./errors.ts";
 
 type Tx = postgres.TransactionSql<{}>;
@@ -51,12 +52,19 @@ async function demote(tx: Tx, userId: string) {
     and not exists (select 1 from stalls where seller_id = ${userId} and deleted_at is null)`;
 }
 
+/** Khóa các dòng users liên quan (theo thứ tự id, tránh deadlock) trước khi đổi người bán. */
+async function lockUsers(tx: Tx, ids: (string | null | undefined)[]) {
+  const list = [...new Set(ids.filter((x): x is string => !!x))];
+  if (list.length) await tx`select id from users where id = any(${list}) order by id for update`;
+}
+
 /** Gán (hoặc bỏ gán khi email = null) người bán cho sạp, trong transaction. */
 async function setSeller(tx: Tx, stallId: number, email: string | null) {
   const [cur] = await tx<{ seller_id: string | null }[]>`select seller_id from stalls where id = ${stallId}`;
-  const [user] = email
-    ? await tx<{ id: string; role: string }[]>`select id, role from users where email = ${email}`
-    : [];
+  const [found] = email ? await tx<{ id: string }[]>`select id from users where email = ${email}` : [];
+  await lockUsers(tx, [cur.seller_id, found?.id]);
+  // Đọc lại role sau khi khóa (role có thể đã đổi).
+  const [user] = found ? await tx<{ id: string; role: string }[]>`select id, role from users where id = ${found.id}` : [];
   const newId = user?.id ?? null;
   await tx`update stalls set seller_email = ${email}, seller_id = ${newId} where id = ${stallId}`;
   if (user && user.role === "user") await tx`update users set role = 'seller' where id = ${user.id}`;
@@ -71,6 +79,7 @@ export async function createStall(sql: Sql, input: StallInput & { name: string }
         const used = new Set((await tx<{ slot: number }[]>`select slot from stalls where deleted_at is null`).map((r) => r.slot));
         slot = 0;
         while (used.has(slot)) slot++;
+        if (slot > MAX_SLOT) throw new ConflictError("Chợ đã hết ô trống (tối đa 128 ô)");
       }
       const [{ id }] = await tx<{ id: number }[]>`
         insert into stalls (slot, name, awning_color) values (${slot}, ${input.name}, ${input.awningColor ?? 0})
@@ -110,6 +119,7 @@ export async function deleteStall(sql: Sql, id: number): Promise<void> {
     const [row] = await tx<{ seller_id: string | null }[]>`
       select seller_id from stalls where id = ${id} and deleted_at is null for update`;
     if (!row) throw new NotFoundError("Không có sạp");
+    await lockUsers(tx, [row.seller_id]);
     await tx`update stalls set deleted_at = now(), version = version + 1 where id = ${id}`;
     if (row.seller_id) await demote(tx, row.seller_id);
   });

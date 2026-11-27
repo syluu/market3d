@@ -27,6 +27,15 @@ describe("createStall", () => {
     expect(s).toMatchObject({ slot: 1, code: "B01", name: "C", awningColor: 0, sellerEmail: null, sellerName: null });
   });
 
+  it("hết ô trống (0..127 đã đầy) → ConflictError", async () => {
+    await db.sql`insert into stalls (slot, name) select g, 'S' || g from generate_series(0,127) g`;
+    await expect(createStall(db.sql, { name: "Z" })).rejects.toBeInstanceOf(ConflictError);
+  });
+
+  it("DB chặn ô > 127", async () => {
+    await expect(db.sql`insert into stalls (slot, name) values (128, 'X')`).rejects.toMatchObject({ constraint_name: "stalls_slot_max" });
+  });
+
   it("ô đã có sạp → ConflictError", async () => {
     await createStall(db.sql, { slot: 4, name: "A" });
     await expect(createStall(db.sql, { slot: 4, name: "B" })).rejects.toBeInstanceOf(ConflictError);

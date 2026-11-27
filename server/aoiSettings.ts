@@ -1,14 +1,14 @@
 import { AOI_ENTER, AOI_EXIT, AOI_MAX, MAX_CLIENTS } from "../shared/config.ts";
 
 /**
- * Cấu hình AOI mà admin đổi được lúc server đang chạy (qua /admin).
+ * Cấu hình AOI mà admin đổi được lúc server đang chạy (tab Cài đặt của trang /admin, API /api/admin/aoi).
  * MarketRoom đọc object này mỗi lần tính tầm nhìn, nên thay đổi có hiệu lực sau ≤ 1/AOI_HZ giây.
  *
  * Giá trị khởi động lấy từ biến môi trường (để đặt mặc định trên Render), không có thì dùng shared/config.ts:
  *   AOI_ENABLED=false   → tắt AOI: ai cũng thấy cả chợ
  *   AOI_MAX=60          → số người tối đa mỗi người thấy
  *   AOI_RADIUS=40       → bán kính vào tầm nhìn (m)
- * Thay đổi qua /admin chỉ nằm trong RAM: server khởi động lại sẽ về giá trị biến môi trường.
+ * Thay đổi qua tab Cài đặt của trang /admin (API /api/admin/aoi) chỉ nằm trong RAM: server khởi động lại sẽ về giá trị biến môi trường.
  */
 export interface AoiSettings {
   /** false = mọi người thấy tất cả mọi người (tốn băng thông ~ số người²). */

@@ -62,6 +62,11 @@ export function apiFallbacks(app: Application) {
     const e = err as { type?: string };
     if (e.type === "entity.parse.failed") { res.status(400).json({ error: "JSON không hợp lệ" }); return; }
     if (e.type === "entity.too.large") { res.status(413).json({ error: "Dữ liệu quá lớn" }); return; }
+    const status = (err as { status?: unknown }).status;
+    if (typeof status === "number" && status >= 400 && status < 500) {
+      res.status(status).json({ error: "Yêu cầu không hợp lệ" });
+      return;
+    }
     console.error("[api] lỗi:", err);
     res.status(500).json({ error: "Lỗi máy chủ" });
   });

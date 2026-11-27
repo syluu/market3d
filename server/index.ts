@@ -39,7 +39,7 @@ const loader = sql
     }
   : null;
 const catalog = new CatalogStore(loader);
-// Chỉ báo room khi nội dung thật sự đổi (reload định kỳ/sau lỗi không gây tải lại hàng loạt).
+// Chỉ báo room khi nội dung thật sự đổi (reload sau lỗi hoặc sau khi admin ghi không gây tải lại hàng loạt).
 let lastEtag = catalog.current.etag;
 catalog.onChange((c) => {
   setRows(c.rows);

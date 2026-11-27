@@ -100,6 +100,21 @@ describe("public API", () => {
     } finally { spy.mockRestore(); s.close(); }
   });
 
+  it("lỗi 4xx khác của body-parser giữ nguyên status (charset lạ → 415)", async () => {
+    const app = express();
+    app.use(express.json());
+    app.post("/api/x", (_req, res) => { res.json({ ok: true }); });
+    apiFallbacks(app);
+    const s = app.listen(0);
+    try {
+      const r = await fetch(`http://127.0.0.1:${(s.address() as AddressInfo).port}/api/x`, {
+        method: "POST", headers: { "Content-Type": "application/json; charset=latin-9" }, body: "{}",
+      });
+      expect(r.status).toBe(415);
+      expect(await r.json()).toEqual({ error: "Yêu cầu không hợp lệ" });
+    } finally { s.close(); }
+  });
+
   it("lỗi bất ngờ → 500 JSON", async () => {
     const bad = createTestDbLike();
     await bad.end();

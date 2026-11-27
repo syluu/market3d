@@ -58,8 +58,11 @@ export function publicRoutes(app: Application, d: PublicDeps) {
 export function apiFallbacks(app: Application) {
   app.use("/api", (_req: Request, res: Response) => { res.status(404).json({ error: "Không tìm thấy" }); });
   app.use("/api", (err: unknown, _req: Request, res: Response, next: NextFunction) => {
-    console.error("[api] lỗi:", err);
     if (res.headersSent) { next(err); return; }
+    const e = err as { type?: string };
+    if (e.type === "entity.parse.failed") { res.status(400).json({ error: "JSON không hợp lệ" }); return; }
+    if (e.type === "entity.too.large") { res.status(413).json({ error: "Dữ liệu quá lớn" }); return; }
+    console.error("[api] lỗi:", err);
     res.status(500).json({ error: "Lỗi máy chủ" });
   });
 }

@@ -140,3 +140,12 @@ export type AuthedRequest = Request & { user: AuthUser };
 export function toMeView(u: AuthUser): MeView {
   return { id: u.id, email: u.email, displayName: u.displayName, role: u.role, stallId: u.stallId, look: u.look };
 }
+
+/** Sau `auth.required`: chỉ cho qua khi vai trò thuộc danh sách. */
+export function requireRole(...roles: Role[]) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const u = (req as Partial<AuthedRequest>).user;
+    if (!u || !roles.includes(u.role)) { res.status(403).json({ error: "Không có quyền" }); return; }
+    next();
+  };
+}

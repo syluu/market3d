@@ -1,0 +1,99 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import express from "express";
+import type { AddressInfo } from "node:net";
+import type { Server } from "node:http";
+import { adminApiRoutes } from "./admin.ts";
+import { apiFallbacks } from "./public.ts";
+import { Auth } from "../auth.ts";
+import { CatalogStore, loadCatalog } from "../catalog.ts";
+import { aoiSettings } from "../aoiSettings.ts";
+import { createTestDb, type TestDb } from "../test/db.ts";
+import { createTestSigner, TEST_ISSUER, type TestSigner } from "../test/jwt.ts";
+
+const ADMIN = "00000000-0000-0000-0000-0000000000a1";
+const USER = "00000000-0000-0000-0000-0000000000b2";
+let db: TestDb, server: Server, base = "", signer: TestSigner, catalog: CatalogStore;
+let adminH: Record<string, string>, userH: Record<string, string>;
+
+beforeAll(async () => {
+  db = await createTestDb();
+  signer = await createTestSigner();
+  const auth = new Auth({ sql: db.sql, jwks: signer.jwks, issuer: TEST_ISSUER, adminEmails: new Set(["boss@x.vn"]) });
+  catalog = new CatalogStore(() => loadCatalog(db.sql, ""));
+  await catalog.start();
+  const app = express();
+  adminApiRoutes(app, { auth, sql: db.sql, catalog, stats: async () => ({ online: 7, visibleAvg: 3.5 }) });
+  apiFallbacks(app);
+  server = app.listen(0);
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const json = { "Content-Type": "application/json" };
+  adminH = { ...json, Authorization: "Bearer " + await signer.token(ADMIN, "boss@x.vn") };
+  userH = { ...json, Authorization: "Bearer " + await signer.token(USER, "khach@x.vn") };
+});
+afterAll(async () => { server.close(); catalog.stop(); await db.drop(); });
+
+const call = (method: string, path: string, headers: Record<string, string>, body?: unknown) =>
+  fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+
+describe("/api/admin quyền truy cập", () => {
+  it("không token → 401, user thường → 403", async () => {
+    expect((await fetch(base + "/api/admin/stalls")).status).toBe(401);
+    expect((await call("GET", "/api/admin/stalls", userH)).status).toBe(403);
+  });
+});
+
+describe("/api/admin/stalls", () => {
+  it("tạo → catalog cập nhật ngay; sửa; gỡ", async () => {
+    const r = await call("POST", "/api/admin/stalls", adminH, { name: "SẠP MỚI", slot: 30, awningColor: 2 });
+    expect(r.status).toBe(201);
+    const s = await r.json();
+    expect(s).toMatchObject({ code: "A16", name: "SẠP MỚI" });
+    expect(catalog.current.catalog.rows).toBe(16);
+
+    const p = await call("PATCH", `/api/admin/stalls/${s.id}`, adminH, { name: "ĐỔI TÊN" });
+    expect((await p.json()).name).toBe("ĐỔI TÊN");
+    expect(catalog.current.catalog.stalls[0].name).toBe("ĐỔI TÊN");
+
+    const list = await (await call("GET", "/api/admin/stalls", adminH)).json();
+    expect(list.stalls).toHaveLength(1);
+
+    expect((await call("DELETE", `/api/admin/stalls/${s.id}`, adminH)).status).toBe(204);
+    expect(catalog.current.catalog.stalls).toEqual([]);
+  });
+
+  it("400 dữ liệu sai, 404 không có sạp, 409 trùng ô, 400 JSON hỏng", async () => {
+    expect((await call("POST", "/api/admin/stalls", adminH, { slot: 1 })).status).toBe(400);
+    expect((await call("PATCH", "/api/admin/stalls/999999", adminH, { name: "X" })).status).toBe(404);
+    await call("POST", "/api/admin/stalls", adminH, { name: "A", slot: 5 });
+    const dup = await call("POST", "/api/admin/stalls", adminH, { name: "B", slot: 5 });
+    expect(dup.status).toBe(409);
+    expect((await dup.json()).error).toMatch(/Ô này đã có sạp/);
+    const bad = await fetch(base + "/api/admin/stalls", { method: "POST", headers: adminH, body: "{" });
+    expect(bad.status).toBe(400);
+  });
+});
+
+describe("/api/admin/users", () => {
+  it("liệt kê, cấp admin, không tự khóa mình", async () => {
+    await call("GET", "/api/admin/stalls", userH); // tạo user khach@x.vn
+    const list = await (await call("GET", "/api/admin/users?q=khach", adminH)).json();
+    expect(list.users.map((u: { email: string }) => u.email)).toEqual(["khach@x.vn"]);
+    const up = await call("PATCH", `/api/admin/users/${USER}`, adminH, { role: "admin" });
+    expect((await up.json()).role).toBe("admin");
+    await call("PATCH", `/api/admin/users/${USER}`, adminH, { role: "user" });
+    expect((await call("PATCH", `/api/admin/users/${ADMIN}`, adminH, { disabled: true })).status).toBe(400);
+    expect((await call("PATCH", "/api/admin/users/abc", adminH, { disabled: true })).status).toBe(400);
+  });
+});
+
+describe("/api/admin/aoi", () => {
+  it("đọc và đổi cấu hình AOI", async () => {
+    const g = await (await call("GET", "/api/admin/aoi", adminH)).json();
+    expect(g).toMatchObject({ online: 7, visibleAvg: 3.5, settings: { enabled: aoiSettings.enabled } });
+    const p = await call("POST", "/api/admin/aoi", adminH, { enabled: false, max: 60 });
+    expect((await p.json()).settings).toMatchObject({ enabled: false, max: 60 });
+    expect(aoiSettings.enabled).toBe(false);
+    expect((await call("POST", "/api/admin/aoi", adminH, { max: 9999 })).status).toBe(400);
+    await call("POST", "/api/admin/aoi", adminH, { enabled: true, max: 30 });
+  });
+});

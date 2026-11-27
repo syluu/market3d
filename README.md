@@ -80,7 +80,7 @@ Bản cũ (15 Hz, không AOI) với 200 bot: 200/200 vào được, RTT p95 ~37 
 
 ## Deploy lên Render (Free)
 
-Cần Supabase cho sạp và đăng nhập: xem [`docs/supabase-setup.md`](docs/supabase-setup.md). Render sẽ hỏi `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `ADMIN_EMAILS` khi tạo service từ Blueprint.
+Cần Supabase cho sạp và đăng nhập: xem [`docs/supabase-setup.md`](docs/supabase-setup.md). Render sẽ hỏi `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `ADMIN_EMAILS` khi tạo service từ Blueprint.
 
 Repo có sẵn `render.yaml`. Chỉ cần **một** web service: server Node vừa phục vụ client (file tĩnh trong `client/dist`) vừa nhận WebSocket trên cùng domain.
 
@@ -118,6 +118,19 @@ Repo có sẵn `render.yaml`. Chỉ cần **một** web service: server Node v�
 - **0.1 CPU:** mượt với ~50 người cùng lúc (xem bảng trên). Đông hơn thì nên lên gói Starter ($7, 0.5 CPU) hoặc VPS.
 - Ổ đĩa không lưu lại: mọi thứ cần giữ (tài khoản, sạp…) phải để ở database ngoài.
 
+### Trang quản lý sạp `/seller/`
+
+Người bán đăng nhập Google bằng đúng email mà admin đã gán cho sạp. Thanh trên cùng của chợ có nút **Quản lý sạp**, chỉ hiện với tài khoản đang có sạp. Trang gồm:
+
+- **Sạp của tôi:** tên sạp, mã ô, số sản phẩm, nút Vào chợ. Tên sạp, ô và màu mái do admin đặt.
+- **Sản phẩm:** thêm, sửa, xóa; nút ↑ ↓ để sắp xếp. Mỗi sản phẩm gồm:
+  - tên (≤ 80 ký tự), giá (đồng), mô tả (≤ 2000 ký tự), loại;
+  - tối đa 10 ảnh, ảnh đầu tiên là ảnh chính;
+  - ô **Bày trên quầy** (tối đa 5 món mỗi sạp).
+- **Menu:** tối đa 5 ảnh. Người mua xem khi bấm vào bảng menu ở sạp.
+
+Ảnh được nén ngay trên trình duyệt thành WebP (1600 px và 400 px), rồi upload thẳng lên Supabase Storage qua signed URL. Server chỉ kiểm tra file rồi ghi vào DB. Server cần `SUPABASE_SERVICE_ROLE_KEY` (xem [`docs/supabase-setup.md`](docs/supabase-setup.md) mục 4); thiếu khóa thì vẫn sửa được sản phẩm nhưng không upload được ảnh. Mỗi 24 giờ server xóa ảnh đã upload mà không gắn với sản phẩm hay menu nào; đặt `IMAGE_CLEANUP=0` để tắt.
+
 ## Cấu trúc
 
 ```
@@ -135,6 +148,10 @@ server/
   aoiSettings.ts       cấu hình AOI đổi được lúc chạy (tab Cài đặt của /admin)
   admin/               hàm DB cho trang quản trị (stalls.ts, users.ts)
   api/admin.ts         /api/admin/* — sạp, người dùng, AOI (chỉ admin)
+  seller/              hàm DB cho người bán (products, stall, uploads, cleanup)
+  api/seller.ts        /api/seller/* và /api/uploads/* (người bán có sạp)
+  imageStore.ts        Supabase Storage (signed upload, kiểm tra, xóa ảnh)
+  rateLimit.ts         giới hạn tốc độ theo người dùng (429)
   validate.ts          kiểm tra dữ liệu đầu vào
   index.ts             defineServer + phục vụ client/dist + /healthz + log hiệu năng
 render.yaml            Blueprint deploy Render Free
@@ -147,7 +164,9 @@ client/
   src/main.ts          kết nối, nội suy (Predict), điều khiển, camera, bảng đo, nút đăng nhập
   src/api.ts           gọi /api kèm token, tải catalog (dự phòng localStorage)
   src/auth.ts          supabase-js: đăng nhập/đăng xuất Google
+  src/ui/              nén ảnh và upload (dùng cho trang người bán)
 client/admin/ + src/admin/  trang /admin (Preact + htm): tab Sạp, Người dùng, Cài đặt
+client/seller/ + src/seller/  trang /seller (Preact + htm)
 bots/loadtest.ts       N bot + đo RTT / độ đều patch / băng thông
 docs/                  report stack & lưu ý
 ```

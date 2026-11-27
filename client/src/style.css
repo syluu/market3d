@@ -104,3 +104,14 @@ body.customizing .hint, body.customizing .where { display: none; }
 .user-name:hover { color: var(--text); }
 /* Màn hẹp: vẫn hiện tên (rút gọn "…") để bấm đổi tên được. */
 @media (max-width: 560px) { #userName { display: inline-block; max-width: 72px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; } }
+/* Màn hẹp khi đã đăng nhập (tên + Quản lý sạp + Đăng xuất + Trang phục): ẩn logo và dòng trạng thái để các nút
+   không bị đẩy ra ngoài màn hình; còn thiếu chỗ (thêm nút Admin) thì cuộn ngang được. */
+@media (max-width: 560px) {
+  .topbar:has(#userBox:not(.hidden)) .brand, .topbar:has(#userBox:not(.hidden)) .status { display: none; }
+  .topbar:has(#userBox:not(.hidden)) { justify-content: flex-end; padding: 0 8px; }
+  .top-right { flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; gap: 4px; }
+  .top-right > * { flex: none; }
+  .user-box { gap: 4px; }
+  .topbar:has(#userBox:not(.hidden)) .outfit-btn { padding: 6px; }
+  .topbar:has(#userBox:not(.hidden)) #userName { max-width: 56px; }
+}

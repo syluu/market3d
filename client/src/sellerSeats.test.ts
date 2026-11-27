@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { sanitizeLook } from "../../shared/config.ts";
+import { AWAY_SUFFIX, SELLER_SUFFIX, fallbackLook, planKey, seatPlan } from "./sellerSeats.ts";
+
+const LOOK = { hairStyle: 1, hairColor: 2, skin: 3, topType: 0, topColor: 4, pattern: 0, patternColor: 5, bottomType: 1, bottomColor: 6, shoeColor: 2 };
+const stalls = [
+  { id: 1, slot: 0, seller: { name: "Chị Ba", look: LOOK } },
+  { id: 2, slot: 1, seller: { name: "Anh Tư", look: null } },
+  { id: 3, slot: 2, seller: null },
+  { id: 4, slot: 3, seller: { name: "Cô Năm", look: LOOK } },
+];
+
+describe("seatPlan", () => {
+  it("vắng → người ngồi tĩnh (vắng); đang dạo → bảng; đang ngồi ngoài tầm nhìn → người ngồi tĩnh; trong tầm nhìn → không vẽ gì", () => {
+    const pres: Record<number, number> = { 2: 1, 4: 2 };
+    const plan = seatPlan({ stalls, presence: (id) => pres[id] ?? 0, seatedInView: new Set() });
+    expect(plan.dolls.map((d) => [d.stallId, d.away])).toEqual([[1, true], [4, false]]);
+    expect(plan.signs.map((s) => s.stallId)).toEqual([2]);
+    expect(plan.dolls[0].look).toEqual(LOOK);
+
+    const inView = seatPlan({ stalls, presence: (id) => pres[id] ?? 0, seatedInView: new Set([4]) });
+    expect(inView.dolls.map((d) => d.stallId)).toEqual([1]);
+  });
+
+  it("sạp không có người bán thì không có gì; planKey đổi khi kế hoạch đổi", () => {
+    const a = seatPlan({ stalls, presence: () => 0, seatedInView: new Set() });
+    const b = seatPlan({ stalls, presence: (id) => (id === 1 ? 1 : 0), seatedInView: new Set() });
+    expect(a.dolls.some((d) => d.stallId === 3)).toBe(false);
+    expect(planKey(a)).not.toBe(planKey(b));
+    expect(planKey(a)).toBe(planKey(seatPlan({ stalls, presence: () => 0, seatedInView: new Set() })));
+  });
+
+  it("fallbackLook: hợp lệ và cố định theo id sạp", () => {
+    expect(sanitizeLook(fallbackLook(7))).toEqual(fallbackLook(7));
+    expect(fallbackLook(7)).toEqual(fallbackLook(7));
+    expect(fallbackLook(7)).not.toEqual(fallbackLook(8));
+    expect(SELLER_SUFFIX).toBe(" · Chủ sạp");
+    expect(AWAY_SUFFIX).toBe(" (vắng)");
+  });
+});

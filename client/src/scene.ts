@@ -4,6 +4,7 @@ import { AWNING_COLORS, STALL_SPACING, STREET_HALF_WIDTH } from "../../shared/co
 import { slotPosition, type Catalog, type CatalogStall, type CategoryId } from "../../shared/catalog.ts";
 import { STALL_D, STALL_W, counterPlacements, menuBoardPlacement, pickAnchor, skipLegacyItemRand } from "./counterLayout.ts";
 import { counterMaterial, counterModel } from "./counterModels.ts";
+import { SEAT_TOP, seatPosition } from "../../shared/seat.ts";
 import { instanceBox, type StallPicks } from "./picking.ts";
 
 /**
@@ -213,6 +214,7 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
   const posts: Xf[] = [], counters: Xf[] = [], tops: Xf[] = [], shelves: Xf[] = [];
   const awnings: Xf[] = [], stripes: Xf[] = [], flaps: Xf[] = [], boards: Xf[] = [];
   const pots: Xf[] = [], bushes: Xf[] = [];
+  const stools: Xf[] = [];
   // Bước 4: bảng menu và đồ trên quầy chỉ có ở sạp có người thuê; mỗi loại sản phẩm một InstancedMesh.
   const menuBoards: (Xf & { stallId: number })[] = [];
   const goods = new Map<CategoryId, (Xf & { stallId: number; productId: number })[]>();
@@ -235,6 +237,11 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
     counters.push({ p: [front + s * 0.5, 0.5, z], s: [0.9, 1, W - 0.4], c: WOOD });
     tops.push({ p: [front + s * 0.5, 1.03, z], s: [1.1, 0.07, W - 0.2] });
     shelves.push({ p: [back - s * 0.35, 0.8, z], s: [0.5, 1.6, W - 0.6] });
+    // Ghế đẩu cho người bán (bước 5): có người bán mới có ghế; người ngồi ở đây khi ngồi trong sạp.
+    if (st.stall?.seller) {
+      const seat = seatPosition(st.slot);
+      stools.push({ p: [seat.x, SEAT_TOP / 2, seat.z], s: [1, SEAT_TOP, 1] });
+    }
 
     // Mái nghiêng: thấp ở phía lối đi.
     const tilt = s * 0.2;
@@ -306,6 +313,7 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
   add(instanced(box, lambert(0xffffff), counters));
   add(instanced(box, lambert(WOOD_LIGHT), tops));
   add(instanced(box, lambert(0xa47a4f), shelves));
+  add(instanced(new THREE.CylinderGeometry(0.22, 0.18, 1, 8), lambert(0x8a5a2b), stools)); // +1 draw call, luôn hiện
   add(instanced(awningGeo, lambert(0xf7f5f0), awnings));
   add(instanced(stripeGeo, lambert(0xffffff), stripes));
   add(instanced(box, lambert(0xffffff), flaps));

@@ -1,0 +1,110 @@
+/** Đơn hàng: kiểu dữ liệu API, giới hạn, ngân hàng, ngày giờ VN. Dùng chung server và client. */
+
+export const ORDER_TTL_MIN = 15;
+export const MAX_ORDER_ITEMS = 20;
+export const MAX_QTY = 99;
+/** Số đơn "pending" tối đa một người mua được giữ cùng lúc */
+export const MAX_OPEN_ORDERS = 3;
+export const MAX_ORDER_TOTAL = 50_000_000;
+export const MAX_STOCK = 9999;
+export const NOTE_MAX = 200;
+export const REASON_MAX = 200;
+
+export const ORDER_STATUSES = ["pending", "claimed", "paid", "completed", "cancelled", "expired"] as const;
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
+  pending: "Chờ chuyển khoản",
+  claimed: "Chờ người bán xác nhận",
+  paid: "Đã thanh toán",
+  completed: "Đã giao",
+  cancelled: "Đã huỷ",
+  expired: "Hết hạn",
+};
+
+/** Bộ lọc danh sách đơn → các trạng thái (null = tất cả). */
+export const STATUS_FILTERS = {
+  open: ["pending", "claimed"],
+  paid: ["paid"],
+  completed: ["completed"],
+  closed: ["cancelled", "expired"],
+  all: null,
+} as const satisfies Record<string, readonly OrderStatus[] | null>;
+export type StatusFilter = keyof typeof STATUS_FILTERS;
+
+/** bank = mã BIN 6 số của NAPAS; name = IN HOA không dấu */
+export interface PaymentInfo { bank: string; account: string; name: string }
+
+export interface OrderItemView { productId: number; name: string; price: number; qty: number }
+
+export interface OrderView {
+  id: number;
+  code: string;
+  status: OrderStatus;
+  stall: { id: number; code: string; name: string };
+  buyer: { id: string; name: string; email: string };
+  items: OrderItemView[];
+  total: number;
+  note: string;
+  payment: PaymentInfo;
+  createdAt: string;
+  expiresAt: string;
+  claimedAt: string | null;
+  paidAt: string | null;
+  completedAt: string | null;
+  cancelledAt: string | null;
+  cancelReason: string | null;
+}
+
+/** Ngày dạng YYYY-MM-DD theo giờ Việt Nam, tính cả hai đầu */
+export interface StatsRange { from: string; to: string }
+export interface StatsTotals { revenue: number; orders: number; itemsSold: number; openOrders: number; openAmount: number }
+export interface DayStat { day: string; revenue: number; orders: number }
+/** stock = null: sản phẩm đã xoá nhưng từng bán */
+export interface ProductStat { productId: number; name: string; qty: number; revenue: number; stock: number | null }
+export interface StallStat { stallId: number; code: string; name: string; revenue: number; orders: number; itemsSold: number; openOrders: number }
+export interface SellerStats { range: StatsRange; totals: StatsTotals; byDay: DayStat[]; byProduct: ProductStat[] }
+export interface AdminStats { range: StatsRange; totals: StatsTotals; byDay: DayStat[]; byStall: StallStat[] }
+
+/** Mã BIN theo NAPAS. Đối chiếu tại https://api.vietqr.io/v2/banks khi thêm ngân hàng. */
+export const BANKS: readonly { bin: string; name: string }[] = [
+  { bin: "970436", name: "Vietcombank" },
+  { bin: "970415", name: "VietinBank" },
+  { bin: "970418", name: "BIDV" },
+  { bin: "970405", name: "Agribank" },
+  { bin: "970407", name: "Techcombank" },
+  { bin: "970422", name: "MB Bank" },
+  { bin: "970416", name: "ACB" },
+  { bin: "970432", name: "VPBank" },
+  { bin: "970423", name: "TPBank" },
+  { bin: "970403", name: "Sacombank" },
+  { bin: "970437", name: "HDBank" },
+  { bin: "970441", name: "VIB" },
+  { bin: "970443", name: "SHB" },
+  { bin: "970426", name: "MSB" },
+  { bin: "970448", name: "OCB" },
+  { bin: "970440", name: "SeABank" },
+  { bin: "970431", name: "Eximbank" },
+  { bin: "970449", name: "LPBank" },
+];
+
+export const bankName = (bin: string) => BANKS.find((b) => b.bin === bin)?.name ?? bin;
+export const formatVnd = (n: number) => n.toLocaleString("vi-VN") + " đ";
+
+/** Hôm nay theo giờ Việt Nam (UTC+7, không có giờ mùa hè). */
+export function vnToday(now = new Date()): string {
+  return new Date(now.getTime() + 7 * 3600_000).toISOString().slice(0, 10);
+}
+
+export function addDays(day: string, n: number): string {
+  const d = new Date(day + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/** "27/11 14:05" giờ Việt Nam */
+export function formatVnTime(iso: string): string {
+  return new Date(iso).toLocaleString("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
+  });
+}

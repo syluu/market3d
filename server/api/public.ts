@@ -52,8 +52,11 @@ export function publicRoutes(app: Application, d: PublicDeps) {
   } else {
     app.get("/api/me", (_req, res) => { res.status(503).json({ error: "Đăng nhập chưa được cấu hình" }); });
   }
+}
 
-  // Lỗi bất ngờ trong /api → JSON thay vì trang HTML mặc định của Express.
+/** Đăng ký SAU CÙNG: /api không khớp → 404 JSON; lỗi bất ngờ → 500 JSON thay vì trang HTML của Express. */
+export function apiFallbacks(app: Application) {
+  app.use("/api", (_req: Request, res: Response) => { res.status(404).json({ error: "Không tìm thấy" }); });
   app.use("/api", (err: unknown, _req: Request, res: Response, next: NextFunction) => {
     console.error("[api] lỗi:", err);
     if (res.headersSent) { next(err); return; }

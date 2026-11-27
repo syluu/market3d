@@ -3,8 +3,8 @@ import postgres from "postgres";
 import express from "express";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
-import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
-import { publicRoutes } from "./public.ts";
+import { createLocalJWKSet, errors, exportJWK, generateKeyPair, SignJWT } from "jose";
+import { apiFallbacks, publicRoutes } from "./public.ts";
 import { Auth } from "../auth.ts";
 import { CatalogStore, loadCatalog } from "../catalog.ts";
 import { createTestDb, TEST_DATABASE_URL, type TestDb } from "../test/db.ts";
@@ -29,6 +29,7 @@ beforeAll(async () => {
     auth, catalog, sql: db.sql,
     config: { supabaseUrl: "https://t.supabase.co", supabaseAnonKey: "anon", imageBaseUrl: IMG },
   });
+  apiFallbacks(app);
   server = app.listen(0);
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -78,11 +79,33 @@ describe("public API", () => {
     expect((await r.json()).error).toMatch(/tài khoản khác/);
   });
 
+  it("/api không tồn tại → 404 JSON", async () => {
+    const r = await fetch(base + "/api/khong-co");
+    expect(r.status).toBe(404);
+    expect(await r.json()).toEqual({ error: "Không tìm thấy" });
+  });
+
+  it("/api/me: JWKS timeout → 503 JSON (không phải 401)", async () => {
+    const jwks = (async () => { throw new errors.JWKSTimeout(); }) as never;
+    const auth = new Auth({ sql: db.sql, jwks, issuer: ISSUER, adminEmails: new Set() });
+    const app = express();
+    publicRoutes(app, { auth, catalog: { current: { catalog: { stalls: [] }, etag: "x" } } as never, sql: db.sql, config: { supabaseUrl: "", supabaseAnonKey: "", imageBaseUrl: IMG } });
+    apiFallbacks(app);
+    const s = app.listen(0);
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const r = await fetch(`http://127.0.0.1:${(s.address() as AddressInfo).port}/api/me`, { headers: { Authorization: await bearer() } });
+      expect(r.status).toBe(503);
+      expect((await r.json()).error).toMatch(/thử lại sau/);
+    } finally { spy.mockRestore(); s.close(); }
+  });
+
   it("lỗi bất ngờ → 500 JSON", async () => {
     const bad = createTestDbLike();
     await bad.end();
     const app = express();
     publicRoutes(app, { auth: null, catalog: { current: { catalog: { stalls: [] }, etag: "x" } } as never, sql: bad, config: { supabaseUrl: "", supabaseAnonKey: "", imageBaseUrl: IMG } });
+    apiFallbacks(app);
     const s = app.listen(0);
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {

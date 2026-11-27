@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWK } from "jose";
+import { createLocalJWKSet, errors, exportJWK, generateKeyPair, SignJWT, type JWK } from "jose";
 import { Auth, AuthError, AccountConflictError } from "./auth.ts";
 import { createTestDb, type TestDb } from "./test/db.ts";
 
@@ -100,5 +100,17 @@ describe("Auth.userFromToken", () => {
     await expect(db.sql`insert into stalls (slot, name, seller_email) values (4, 'B', 'SAME@x.vn')`).rejects.toMatchObject({ code: "23505" });
     // sạp đã gỡ thì không tính
     await db.sql`insert into stalls (slot, name, seller_email, deleted_at) values (5, 'C', 'same@x.vn', now())`;
+  });
+});
+
+describe("Auth: lỗi hạ tầng không bị coi là token sai", () => {
+  it("JWKS timeout / lỗi mạng lan ra, không thành AuthError", async () => {
+    const t = await token({ sub: uid(90), email: "net@x.vn" });
+    for (const err of [new errors.JWKSTimeout(), new TypeError("fetch failed")]) {
+      const a = new Auth({ sql: db.sql, jwks: (async () => { throw err; }) as never, issuer: ISSUER, adminEmails: new Set() });
+      const e = await a.userFromToken(t).catch((x) => x);
+      expect(e).toBe(err);
+      expect(e).not.toBeInstanceOf(AuthError);
+    }
   });
 });

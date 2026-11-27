@@ -1,4 +1,4 @@
-import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
+import { createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey } from "jose";
 import type { NextFunction, Request, Response } from "express";
 import { sanitizeLook, type Look } from "../shared/config.ts";
 import type { MeView, Role } from "../shared/catalog.ts";
@@ -45,7 +45,11 @@ export class Auth {
         algorithms: ["ES256", "RS256"], requiredClaims: ["exp", "sub"],
       }));
     } catch (e) {
-      throw new AuthError(`Token không hợp lệ: ${(e as Error).message}`);
+      // Chỉ lỗi xác minh token mới là 401; JWKS timeout/lỗi mạng phải lan ra (→ 503), không được giống đăng xuất.
+      if (e instanceof errors.JOSEError && !(e instanceof errors.JWKSTimeout)) {
+        throw new AuthError(`Token không hợp lệ: ${e.message}`);
+      }
+      throw e;
     }
     const { sub, email } = payload;
     if (typeof sub !== "string" || typeof email !== "string" || !email.includes("@")) {
@@ -125,7 +129,8 @@ export class Auth {
         res.status(409).json({ error: "Email này đã gắn với một tài khoản khác. Liên hệ admin." }); return;
       }
       if (e instanceof AuthError) { res.status(401).json({ error: "Phiên đăng nhập không hợp lệ" }); return; }
-      next(e);
+      console.error("[auth] Không kiểm tra được đăng nhập:", e);
+      res.status(503).json({ error: "Không kiểm tra được đăng nhập, thử lại sau" });
     }
   };
 }

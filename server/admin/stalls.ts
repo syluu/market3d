@@ -1,0 +1,116 @@
+import type postgres from "postgres";
+import type { Sql } from "../db/index.ts";
+import { slotPosition } from "../../shared/catalog.ts";
+import type { AdminStall } from "../../shared/admin.ts";
+import type { StallInput } from "../validate.ts";
+import { ConflictError, NotFoundError } from "./errors.ts";
+
+type Tx = postgres.TransactionSql<{}>;
+
+interface Row {
+  id: number; slot: number; name: string; awning_color: number;
+  seller_email: string | null; seller_name: string | null;
+}
+
+const toAdminStall = (r: Row): AdminStall => ({
+  id: r.id, slot: r.slot, code: slotPosition(r.slot).code, name: r.name, awningColor: r.awning_color,
+  sellerEmail: r.seller_email, sellerName: r.seller_name,
+});
+
+/** Lỗi unique của Postgres → ConflictError có thông báo dễ hiểu. */
+function mapUnique(e: unknown): never {
+  const err = e as { code?: string; constraint_name?: string };
+  if (err.code === "23505") {
+    if (err.constraint_name === "stalls_slot_active") throw new ConflictError("Ô này đã có sạp");
+    if (err.constraint_name === "stalls_seller_email_active" || err.constraint_name === "stalls_one_per_seller") {
+      throw new ConflictError("Email này đang là người bán của sạp khác");
+    }
+  }
+  throw e;
+}
+
+async function getStall(q: Sql | Tx, id: number): Promise<AdminStall | null> {
+  const [r] = await q<Row[]>`
+    select s.id, s.slot, s.name, s.awning_color, s.seller_email, u.display_name as seller_name
+    from stalls s left join users u on u.id = s.seller_id
+    where s.id = ${id} and s.deleted_at is null`;
+  return r ? toAdminStall(r) : null;
+}
+
+export async function listStalls(sql: Sql): Promise<AdminStall[]> {
+  const rows = await sql<Row[]>`
+    select s.id, s.slot, s.name, s.awning_color, s.seller_email, u.display_name as seller_name
+    from stalls s left join users u on u.id = s.seller_id
+    where s.deleted_at is null order by s.slot`;
+  return rows.map(toAdminStall);
+}
+
+/** Người bán cũ không còn sạp → về 'user' (admin giữ nguyên). */
+async function demote(tx: Tx, userId: string) {
+  await tx`update users set role = 'user' where id = ${userId} and role = 'seller'
+    and not exists (select 1 from stalls where seller_id = ${userId} and deleted_at is null)`;
+}
+
+/** Gán (hoặc bỏ gán khi email = null) người bán cho sạp, trong transaction. */
+async function setSeller(tx: Tx, stallId: number, email: string | null) {
+  const [cur] = await tx<{ seller_id: string | null }[]>`select seller_id from stalls where id = ${stallId}`;
+  const [user] = email
+    ? await tx<{ id: string; role: string }[]>`select id, role from users where email = ${email}`
+    : [];
+  const newId = user?.id ?? null;
+  await tx`update stalls set seller_email = ${email}, seller_id = ${newId} where id = ${stallId}`;
+  if (user && user.role === "user") await tx`update users set role = 'seller' where id = ${user.id}`;
+  if (cur.seller_id && cur.seller_id !== newId) await demote(tx, cur.seller_id);
+}
+
+export async function createStall(sql: Sql, input: StallInput & { name: string }): Promise<AdminStall> {
+  try {
+    const id = await sql.begin(async (tx) => {
+      let slot = input.slot;
+      if (slot === undefined) {
+        const used = new Set((await tx<{ slot: number }[]>`select slot from stalls where deleted_at is null`).map((r) => r.slot));
+        slot = 0;
+        while (used.has(slot)) slot++;
+      }
+      const [{ id }] = await tx<{ id: number }[]>`
+        insert into stalls (slot, name, awning_color) values (${slot}, ${input.name}, ${input.awningColor ?? 0})
+        returning id`;
+      if (input.sellerEmail) await setSeller(tx, id, input.sellerEmail);
+      return id;
+    });
+    return (await getStall(sql, id))!;
+  } catch (e) { return mapUnique(e); }
+}
+
+export async function updateStall(sql: Sql, id: number, input: StallInput): Promise<AdminStall> {
+  try {
+    await sql.begin(async (tx) => {
+      const [row] = await tx`select id from stalls where id = ${id} and deleted_at is null for update`;
+      if (!row) throw new NotFoundError("Không có sạp");
+      const fields: Record<string, unknown> = {};
+      if (input.name !== undefined) fields.name = input.name;
+      if (input.slot !== undefined) fields.slot = input.slot;
+      if (input.awningColor !== undefined) fields.awning_color = input.awningColor;
+      if (Object.keys(fields).length) {
+        await tx`update stalls set ${tx(fields, ...Object.keys(fields))} where id = ${id}`;
+      }
+      if (input.sellerEmail !== undefined) await setSeller(tx, id, input.sellerEmail);
+      await tx`update stalls set version = version + 1 where id = ${id}`;
+    });
+    return (await getStall(sql, id))!;
+  } catch (e) {
+    if (e instanceof NotFoundError) throw e;
+    return mapUnique(e);
+  }
+}
+
+/** Gỡ sạp (xóa mềm): ô trở lại "Cho thuê", người bán về 'user'. */
+export async function deleteStall(sql: Sql, id: number): Promise<void> {
+  await sql.begin(async (tx) => {
+    const [row] = await tx<{ seller_id: string | null }[]>`
+      select seller_id from stalls where id = ${id} and deleted_at is null for update`;
+    if (!row) throw new NotFoundError("Không có sạp");
+    await tx`update stalls set deleted_at = now(), version = version + 1 where id = ${id}`;
+    if (row.seller_id) await demote(tx, row.seller_id);
+  });
+}

@@ -13,7 +13,20 @@ Mở http://localhost:5173 (thêm `?name=Ten` để vào thẳng). Mở nhiều 
 
 - **WASD / phím mũi tên**: đi · **chạm/nhấp mặt đất**: đi tới đó · **kéo**: xoay camera · **Enter**: chat với người đứng gần (≤ 14 m)
 - Bảng **Độ mượt** góc phải: FPS, frame time p95, draw calls, tam giác, ping, số người, băng thông vào. Nút **Chất lượng** đổi Cao/Thấp (tự hạ khi FPS < 40 trong 3 giây).
-- `window.__perf` chứa các số đo này cho test tự động.
+- `window.__perf` chứa các số đo này cho test tự động; `window.__game` cho biết trang phục server đang thấy.
+
+### Trang phục
+
+Lần đầu vào chợ (chưa có trang phục lưu trong `localStorage`), bảng chọn tự mở và camera quay ra trước mặt nhân vật. Kéo trên màn hình để xoay nhân vật. Từ lần sau, trang phục đã lưu được gửi kèm khi vào phòng. Nút **Trang phục** trên thanh trên cùng dùng để đổi lại.
+
+Các lựa chọn: kiểu tóc (Ngắn, Dài, Búi, Xù, Đầu đinh), màu tóc, màu da, áo hoặc váy, màu áo, hoa văn (Trơn, Sọc, Chấm bi, Caro, Hoa) và màu hoa văn, quần dài hoặc quần short, màu quần, màu giày.
+
+Chi phí:
+- **Đồ họa:** màu sắc dùng màu riêng của từng instance. Quần short là ống chân tô màu da. Váy là một InstancedMesh riêng. Mỗi kiểu tóc là một InstancedMesh. Hoa văn vẽ bằng shader, không cần tải texture. Tổng cộng chỉ thêm khoảng 10 draw call **cố định**, không tăng theo số người.
+- **Mạng:** 10 trường uint8, khoảng 10 byte, chỉ gửi khi vào phòng và khi đổi đồ.
+- **Server:** kiểm tra từng chỉ số có nằm trong bảng màu/kiểu không (`sanitizeLook`). Dữ liệu sai bị bỏ qua.
+
+Khi lên sản phẩm, trang phục nên lưu theo tài khoản trong DB thay vì `localStorage`.
 
 ## Load test bằng bot
 
@@ -44,7 +57,7 @@ Server in `[stats]` mỗi 5 giây: CCU, CPU, độ trễ event loop, RAM, số m
 | CPU server (1 process Node) | 6–10% | ~14% |
 | RAM server | ~105 MB | ~113 MB |
 
-**Trình duyệt** (Chrome desktop, 101 người trong cảnh): **60 FPS**, frame p95 16.7 ms, **~40–48 draw call**, ~49k tam giác. Vẫn 60 FPS khi giả lập CPU chậm 4× và mạng Fast 4G.
+**Trình duyệt** (Chrome desktop, 101 người trong cảnh, có trang phục): **60 FPS**, frame p95 16.8 ms, **~50–55 draw call**, ~107k tam giác. Vẫn 60 FPS khi giả lập CPU chậm 4× và mạng Fast 4G.
 
 > Số trên đo ở localhost nên RTT gần như bằng 0. Để biết độ trễ thật, chạy bot từ máy khác tới server đặt ở VN/SG.
 
@@ -59,7 +72,8 @@ server/
 client/
   index.html, src/style.css
   src/scene.ts         dựng chợ bằng InstancedMesh + biển tên dùng texture atlas
-  src/avatars.ts       mọi nhân vật = 7 InstancedMesh, đi bộ procedural, cập nhật thưa cho người ở xa
+  src/avatars.ts       mọi nhân vật = ~17 InstancedMesh cố định (kể cả trang phục), hoa văn bằng shader
+  src/customizer.ts    bảng chọn trang phục + lưu localStorage
   src/labels.ts        bảng tên / bong bóng chat dạng sprite, chỉ cho người gần
   src/main.ts          kết nối, nội suy (Predict), điều khiển, camera, bảng đo
 bots/loadtest.ts       N bot + đo RTT / độ đều patch / băng thông
@@ -68,7 +82,7 @@ docs/                  report stack & lưu ý
 
 ## Các quyết định kỹ thuật chính
 
-- **Số draw call không tăng theo số người.** Nhân vật dùng InstancedMesh, tay chân xoay bằng ma trận, không có skeleton. 100 hay 250 người vẫn là 7 draw call. Người ở xa hơn 32 m được cập nhật mỗi 3 khung hình và không vung tay chân. Người xa hơn 105 m bị ẩn.
+- **Số draw call không tăng theo số người.** Nhân vật dùng InstancedMesh, tay chân xoay bằng ma trận, không có skeleton. 100 hay 250 người vẫn là ~17 draw call, kể cả trang phục. Người ở xa hơn 32 m được cập nhật mỗi 3 khung hình và không vung tay chân. Người xa hơn 105 m bị ẩn.
 - **Cảnh tĩnh khoảng 30 draw call.** Mỗi loại vật thể (cột, quầy, mái, sọc mái, cây, đèn…) là một InstancedMesh. Biển tên của 24 sạp dùng chung một texture atlas trên một mesh. Không có bóng đổ realtime, nhân vật dùng bóng tròn giả.
 - **Gói tin nhỏ.** Vị trí dùng int16 tính theo cm. Hướng mặt và trạng thái đi/đứng do client tự suy ra, không gửi qua mạng. Patch gửi ở 15 Hz.
 - **Người khác được nội suy** bằng `Predict.get(room, { mode: "lerp", delay: 100 })` của Colyseus 0.18.

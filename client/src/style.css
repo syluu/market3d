@@ -50,6 +50,41 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #dfe7ee; fon
 @media (max-width: 1000px) { .hint { display: none; } }
 @media (max-width: 760px) { .perf { top: auto; bottom: 64px; width: 170px; } .status { font-size: 12px; } }
 
+.top-right { display: flex; align-items: center; gap: 10px; flex: none; }
+.outfit-btn { background: rgba(255,255,255,0.1); color: var(--text); border: 1px solid var(--panel-line); border-radius: 8px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.outfit-btn:hover:not(:disabled) { border-color: var(--accent); }
+.outfit-btn:disabled { opacity: 0.4; cursor: default; }
+
+/* ---- Bảng chọn trang phục ---- */
+body.customizing .perf, body.customizing .chat, body.customizing .chatlog,
+body.customizing .hint, body.customizing .where { display: none; }
+.cz { position: fixed; top: 64px; right: 8px; bottom: 8px; width: 360px; z-index: 6; display: flex; }
+.cz.hidden { display: none; }
+.cz-panel { flex: 1; display: flex; flex-direction: column; background: var(--panel); border-radius: 14px; backdrop-filter: blur(6px); overflow: hidden; }
+.cz-head { padding: 16px 18px 8px; }
+.cz-head h2 { margin: 0; font-size: 18px; }
+.cz-head p { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+.cz-body { flex: 1; overflow-y: auto; padding: 4px 18px 12px; }
+.cz-body section { padding: 12px 0; border-bottom: 1px solid var(--panel-line); }
+.cz-body section:last-child { border-bottom: 0; }
+.cz-body h3 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.cz-row { margin: 8px 0; }
+.cz-label { display: block; font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+.cz-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.cz-chip { background: rgba(255,255,255,0.06); color: var(--text); border: 1px solid var(--panel-line); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.cz-chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.cz-sw { width: 28px; height: 28px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.18); cursor: pointer; padding: 0; }
+.cz-sw.on { outline: 2px solid var(--accent); outline-offset: 2px; border-color: #fff; }
+.cz-note { margin: 4px 0; font-size: 13px; color: var(--muted); }
+.cz-foot { display: flex; gap: 8px; padding: 12px 18px 16px; border-top: 1px solid var(--panel-line); }
+.cz-foot button { flex: 1; padding: 11px; border-radius: 10px; font: inherit; font-weight: 600; cursor: pointer; }
+.cz-ghost { background: transparent; color: var(--text); border: 1px solid var(--panel-line); }
+.cz-primary { background: var(--accent); color: #fff; border: 0; flex: 1.4 !important; }
+@media (max-width: 560px) { .outfit-btn { padding: 6px 8px; font-size: 12px; } }
+@media (max-width: 760px) {
+  .cz { top: auto; left: 8px; right: 8px; width: auto; height: 52%; }
+}
+
 .join { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(20, 24, 30, 0.45); z-index: 10; padding: 16px; }
 .join.hidden { display: none; }
 .join-card { width: min(380px, 100%); background: #1b1e23; border-radius: 16px; padding: 26px; box-shadow: 0 20px 60px rgba(0,0,0,0.35); }

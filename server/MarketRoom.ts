@@ -1,8 +1,8 @@
 import { Room, type Client } from "colyseus";
-import { MarketState, Player } from "./schema.ts";
+import { Look, MarketState, Player } from "./schema.ts";
 import {
-  BOUNDS, CHAT_MAX_LEN, CHAT_RADIUS, HAIR_COLORS, MAX_CLIENTS, MAX_SPEED, POS_SCALE,
-  SHIRT_COLORS, TICK_HZ, clamp, randomSpawn, type MoveMsg,
+  BOUNDS, CHAT_MAX_LEN, CHAT_RADIUS, MAX_CLIENTS, MAX_SPEED, POS_SCALE,
+  TICK_HZ, clamp, randomLook, randomSpawn, sanitizeLook, type MoveMsg,
 } from "../shared/config.ts";
 
 /** Bộ đếm dùng cho log hiệu năng ở server/index.ts */
@@ -74,6 +74,14 @@ export class MarketRoom extends Room<{ state: MarketState }> {
       }
     });
 
+    // Đổi trang phục: chỉ nhận dữ liệu hợp lệ; chỉ trường thay đổi mới được gửi đi trong patch.
+    this.onMessage("look", (client, msg: unknown) => {
+      roomStats.msgsIn++;
+      const look = sanitizeLook(msg);
+      const p = this.state.players.get(client.sessionId);
+      if (look && p) Object.assign(p.look, look);
+    });
+
     // Đo RTT: client gửi timestamp, server trả lại nguyên vẹn.
     this.onMessage("ping", (client, t: number) => {
       roomStats.msgsIn++;
@@ -81,14 +89,14 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     });
   }
 
-  onJoin(client: Client, options: { name?: string } = {}) {
+  onJoin(client: Client, options: { name?: string; look?: unknown } = {}) {
     const spawn = randomSpawn();
     const p = new Player();
     p.name = String(options.name ?? "Khách").replace(/\s+/g, " ").trim().slice(0, 24) || "Khách";
     p.x = Math.round(spawn.x * POS_SCALE);
     p.z = Math.round(spawn.z * POS_SCALE);
-    p.shirt = Math.floor(Math.random() * SHIRT_COLORS.length);
-    p.hair = Math.floor(Math.random() * HAIR_COLORS.length);
+    // Người cũ gửi trang phục đã lưu; người mới (hoặc bot) nhận trang phục ngẫu nhiên.
+    p.look = Object.assign(new Look(), sanitizeLook(options.look) ?? randomLook());
     this.state.players.set(client.sessionId, p);
     this.tracks.set(client.sessionId, { x: spawn.x, z: spawn.z, t: performance.now() });
   }

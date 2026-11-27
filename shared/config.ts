@@ -35,10 +35,71 @@ export const BOUNDS = {
   maxZ: (STALLS_PER_SIDE - 1) * STALL_SPACING + 6,
 };
 
-export const SHIRT_COLORS = [
-  0xf0735a, 0x4f8fe8, 0x3fb57b, 0xf2b33d, 0x9b6ee8, 0xe85d9a, 0x2fb5c2, 0xeeeeee,
+// ---- Trang phục / ngoại hình ----
+// Mọi lựa chọn là CHỈ SỐ vào bảng dưới đây → mỗi trường chỉ 1 byte trên mạng,
+// và server chỉ cần kiểm tra chỉ số có nằm trong khoảng hay không.
+export const SKIN_COLORS = [0xffe0c7, 0xf2c7a5, 0xe0a982, 0xc68863, 0x9a6545, 0x6e4630];
+export const HAIR_COLORS = [0x1f1a17, 0x4a2e1f, 0x8a5a2b, 0xc9a25a, 0xe8d3a0, 0xa83a2c, 0x5b6fd6, 0xe86fa8];
+export const CLOTH_COLORS = [
+  0xffffff, 0x2b2f36, 0xf0735a, 0xe84d4d, 0xf2b33d, 0x3fb57b,
+  0x2fb5c2, 0x4f8fe8, 0x24304a, 0x9b6ee8, 0xe85d9a, 0xb98a5a,
 ];
-export const HAIR_COLORS = [0x4a2e1f, 0x1f1a17, 0x8a5a2b, 0xc9a25a, 0x6b3b2a];
+export const SHOE_COLORS = [0xffffff, 0x2b2f36, 0x8a5a2b, 0xe84d4d, 0x4f8fe8, 0xf2b33d];
+export const HAIR_STYLES = ["Ngắn", "Dài", "Búi", "Xù", "Đầu đinh"];
+export const TOP_TYPES = ["Áo", "Váy"];
+export const PATTERNS = ["Trơn", "Sọc", "Chấm bi", "Caro", "Hoa"];
+export const BOTTOM_TYPES = ["Quần dài", "Quần short"];
+
+export interface Look {
+  hairStyle: number;
+  hairColor: number;
+  skin: number;
+  topType: number;
+  topColor: number;
+  pattern: number;
+  patternColor: number;
+  bottomType: number;
+  bottomColor: number;
+  shoeColor: number;
+}
+
+/** Số lựa chọn của từng trường — dùng để kiểm tra và random. */
+export const LOOK_LIMITS: Record<keyof Look, number> = {
+  hairStyle: HAIR_STYLES.length,
+  hairColor: HAIR_COLORS.length,
+  skin: SKIN_COLORS.length,
+  topType: TOP_TYPES.length,
+  topColor: CLOTH_COLORS.length,
+  pattern: PATTERNS.length,
+  patternColor: CLOTH_COLORS.length,
+  bottomType: BOTTOM_TYPES.length,
+  bottomColor: CLOTH_COLORS.length,
+  shoeColor: SHOE_COLORS.length,
+};
+export const LOOK_KEYS = Object.keys(LOOK_LIMITS) as (keyof Look)[];
+
+/** Trả về Look hợp lệ, hoặc null nếu dữ liệu sai (server dùng để chặn dữ liệu bậy). */
+export function sanitizeLook(input: unknown): Look | null {
+  if (!input || typeof input !== "object") return null;
+  const src = input as Record<string, unknown>;
+  const out = {} as Look;
+  for (const k of LOOK_KEYS) {
+    const v = src[k];
+    if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v >= LOOK_LIMITS[k]) return null;
+    out[k] = v;
+  }
+  return out;
+}
+
+export function randomLook(): Look {
+  const r = (n: number) => Math.floor(Math.random() * n);
+  const look = {} as Look;
+  for (const k of LOOK_KEYS) look[k] = r(LOOK_LIMITS[k]);
+  // Đa số mặc đồ trơn cho tự nhiên.
+  if (Math.random() < 0.55) look.pattern = 0;
+  if (look.patternColor === look.topColor) look.patternColor = (look.topColor + 1) % CLOTH_COLORS.length;
+  return look;
+}
 
 const STALL_NAMES = [
   "SẠP CỦA TRAVIS TRƯỜNG", "SẠP CỦA ANH NGÔ TUẤN", "IPHONE & ĐIỆN THOẠI", "DNIC STORE",

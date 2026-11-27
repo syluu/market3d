@@ -1,11 +1,19 @@
 import * as THREE from "three";
 import {
-  BOUNDS, INTERP_DELAY_MS, POS_SCALE, ROOM_NAME, SEND_HZ, SERVER_PORT, WALK_SPEED, clamp,
-  type ChatMsg, type CorrectMsg,
+  BOUNDS, INTERP_DELAY_MS, LOOK_KEYS, POS_SCALE, ROOM_NAME, SEND_HZ, SERVER_PORT, WALK_SPEED, clamp,
+  type ChatMsg, type CorrectMsg, type Look,
 } from "../../shared/config.ts";
 import { buildMarket, nearestStall } from "./scene.ts";
 import { AvatarSystem, type Avatar } from "./avatars.ts";
 import { ChatBubbles, NameLabels } from "./labels.ts";
+import { loadLook, loadName, openCustomizer, saveLook, saveName } from "./customizer.ts";
+
+/** Chép Look từ schema (đối tượng có getter) sang object thường. */
+function toLook(src: any): Look {
+  const l = {} as Look;
+  for (const k of LOOK_KEYS) l[k] = src[k] ?? 0;
+  return l;
+}
 
 // ---------- Đếm byte mạng: bọc WebSocket trước khi nạp SDK ----------
 const net = { bytesIn: 0 };
@@ -65,13 +73,48 @@ const my = { x: 0, z: 0 };
 let lastSent = { x: NaN, z: NaN, t: 0 };
 let pingMs = NaN;
 
+// ---------- Trang phục ----------
+const savedLook = loadLook();
+let customizing = false;
+let previewYaw = 0;
+/** Trang phục đã xác nhận (đã gửi server) — để "Hủy" quay lại. */
+let confirmedLook: Look | null = savedLook;
+
+function startCustomize(firstTime: boolean) {
+  if (!me || customizing) return;
+  customizing = true;
+  keys.clear();
+  moveTarget = null;
+  previewYaw = camYaw + Math.PI; // quay mặt về phía camera
+  const before = { ...me.look };
+  openCustomizer($("customizer"), {
+    initial: before,
+    firstTime,
+    onChange: (l) => me && avatars.setLook(me, l),
+    onDone: (l) => {
+      customizing = false;
+      confirmedLook = l;
+      saveLook(l);
+      room?.send("look", l); // gửi 1 lần, ~10 byte
+    },
+    onCancel: () => {
+      customizing = false;
+      if (me) avatars.setLook(me, confirmedLook ?? before);
+    },
+  });
+}
+$("outfitBtn").addEventListener("click", () => startCustomize(false));
+
 // ---------- Vào phòng ----------
 async function join(name: string) {
   myName = name;
+  saveName(name);
   const client = new Client(SERVER_URL);
-  room = await client.joinOrCreate(ROOM_NAME, { name });
+  // Người cũ gửi kèm trang phục đã lưu; người mới để server chọn ngẫu nhiên rồi mở bảng chọn.
+  room = await client.joinOrCreate(ROOM_NAME, savedLook ? { name, look: savedLook } : { name });
   myKey = room.sessionId;
   $("meBadge").textContent = name.slice(0, 1).toUpperCase();
+  ($("outfitBtn") as HTMLButtonElement).disabled = false;
   setConn("ok", "Đã kết nối");
 
   // Nội suy người khác bằng Predict của Colyseus 0.18 (mode lerp, trễ ~1.5 tick).
@@ -85,14 +128,21 @@ async function join(name: string) {
 
   const cb: any = Callbacks.get(room);
   cb.onAdd("players", (p: any, key: string) => {
-    const a = avatars.add(p.x / POS_SCALE, p.z / POS_SCALE, p.shirt, p.hair);
+    const a = avatars.add(p.x / POS_SCALE, p.z / POS_SCALE, toLook(p.look));
     if (key === myKey) {
       me = a;
       my.x = p.x / POS_SCALE;
       my.z = p.z / POS_SCALE;
+      // Lần đầu vào chợ (chưa lưu trang phục) → mở bảng chọn ngay.
+      if (!savedLook) startCustomize(true);
     } else {
       remotes.set(key, { key, name: p.name, state: p, avatar: a });
     }
+    // Người khác đổi trang phục: chỉ các trường uint8 thay đổi được gửi tới.
+    cb.onChange(p.look, () => {
+      if (key === myKey && customizing) return; // đang xem trước cục bộ
+      avatars.setLook(a, toLook(p.look));
+    });
     $("ccu").textContent = String(remotes.size + 1);
   });
   cb.onRemove("players", (_p: any, key: string) => {
@@ -141,13 +191,17 @@ $("joinForm").addEventListener("submit", (e) => {
   if (name) startJoin(name);
 });
 if (qsName) startJoin(qsName);
-else ($("nameInput") as HTMLInputElement).focus();
+else {
+  const input = $("nameInput") as HTMLInputElement;
+  input.value = loadName();
+  input.focus();
+}
 
 // ---------- Điều khiển ----------
 const keys = new Set<string>();
 const isTyping = () => document.activeElement?.tagName === "INPUT";
 addEventListener("keydown", (e) => {
-  if (isTyping()) return;
+  if (isTyping() || customizing) return;
   if (e.key === "Enter") { e.preventDefault(); $("chatInput").focus(); return; }
   keys.add(e.key.toLowerCase());
 });
@@ -176,10 +230,13 @@ canvas.addEventListener("pointermove", (e) => {
   const dx = e.clientX - drag.x;
   drag.x = e.clientX;
   drag.moved += Math.abs(dx);
-  if (drag.moved > 6) camYaw -= dx * 0.005;
+  if (drag.moved > 6) {
+    if (customizing) previewYaw += dx * 0.01; // xoay nhân vật để xem trang phục
+    else camYaw -= dx * 0.005;
+  }
 });
 canvas.addEventListener("pointerup", (e) => {
-  if (drag && drag.moved <= 6) {
+  if (drag && drag.moved <= 6 && !customizing) {
     const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
     raycaster.setFromCamera(ndc, camera);
     const hit = raycaster.ray.intersectPlane(groundPlane, new THREE.Vector3());
@@ -197,6 +254,15 @@ let fpsFrames = 0, fpsT = performance.now(), fps = 0, lowFpsSecs = 0, autoLowere
 let netLast = 0, netKBs = 0;
 const perf = { fps: 0, frameP95: 0, drawCalls: 0, triangles: 0, ping: NaN, players: 0, netKBs: 0, quality };
 (window as any).__perf = perf;
+// Dùng cho test tự động: trạng thái server nhìn thấy (đã đồng bộ) của mình và người khác.
+(window as any).__game = {
+  get customizing() { return customizing; },
+  get myServerLook() { return room ? toLook(room.state.players.get(myKey)?.look ?? {}) : null; },
+  remoteLook: (name: string) => {
+    for (const r of remotes.values()) if (r.name === name) return toLook(r.state.look);
+    return null;
+  },
+};
 
 function grade(el: HTMLElement, v: number, good: number, mid: number, higherIsBetter = true) {
   const ok = higherIsBetter ? v >= good : v <= good;
@@ -247,7 +313,9 @@ function frame(now: number) {
   last = now;
 
   // 1) Di chuyển nhân vật của mình NGAY (client-side prediction); server chỉ sửa khi sai.
-  if (me) {
+  if (me && customizing) {
+    me.yaw = previewYaw;
+  } else if (me) {
     let ix = 0, iz = 0;
     if (keys.has("w") || keys.has("arrowup")) iz += 1;
     if (keys.has("s") || keys.has("arrowdown")) iz -= 1;
@@ -286,19 +354,32 @@ function frame(now: number) {
   }
 
   // 3) Camera đi theo phía sau
-  const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
-  const target = camPos.set(my.x - fx * 7.5, 4.4, my.z - fz * 7.5);
-  camera.position.lerp(target, 1 - Math.exp(-8 * dt));
-  lookAt.set(my.x + fx * 3, 1.3, my.z + fz * 3);
-  camera.lookAt(lookAt);
+  if (customizing && me) {
+    // Camera đứng trước mặt nhân vật. Trên màn hình hẹp, bảng chọn chiếm nửa dưới
+    // → nhìn thấp hơn để nhân vật nằm ở nửa trên; trên desktop lệch sang trái tránh bảng bên phải.
+    const narrow = innerWidth <= 760;
+    const d = narrow ? 4.4 : 3.6;
+    const side = narrow ? 0 : 0.9; // dịch điểm nhìn sang phải → nhân vật lệch trái màn hình
+    const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
+    camPos.set(my.x - fx * d, 1.7, my.z - fz * d);
+    camera.position.lerp(camPos, 1 - Math.exp(-6 * dt));
+    lookAt.set(my.x - fz * side, narrow ? 0.35 : 1.0, my.z + fx * side);
+    camera.lookAt(lookAt);
+  } else {
+    const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
+    const target = camPos.set(my.x - fx * 7.5, 4.4, my.z - fz * 7.5);
+    camera.position.lerp(target, 1 - Math.exp(-8 * dt));
+    lookAt.set(my.x + fx * 3, 1.3, my.z + fz * 3);
+    camera.lookAt(lookAt);
+  }
 
   avatars.update(dt, my.x, my.z);
 
   // 4) Nhãn tên & bong bóng chat chỉ cho người gần
   const people = [];
-  if (me) people.push({ key: myKey, name: myName, x: me.x, z: me.z, dist: 0, self: true });
+  if (me && !customizing) people.push({ key: myKey, name: myName, x: me.x, z: me.z, dist: 0, self: true });
   for (const r of remotes.values()) people.push({ key: r.key, name: r.name, x: r.avatar.x, z: r.avatar.z, dist: r.avatar.dist });
-  labels.update(people);
+  labels.update(customizing ? [] : people);
   bubbles.update(now, (key) => (key === myKey ? me : remotes.get(key)?.avatar) ?? null);
 
   const st = nearestStall(my.x, my.z);

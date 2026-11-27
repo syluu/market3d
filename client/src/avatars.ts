@@ -1,22 +1,28 @@
 import * as THREE from "three";
-import { HAIR_COLORS, SHIRT_COLORS, WALK_SPEED } from "../../shared/config.ts";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import {
+  CLOTH_COLORS, HAIR_COLORS, HAIR_STYLES, SHOE_COLORS, SKIN_COLORS, WALK_SPEED, type Look,
+} from "../../shared/config.ts";
 
 /**
- * Toàn bộ nhân vật (kể cả 100+ người) được vẽ bằng 7 InstancedMesh:
- * thân, đầu, tóc, tay, chân, túi đeo, bóng. Số draw call KHÔNG tăng theo số người.
- * Animation đi bộ là procedural (xoay tay/chân bằng ma trận), không dùng skeleton.
+ * Toàn bộ nhân vật được vẽ bằng một số InstancedMesh CỐ ĐỊNH (~17), không phụ thuộc số người.
  *
- * Người ở xa (> FAR_DIST) chỉ cập nhật ma trận mỗi STAGGER khung hình (staggered update)
- * và không vung tay chân; quá HIDE_DIST thì ẩn (đã chìm trong sương mù).
+ * Tùy biến trang phục mà không tốn thêm draw call:
+ *  - Màu da/tóc/áo/quần/giày: màu riêng từng instance (instanceColor) → miễn phí.
+ *  - Quần dài/ngắn: chân tách thành đùi + ống chân; quần short = ống chân tô màu da.
+ *  - Váy: 1 InstancedMesh "váy"; người không mặc váy thì ma trận = 0 (không vẽ).
+ *  - Kiểu tóc: mỗi kiểu 1 InstancedMesh; mỗi người chỉ hiện ở mesh kiểu của mình.
+ *  - Hoa văn (sọc, chấm bi, caro, hoa): vẽ bằng shader từ UV, KHÔNG cần texture;
+ *    chỉ số hoa văn + màu hoa văn là thuộc tính instance.
+ *
+ * Người ở xa (> FAR_DIST) chỉ cập nhật ma trận mỗi STAGGER khung hình và không vung tay chân;
+ * quá HIDE_DIST thì ẩn (đã chìm trong sương mù).
  */
 
 const CAPACITY = 300;
 const FAR_DIST = 32;
 const HIDE_DIST = 105;
 const STAGGER = 3;
-
-const SKIN = 0xf2c7a5;
-const PANTS = 0x24304a;
 
 interface Part {
   mesh: THREE.InstancedMesh;
@@ -30,8 +36,7 @@ export interface Avatar {
   yaw: number;
   speed: number;
   phase: number;
-  shirt: number;
-  hair: number;
+  look: Look;
   /** khoảng cách tới camera target, cập nhật mỗi khung hình */
   dist: number;
   initialized: boolean;
@@ -44,61 +49,147 @@ const _rot = new THREE.Matrix4();
 const _c = new THREE.Color();
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
+// ---------- Vật liệu có hoa văn (shader patch cho MeshLambertMaterial) ----------
+
+function patternMaterial(side: THREE.Side = THREE.FrontSide) {
+  const m = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true, side });
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader
+      .replace("#include <common>", `#include <common>
+attribute float aPat;
+attribute vec3 aPatColor;
+attribute vec2 pUv;
+varying float vPat;
+varying vec3 vPatColor;
+varying vec2 vPUv;`)
+      .replace("#include <begin_vertex>", `#include <begin_vertex>
+vPat = aPat; vPatColor = aPatColor; vPUv = pUv;`);
+    s.fragmentShader = s.fragmentShader
+      .replace("#include <common>", `#include <common>
+varying float vPat;
+varying vec3 vPatColor;
+varying vec2 vPUv;
+float patMask(vec2 uv, float p) {
+  if (p < 0.5) return 0.0;
+  if (p < 1.5) return step(0.5, fract(uv.y * 5.0));                    // sọc
+  vec2 g = fract(uv * 5.0) - 0.5;
+  if (p < 2.5) return 1.0 - step(0.19, length(g));                      // chấm bi
+  if (p < 3.5) { vec2 c = step(0.5, fract(uv * 4.0)); return abs(c.x - c.y) * 0.85; } // caro
+  float a = atan(g.y, g.x);                                             // hoa 5 cánh
+  return 1.0 - step(0.15 + 0.11 * cos(5.0 * a), length(g));
+}`)
+      .replace("#include <color_fragment>", `#include <color_fragment>
+diffuseColor.rgb = mix(diffuseColor.rgb, vPatColor, patMask(vPUv, vPat));`);
+  };
+  m.customProgramCacheKey = () => "pattern-lambert";
+  return m;
+}
+
+/** Thêm thuộc tính instance cho hoa văn vào geometry. */
+function withPatternAttrs(geo: THREE.BufferGeometry) {
+  geo.setAttribute("pUv", geo.attributes.uv);
+  geo.setAttribute("aPat", new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY), 1));
+  geo.setAttribute("aPatColor", new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY * 3), 3));
+  return geo;
+}
+
+// ---------- Geometry các kiểu tóc ----------
+
+function hairGeometries(): THREE.BufferGeometry[] {
+  const cap = () => {
+    const g = new THREE.SphereGeometry(0.335, 9, 6, 0, Math.PI * 2, 0, Math.PI * 0.52);
+    g.translate(0, 1.6, -0.03);
+    return g;
+  };
+  const long = mergeGeometries([cap(), new THREE.BoxGeometry(0.62, 0.62, 0.14).translate(0, 1.36, -0.22)])!;
+  const bun = mergeGeometries([cap(), new THREE.SphereGeometry(0.15, 8, 6).translate(0, 1.95, -0.12)])!;
+  const curly = new THREE.IcosahedronGeometry(0.39, 1).scale(1, 0.86, 0.9).translate(0, 1.72, -0.1);
+  const buzz = new THREE.SphereGeometry(0.318, 9, 5, 0, Math.PI * 2, 0, Math.PI * 0.42).translate(0, 1.58, -0.02);
+  const list = [cap(), long, bun, curly, buzz];
+  if (list.length !== HAIR_STYLES.length) throw new Error("Số geometry tóc không khớp HAIR_STYLES");
+  return list;
+}
+
 export class AvatarSystem {
   private free: number[] = [];
   private used = 0;
   private frame = 0;
-  private torso: Part; private head: Part; private hairP: Part;
-  private arms: Part; private legs: Part; private bag: Part; private shadow: Part;
+  private parts: Part[] = [];
+  private torso: Part; private skirt: Part; private head: Part; private eyes: Part;
+  private hair: Part[]; private sleeves: Part; private forearms: Part;
+  private thighs: Part; private shins: Part; private shoes: Part;
+  private bag: Part; private shadow: Part;
   readonly all: Avatar[] = [];
 
   constructor(scene: THREE.Scene) {
     const flat = (color: number) => new THREE.MeshLambertMaterial({ color, flatShading: true });
-    const make = (geo: THREE.BufferGeometry, mat: THREE.Material, perAvatar = 1): Part => {
+    const make = (geo: THREE.BufferGeometry, mat: THREE.Material, perAvatar = 1, colored = false): Part => {
       const mesh = new THREE.InstancedMesh(geo, mat, CAPACITY * perAvatar);
       mesh.count = 0;
       mesh.frustumCulled = false; // bounding sphere thay đổi liên tục; tự quản lý ẩn/hiện
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      // Mặc định là ma trận đơn vị → slot chưa dùng (vd. kiểu tóc khác) sẽ hiện ở gốc tọa độ. Đặt về 0.
+      for (let i = 0; i < CAPACITY * perAvatar; i++) mesh.setMatrixAt(i, ZERO);
+      if (colored) mesh.setColorAt(0, _c.setHex(0xffffff)); // tạo instanceColor trước lần render đầu
       scene.add(mesh);
-      return { mesh, perAvatar };
+      const p = { mesh, perAvatar };
+      this.parts.push(p);
+      return p;
     };
 
-    const torsoGeo = new THREE.BoxGeometry(0.5, 0.56, 0.32); torsoGeo.translate(0, 0.98, 0);
-    const headGeo = new THREE.IcosahedronGeometry(0.31, 1); headGeo.translate(0, 1.56, 0);
-    const hairGeo = new THREE.SphereGeometry(0.335, 9, 6, 0, Math.PI * 2, 0, Math.PI * 0.52);
-    hairGeo.translate(0, 1.6, -0.03);
-    const armGeo = new THREE.BoxGeometry(0.13, 0.5, 0.14); armGeo.translate(0, -0.22, 0);
-    const legGeo = new THREE.BoxGeometry(0.19, 0.6, 0.2); legGeo.translate(0, -0.3, 0);
-    const bagGeo = new THREE.BoxGeometry(0.3, 0.24, 0.12); bagGeo.translate(0.2, 0.78, 0.17);
-    const shadowGeo = new THREE.CircleGeometry(0.45, 14); shadowGeo.rotateX(-Math.PI / 2); shadowGeo.translate(0, 0.015, 0);
+    const torsoGeo = withPatternAttrs(new THREE.BoxGeometry(0.5, 0.56, 0.32).translate(0, 0.98, 0));
+    const skirtGeo = withPatternAttrs(new THREE.CylinderGeometry(0.27, 0.44, 0.5, 10, 1, true).translate(0, 0.55, 0));
+    const headGeo = new THREE.IcosahedronGeometry(0.31, 1).translate(0, 1.56, 0);
+    const eyesGeo = mergeGeometries([
+      new THREE.BoxGeometry(0.06, 0.08, 0.03).translate(-0.1, 1.58, 0.295),
+      new THREE.BoxGeometry(0.06, 0.08, 0.03).translate(0.1, 1.58, 0.295),
+    ])!;
+    const sleeveGeo = new THREE.BoxGeometry(0.15, 0.22, 0.16).translate(0, -0.09, 0);
+    const forearmGeo = new THREE.BoxGeometry(0.12, 0.3, 0.13).translate(0, -0.33, 0);
+    const thighGeo = new THREE.BoxGeometry(0.19, 0.32, 0.2).translate(0, -0.16, 0);
+    const shinGeo = new THREE.BoxGeometry(0.17, 0.28, 0.18).translate(0, -0.46, 0);
+    const shoeGeo = new THREE.BoxGeometry(0.2, 0.1, 0.3).translate(0, -0.65, 0.04);
+    const bagGeo = new THREE.BoxGeometry(0.3, 0.24, 0.12).translate(0.2, 0.78, 0.17);
+    const shadowGeo = new THREE.CircleGeometry(0.45, 14).rotateX(-Math.PI / 2).translate(0, 0.015, 0);
 
-    this.torso = make(torsoGeo, flat(0xffffff));
-    this.head = make(headGeo, flat(SKIN));
-    this.hairP = make(hairGeo, flat(0xffffff));
-    this.arms = make(armGeo, flat(SKIN), 2);
-    this.legs = make(legGeo, flat(PANTS), 2);
+    this.torso = make(torsoGeo, patternMaterial(), 1, true);
+    this.skirt = make(skirtGeo, patternMaterial(THREE.DoubleSide), 1, true);
+    this.head = make(headGeo, flat(0xffffff), 1, true);
+    this.eyes = make(eyesGeo, new THREE.MeshBasicMaterial({ color: 0x2a2420 }));
+    this.hair = hairGeometries().map((g) => make(g, flat(0xffffff), 1, true));
+    this.sleeves = make(sleeveGeo, flat(0xffffff), 2, true);
+    this.forearms = make(forearmGeo, flat(0xffffff), 2, true);
+    this.thighs = make(thighGeo, flat(0xffffff), 2, true);
+    this.shins = make(shinGeo, flat(0xffffff), 2, true);
+    this.shoes = make(shoeGeo, flat(0xffffff), 2, true);
     this.bag = make(bagGeo, flat(0x6b4a2f));
     this.shadow = make(shadowGeo, new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.16, depthWrite: false }));
   }
 
-  get drawCalls() { return 7; }
+  get drawCalls() { return this.parts.length; }
 
-  add(x: number, z: number, shirt: number, hair: number): Avatar {
+  add(x: number, z: number, look: Look): Avatar {
     const slot = this.free.length ? this.free.pop()! : this.used++;
     if (slot >= CAPACITY) throw new Error("Vượt quá số nhân vật tối đa");
-    const a: Avatar = { slot, x, z, yaw: 0, speed: 0, phase: Math.random() * 6, shirt, hair, dist: 0, initialized: false };
-    this.setColor(this.torso, slot, 0, SHIRT_COLORS[shirt % SHIRT_COLORS.length]);
-    this.setColor(this.hairP, slot, 0, HAIR_COLORS[hair % HAIR_COLORS.length]);
-    for (const p of this.parts()) p.mesh.count = this.used * p.perAvatar;
+    const a: Avatar = { slot, x, z, yaw: 0, speed: 0, phase: Math.random() * 6, look: { ...look }, dist: 0, initialized: false };
+    for (const p of this.parts) p.mesh.count = this.used * p.perAvatar;
+    this.applyLook(a);
     this.all.push(a);
     return a;
   }
 
+  setLook(a: Avatar, look: Look) {
+    // Xóa slot ở mesh kiểu tóc cũ trước khi đổi.
+    if (look.hairStyle !== a.look.hairStyle) this.hair[a.look.hairStyle].mesh.setMatrixAt(a.slot, ZERO);
+    a.look = { ...look };
+    this.applyLook(a);
+    this.writeAvatar(a, a.dist > FAR_DIST);
+    this.markDirty();
+  }
+
   remove(a: Avatar) {
-    for (const p of this.parts()) {
-      for (let k = 0; k < p.perAvatar; k++) p.mesh.setMatrixAt(a.slot * p.perAvatar + k, ZERO);
-      p.mesh.instanceMatrix.needsUpdate = true;
-    }
+    this.writeZero(a);
+    this.markDirty();
     this.free.push(a.slot);
     const i = this.all.indexOf(a);
     if (i >= 0) this.all.splice(i, 1);
@@ -133,44 +224,87 @@ export class AvatarSystem {
       if (far && (this.frame + a.slot) % STAGGER !== 0) continue;
       this.writeAvatar(a, far);
     }
-    for (const p of this.parts()) p.mesh.instanceMatrix.needsUpdate = true;
+    this.markDirty();
+  }
+
+  // ---------- nội bộ ----------
+
+  private applyLook(a: Avatar) {
+    const L = a.look;
+    const skin = SKIN_COLORS[L.skin];
+    const top = CLOTH_COLORS[L.topColor];
+    const bottom = CLOTH_COLORS[L.bottomColor];
+    const dress = L.topType === 1;
+    const shorts = L.bottomType === 1;
+
+    this.color(this.torso, a.slot, 0, top);
+    this.color(this.skirt, a.slot, 0, top);
+    this.color(this.head, a.slot, 0, skin);
+    this.color(this.hair[L.hairStyle], a.slot, 0, HAIR_COLORS[L.hairColor]);
+    for (let k = 0; k < 2; k++) {
+      this.color(this.sleeves, a.slot, k, top);
+      this.color(this.forearms, a.slot, k, skin);
+      this.color(this.thighs, a.slot, k, dress ? skin : bottom);
+      this.color(this.shins, a.slot, k, dress || shorts ? skin : bottom);
+      this.color(this.shoes, a.slot, k, SHOE_COLORS[L.shoeColor]);
+    }
+    _c.setHex(CLOTH_COLORS[L.patternColor]);
+    for (const p of [this.torso, this.skirt]) {
+      const pat = p.mesh.geometry.getAttribute("aPat") as THREE.InstancedBufferAttribute;
+      const col = p.mesh.geometry.getAttribute("aPatColor") as THREE.InstancedBufferAttribute;
+      pat.setX(a.slot, L.pattern);
+      col.setXYZ(a.slot, _c.r, _c.g, _c.b);
+      pat.needsUpdate = true;
+      col.needsUpdate = true;
+    }
   }
 
   private writeAvatar(a: Avatar, far: boolean) {
     const walk = far ? 0 : Math.min(a.speed / WALK_SPEED, 1);
     const swing = Math.sin(a.phase) * 0.7 * walk;
     const bob = Math.abs(Math.sin(a.phase)) * 0.06 * walk;
+    const dress = a.look.topType === 1;
 
     _root.makeRotationY(a.yaw).setPosition(a.x, bob, a.z);
-    this.torso.mesh.setMatrixAt(a.slot, _root);
-    this.head.mesh.setMatrixAt(a.slot, _root);
-    this.hairP.mesh.setMatrixAt(a.slot, _root);
-    this.bag.mesh.setMatrixAt(a.slot, _root);
+    for (const p of [this.torso, this.head, this.eyes, this.bag, this.hair[a.look.hairStyle]]) p.mesh.setMatrixAt(a.slot, _root);
+    this.skirt.mesh.setMatrixAt(a.slot, dress ? _root : ZERO);
 
     _m.makeRotationY(a.yaw).setPosition(a.x, 0, a.z);
     this.shadow.mesh.setMatrixAt(a.slot, _m);
 
     for (let k = 0; k < 2; k++) {
       const sgn = k === 0 ? 1 : -1;
-      // chân
+      const i = a.slot * 2 + k;
+      // chân (đùi, ống chân, giày cùng xoay quanh hông)
       _local.makeTranslation(sgn * 0.12, 0.7, 0).multiply(_rot.makeRotationX(swing * sgn));
-      this.legs.mesh.setMatrixAt(a.slot * 2 + k, _m.multiplyMatrices(_root, _local));
+      _m.multiplyMatrices(_root, _local);
+      this.thighs.mesh.setMatrixAt(i, _m);
+      this.shins.mesh.setMatrixAt(i, _m);
+      this.shoes.mesh.setMatrixAt(i, _m);
       // tay vung ngược chiều chân
       _local.makeTranslation(sgn * 0.33, 1.22, 0).multiply(_rot.makeRotationX(-swing * sgn * 0.9));
-      this.arms.mesh.setMatrixAt(a.slot * 2 + k, _m.multiplyMatrices(_root, _local));
+      _m.multiplyMatrices(_root, _local);
+      this.sleeves.mesh.setMatrixAt(i, _m);
+      this.forearms.mesh.setMatrixAt(i, _m);
     }
   }
 
   private writeZero(a: Avatar) {
-    for (const p of this.parts()) for (let k = 0; k < p.perAvatar; k++) p.mesh.setMatrixAt(a.slot * p.perAvatar + k, ZERO);
+    for (const p of this.parts) for (let k = 0; k < p.perAvatar; k++) p.mesh.setMatrixAt(a.slot * p.perAvatar + k, ZERO);
   }
 
-  private setColor(p: Part, slot: number, k: number, hex: number) {
+  private color(p: Part, slot: number, k: number, hex: number) {
     p.mesh.setColorAt(slot * p.perAvatar + k, _c.setHex(hex));
     p.mesh.instanceColor!.needsUpdate = true;
   }
 
-  private parts(): Part[] {
-    return [this.torso, this.head, this.hairP, this.arms, this.legs, this.bag, this.shadow];
+  /** Chỉ upload phần buffer đang dùng thay vì cả CAPACITY. */
+  private markDirty() {
+    for (const p of this.parts) {
+      const attr = p.mesh.instanceMatrix;
+      attr.clearUpdateRanges();
+      attr.addUpdateRange(0, p.mesh.count * 16);
+      attr.needsUpdate = true;
+    }
   }
 }

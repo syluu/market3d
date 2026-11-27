@@ -8,7 +8,7 @@ import { handle } from "./handle.ts";
 import {
   approveBanner, cancelPendingBanner, dropBannerFiles, listPendingBanners, rejectBanner, removeBanner,
 } from "../seller/banner.ts";
-import { parseBannerPath, parseBannerReject } from "../seller/validate.ts";
+import { parseBannerDecision, parseBannerReject } from "../seller/validate.ts";
 
 export interface BannerDeps {
   sql: Sql;
@@ -18,6 +18,8 @@ export interface BannerDeps {
 }
 
 const stallOf = (req: Request) => (req as AuthedRequest).user.stallId!;
+/** Người bán đang thao tác: hàm banner kiểm tra lại họ vẫn là người bán của sạp (admin có thể vừa đổi). */
+const userOf = (req: Request) => (req as AuthedRequest).user.id;
 
 /**
  * Gắn vào router /api/seller (đã có auth, requireStall, giới hạn ghi, express.json).
@@ -26,12 +28,12 @@ const stallOf = (req: Request) => (req as AuthedRequest).user.stallId!;
 export function sellerBannerRoutes(r: Router, d: BannerDeps): void {
   // Hủy bản chờ duyệt, hoặc ẩn thông báo bị từ chối. Catalog công khai không đổi.
   r.delete("/banner/pending", handle(async (req, res) => {
-    res.json({ banner: await cancelPendingBanner(d.sql, d.images, stallOf(req)) });
+    res.json({ banner: await cancelPendingBanner(d.sql, d.images, stallOf(req), userOf(req)) });
   }));
 
   // Gỡ banner đang hiện: nạp lại catalog trước, xóa file sau.
   r.delete("/banner", handle(async (req, res) => {
-    const { banner, removed } = await removeBanner(d.sql, d.images, stallOf(req));
+    const { banner, removed } = await removeBanner(d.sql, d.images, stallOf(req), userOf(req));
     if (removed) {
       await d.catalog.reload();
       await dropBannerFiles(d.images, PUBLIC_BUCKET, [removed]);
@@ -53,7 +55,7 @@ export function adminBannerRoutes(r: Router, d: BannerDeps & { imageBase: string
 
   r.post("/banners/:stallId/approve", needImages, handle(async (req, res) => {
     const id = parseId(String(req.params.stallId));
-    const { replaced } = await approveBanner(d.sql, d.images!, id, parseBannerPath(req.body));
+    const { replaced } = await approveBanner(d.sql, d.images!, id, parseBannerDecision(req.body));
     await d.catalog.reload(); // version tăng → room báo mọi người tải lại catalog
     await dropBannerFiles(d.images, PUBLIC_BUCKET, [replaced]);
     res.status(204).end();
@@ -61,8 +63,8 @@ export function adminBannerRoutes(r: Router, d: BannerDeps & { imageBase: string
 
   r.post("/banners/:stallId/reject", needImages, handle(async (req, res) => {
     const id = parseId(String(req.params.stallId));
-    const { path, reason } = parseBannerReject(req.body);
-    await rejectBanner(d.sql, d.images!, id, path, reason);
+    const { reason, ...sub } = parseBannerReject(req.body);
+    await rejectBanner(d.sql, d.images!, id, sub, reason);
     res.status(204).end();
   }));
 }

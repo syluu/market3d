@@ -24,8 +24,8 @@ export interface ClearedBanner {
 async function clearBanner(tx: Tx, stallId: number): Promise<ClearedBanner> {
   const [b] = await tx<{ banner_path: string | null; banner_pending_path: string | null }[]>`
     select banner_path, banner_pending_path from stalls where id = ${stallId}`;
-  await tx`update stalls set banner_path = null, banner_pending_path = null, banner_status = 'none',
-    banner_reject_reason = null where id = ${stallId}`;
+  await tx`update stalls set banner_path = null, banner_pending_path = null, banner_pending_at = null,
+    banner_status = 'none', banner_reject_reason = null where id = ${stallId}`;
   return { approved: b.banner_path, pending: b.banner_pending_path };
 }
 interface Row {

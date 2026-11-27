@@ -3,6 +3,7 @@ import {
   BANNER_REASON_MAX, MENU_IMAGES_MAX, PRICE_MAX, PRODUCT_DESC_MAX, PRODUCT_IMAGES_MAX, PRODUCT_NAME_MAX, PRODUCTS_MAX,
   type MenuEdit, type ProductInput, type UploadConfirm, type UploadRequest, type UploadTarget,
 } from "../../shared/seller.ts";
+import type { BannerSubmission } from "../../shared/admin.ts";
 import { asObject, ValidationError } from "../validate.ts";
 
 const PATH_MAX = 200;
@@ -108,18 +109,26 @@ export function parseUploadConfirmRequest(body: unknown): UploadRequest & { path
   return { ...parseUploadRequest(body), path: pathItem(asObject(body).path) };
 }
 
-/** POST /api/admin/banners/:id/approve → { path }: bản admin đang xem (khác bản đang chờ → 409). */
-export function parseBannerPath(body: unknown): string {
-  return pathItem(asObject(body).path);
+/** Đúng định dạng listPendingBanners trả về (UTC, 6 chữ số micro giây). So sánh dạng chuỗi, không ép kiểu. */
+const SUBMITTED_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
+
+/** POST /api/admin/banners/:id/approve → { path, submittedAt }: bản admin đang xem (khác bản đang chờ → 409). */
+export function parseBannerDecision(body: unknown): BannerSubmission {
+  const b = asObject(body);
+  if (typeof b.submittedAt !== "string" || !SUBMITTED_AT.test(b.submittedAt)) {
+    throw new ValidationError("Thiếu thời điểm gửi banner (submittedAt), hãy tải lại danh sách");
+  }
+  return { path: pathItem(b.path), submittedAt: b.submittedAt };
 }
 
-/** POST /api/admin/banners/:id/reject → { path, reason } */
-export function parseBannerReject(body: unknown): { path: string; reason: string } {
+/** POST /api/admin/banners/:id/reject → { path, submittedAt, reason } */
+export function parseBannerReject(body: unknown): BannerSubmission & { reason: string } {
   const b = asObject(body);
+  const sub = parseBannerDecision(b);
   if (typeof b.reason !== "string") throw new ValidationError("Cần lý do từ chối");
   const reason = b.reason.replace(/\s+/g, " ").trim();
   if (!reason || reason.length > BANNER_REASON_MAX) {
     throw new ValidationError(`Lý do từ chối cần 1–${BANNER_REASON_MAX} ký tự`);
   }
-  return { path: pathItem(b.path), reason };
+  return { ...sub, reason };
 }

@@ -33,6 +33,12 @@ export interface AoiStatus {
   visibleAvg: number;
 }
 
+/** POST /api/admin/banners/:id/approve (và reject, kèm reason): đúng bản admin đang xem. */
+export interface BannerSubmission {
+  path: string;
+  submittedAt: string;
+}
+
 /** GET /api/admin/banners: một banner đang chờ duyệt. */
 export interface AdminBanner {
   stallId: number;
@@ -43,6 +49,11 @@ export interface AdminBanner {
   sellerEmail: string | null;
   /** Đường dẫn bản chờ duyệt. Gửi lại nguyên văn khi duyệt/từ chối (khác bản đang chờ → 409). */
   path: string;
+  /**
+   * Thời điểm người bán gửi bản này (UTC, đủ micro giây: "2026-11-28T03:04:05.123456Z"). Gửi lại nguyên văn
+   * khi duyệt/từ chối: người bán đã gửi lại (kể cả cùng path) → 409.
+   */
+  submittedAt: string;
   /** Signed URL hạn 10 phút; null nếu file không còn trong Storage. */
   url: string | null;
   thumbUrl: string | null;

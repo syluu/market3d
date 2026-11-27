@@ -26,7 +26,8 @@ export function BannersTab() {
     setMsg("");
     try {
       await api(`/api/admin/banners/${b.stallId}/${op}`, {
-        method: "POST", body: JSON.stringify(reason === undefined ? { path: b.path } : { path: b.path, reason }),
+        // submittedAt: đúng lần gửi đang xem; người bán gửi lại (kể cả cùng path) → 409.
+        method: "POST", body: JSON.stringify({ path: b.path, submittedAt: b.submittedAt, ...(reason === undefined ? {} : { reason }) }),
       });
       setMsg(`${op === "approve" ? "Đã duyệt" : "Đã từ chối"} banner của sạp ${b.code}.`);
       setReject(null);

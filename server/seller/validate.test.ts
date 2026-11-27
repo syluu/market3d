@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  parseBannerPath, parseBannerReject, parseIdList, parseMenuEdit, parseProductInput, parseUploadConfirm,
+  parseBannerDecision, parseBannerReject, parseIdList, parseMenuEdit, parseProductInput, parseUploadConfirm,
   parseUploadConfirmRequest, parseUploadRequest, parseUploadTarget,
 } from "./validate.ts";
 import { BANNER_REASON_MAX } from "../../shared/seller.ts";
@@ -92,14 +92,22 @@ describe("banner", () => {
     expect(() => parseUploadConfirmRequest({ kind: "banner" })).toThrow(ValidationError);
   });
 
-  it("parseBannerPath / parseBannerReject: lý do gom khoảng trắng, 1–200 ký tự", () => {
-    expect(parseBannerPath({ path: "x.webp" })).toBe("x.webp");
-    expect(() => parseBannerPath({})).toThrow(ValidationError);
-    expect(parseBannerReject({ path: "x.webp", reason: "  Ảnh   mờ \n quá " })).toEqual({ path: "x.webp", reason: "Ảnh mờ quá" });
-    expect(() => parseBannerReject({ path: "x.webp" })).toThrow(ValidationError);
-    expect(() => parseBannerReject({ path: "x.webp", reason: "   " })).toThrow(ValidationError);
-    expect(() => parseBannerReject({ path: "x.webp", reason: "a".repeat(BANNER_REASON_MAX + 1) })).toThrow(ValidationError);
-    expect(parseBannerReject({ path: "x.webp", reason: "a".repeat(BANNER_REASON_MAX) }).reason).toHaveLength(BANNER_REASON_MAX);
-    expect(() => parseBannerReject({ reason: "Mờ" })).toThrow(ValidationError);
+  it("parseBannerDecision / parseBannerReject: cần path + submittedAt; lý do gom khoảng trắng, 1–200 ký tự", () => {
+    const at = "2026-11-28T03:04:05.123456Z";
+    const x = { path: "x.webp", submittedAt: at };
+    expect(parseBannerDecision(x)).toEqual(x);
+    expect(() => parseBannerDecision({})).toThrow(ValidationError);
+    expect(() => parseBannerDecision({ path: "x.webp" })).toThrow(ValidationError);
+    expect(() => parseBannerDecision({ submittedAt: at })).toThrow(ValidationError);
+    for (const bad of [123, "", "hôm qua", "2026-11-28T03:04:05Z", "2026-11-28T03:04:05.123Z", at + " "]) {
+      expect(() => parseBannerDecision({ path: "x.webp", submittedAt: bad })).toThrow(ValidationError);
+    }
+    expect(parseBannerReject({ ...x, reason: "  Ảnh   mờ \n quá " })).toEqual({ ...x, reason: "Ảnh mờ quá" });
+    expect(() => parseBannerReject(x)).toThrow(ValidationError);
+    expect(() => parseBannerReject({ ...x, reason: "   " })).toThrow(ValidationError);
+    expect(() => parseBannerReject({ ...x, reason: "a".repeat(BANNER_REASON_MAX + 1) })).toThrow(ValidationError);
+    expect(parseBannerReject({ ...x, reason: "a".repeat(BANNER_REASON_MAX) }).reason).toHaveLength(BANNER_REASON_MAX);
+    expect(() => parseBannerReject({ reason: "Mờ", submittedAt: at })).toThrow(ValidationError);
+    expect(() => parseBannerReject({ path: "x.webp", reason: "Mờ" })).toThrow(ValidationError);
   });
 });

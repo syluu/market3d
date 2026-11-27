@@ -129,15 +129,16 @@ describe("deleteStall + listStalls", () => {
 describe("banner khi đổi người bán / gỡ sạp", () => {
   const A = "stalls/x/banner/a.webp", P = "stalls/x/banner/p.webp";
   const banner = async (id: number) => (await db.sql`
-    select banner_path, banner_pending_path, banner_status, banner_reject_reason from stalls where id = ${id}`)[0];
+    select banner_path, banner_pending_path, banner_status, banner_reject_reason, banner_pending_at is not null as has_at
+    from stalls where id = ${id}`)[0];
   const withBanner = async (sellerEmail?: string) => {
     const s = await createStall(db.sql, { name: "A", sellerEmail });
     await db.sql`update stalls set banner_path = ${A}, banner_pending_path = ${P}, banner_status = 'pending',
-      banner_reject_reason = 'cũ' where id = ${s.id}`;
+      banner_reject_reason = 'cũ', banner_pending_at = now() where id = ${s.id}`;
     return s;
   };
-  const CLEARED = { banner_path: null, banner_pending_path: null, banner_status: "none", banner_reject_reason: null };
-  const KEPT = { banner_path: A, banner_pending_path: P, banner_status: "pending", banner_reject_reason: "cũ" };
+  const CLEARED = { banner_path: null, banner_pending_path: null, banner_status: "none", banner_reject_reason: null, has_at: false };
+  const KEPT = { banner_path: A, banner_pending_path: P, banner_status: "pending", banner_reject_reason: "cũ", has_at: true };
 
   it("đổi sang người bán khác: xóa banner (đã duyệt + chờ duyệt) và báo các đường dẫn để xóa file", async () => {
     const s = await withBanner("mot@x.vn");

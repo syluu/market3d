@@ -74,6 +74,11 @@ async function submit() {
   const r = await json("seller", "POST", "/api/uploads/confirm", { kind: "banner", path: t.path });
   return { path: t.path as string, banner: r.banner };
 }
+/** Bản đang chờ của sạp như trang admin thấy: { path, submittedAt }. */
+async function seen() {
+  const b = (await json("admin", "GET", "/api/admin/banners")).banners.find((x: { stallId: number }) => x.stallId === stall);
+  return { path: b.path as string, submittedAt: b.submittedAt as string };
+}
 const bannerUrl = () => catalog.current.catalog.stalls.find((s) => s.id === stall)!.bannerUrl;
 
 describe("banner qua HTTP", () => {
@@ -90,14 +95,17 @@ describe("banner qua HTTP", () => {
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ stallId: stall, code: "A01", path: a.path });
 
-    expect((await call("admin", "POST", `/api/admin/banners/${stall}/approve`, { path: a.path })).status).toBe(204);
+    const sa = await seen();
+    expect((await call("admin", "POST", `/api/admin/banners/${stall}/approve`, { path: a.path })).status).toBe(400);
+    expect((await call("admin", "POST", `/api/admin/banners/${stall}/approve`, sa)).status).toBe(204);
     expect(bannerUrl()).toBe(IMG + a.path);
     expect(store.has(PUBLIC_BUCKET, thumbPath(a.path))).toBe(true);
     expect((await json("admin", "GET", "/api/admin/banners")).banners).toEqual([]);
 
     const b = await submit();
-    expect((await call("admin", "POST", `/api/admin/banners/${stall}/approve`, { path: a.path })).status).toBe(409);
-    expect((await call("admin", "POST", `/api/admin/banners/${stall}/approve`, { path: b.path })).status).toBe(204);
+    const sb = await seen();
+    expect((await call("admin", "POST", `/api/admin/banners/${stall}/approve`, { ...sb, path: a.path })).status).toBe(409);
+    expect((await call("admin", "POST", `/api/admin/banners/${stall}/approve`, sb)).status).toBe(204);
     expect(bannerUrl()).toBe(IMG + b.path);
     expect(store.has(PUBLIC_BUCKET, a.path)).toBe(false);
     expect(store.has(PUBLIC_BUCKET, thumbPath(a.path))).toBe(false);
@@ -110,13 +118,32 @@ describe("banner qua HTTP", () => {
   it("từ chối cần lý do 1–200 ký tự; người bán thấy lý do rồi bấm Đã hiểu", async () => {
     const a = await submit();
     const url = `/api/admin/banners/${stall}/reject`;
-    expect((await call("admin", "POST", url, { path: a.path })).status).toBe(400);
-    expect((await call("admin", "POST", url, { path: a.path, reason: "x".repeat(201) })).status).toBe(400);
-    expect((await call("admin", "POST", url, { path: a.path, reason: "Ảnh có số điện thoại" })).status).toBe(204);
+    const sa = await seen();
+    expect((await call("admin", "POST", url, sa)).status).toBe(400);
+    expect((await call("admin", "POST", url, { path: a.path, reason: "Mờ" })).status).toBe(400);
+    expect((await call("admin", "POST", url, { ...sa, reason: "x".repeat(201) })).status).toBe(400);
+    expect((await call("admin", "POST", url, { ...sa, reason: "Ảnh có số điện thoại" })).status).toBe(204);
     const v = await json("seller", "GET", "/api/seller/stall");
     expect(v.banner).toMatchObject({ status: "rejected", rejectReason: "Ảnh có số điện thoại", pendingUrl: null });
     expect(store.has(PENDING_BUCKET, a.path)).toBe(false);
     expect((await json("seller", "DELETE", "/api/seller/banner/pending")).banner).toMatchObject({ status: "none", rejectReason: null });
+  });
+
+  it("người bán hủy rồi gửi lại nội dung khác vào đúng path cũ: admin duyệt/từ chối bằng màn hình cũ → 409", async () => {
+    const a = await submit();
+    const old = await seen();
+    await json("seller", "DELETE", "/api/seller/banner/pending");
+    store.put(PENDING_BUCKET, a.path, 4242);
+    store.put(PENDING_BUCKET, thumbPath(a.path), 424);
+    await json("seller", "POST", "/api/uploads/confirm", { kind: "banner", path: a.path });
+    const r = await call("admin", "POST", `/api/admin/banners/${stall}/approve`, old);
+    expect(r.status).toBe(409);
+    expect((await r.json()).error).toMatch(/Banner đã thay đổi, hãy tải lại danh sách/);
+    expect((await call("admin", "POST", `/api/admin/banners/${stall}/reject`, { ...old, reason: "x" })).status).toBe(409);
+    expect(store.has(PUBLIC_BUCKET, a.path)).toBe(false);
+    expect(bannerUrl()).toBeNull();
+    expect((await call("admin", "POST", `/api/admin/banners/${stall}/approve`, await seen())).status).toBe(204);
+    expect(await store.size(PUBLIC_BUCKET, a.path)).toBe(4242);
   });
 
   it("quyền và lỗi: người dùng thường 403, người bán vào admin 403, id/path sai 400, không có Storage 503", async () => {
@@ -133,7 +160,7 @@ describe("banner qua HTTP", () => {
   it("admin đổi người bán hoặc gỡ sạp: banner (đã duyệt + chờ duyệt) bị xóa khỏi DB và Storage; gán lại đúng người bán thì giữ", async () => {
     const approve = async () => {
       const a = await submit();
-      expect((await call("admin", "POST", `/api/admin/banners/${stall}/approve`, { path: a.path })).status).toBe(204);
+      expect((await call("admin", "POST", `/api/admin/banners/${stall}/approve`, await seen())).status).toBe(204);
       const p = await submit();
       return { approved: a.path, pending: p.path };
     };

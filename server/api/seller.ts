@@ -115,7 +115,7 @@ export function sellerApiRoutes(app: Application, d: SellerDeps): Router {
     const c = parseUploadConfirmRequest(req.body);
     if (c.kind === "banner") {
       // Bản chờ duyệt không vào catalog công khai → không nạp lại catalog.
-      res.json({ banner: await confirmBanner(d.sql, d.images!, stallOf(req), c.path) });
+      res.json({ banner: await confirmBanner(d.sql, d.images!, stallOf(req), (req as AuthedRequest).user.id, c.path) });
       return;
     }
     const out = await confirmUpload(d.sql, d.images!, stallOf(req), c);

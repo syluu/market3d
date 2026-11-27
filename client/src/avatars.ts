@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
-  CLOTH_COLORS, HAIR_COLORS, HAIR_STYLES, SHOE_COLORS, SKIN_COLORS, WALK_SPEED, type Look,
+  CLOTH_COLORS, HAIR_COLORS, HAIR_STYLES, POSE_SIT, POSE_STAND, SHOE_COLORS, SKIN_COLORS, WALK_SPEED, type Look,
 } from "../../shared/config.ts";
+import { SIT_DROP } from "../../shared/seat.ts";
 
 /**
  * Toàn bộ nhân vật được vẽ bằng một số InstancedMesh CỐ ĐỊNH (~17), không phụ thuộc số người.
@@ -17,9 +18,16 @@ import {
  *
  * Người ở xa (> FAR_DIST) chỉ cập nhật ma trận mỗi STAGGER khung hình và không vung tay chân;
  * quá HIDE_DIST thì ẩn (đã chìm trong sương mù).
+ * Tư thế ngồi (người bán) chỉ đổi ma trận các phần, không thêm mesh.
  */
 
-const CAPACITY = 300;
+/** MAX_CLIENTS (250, khi tắt AOI) + người ngồi tĩnh ở các sạp vắng. */
+const CAPACITY = 400;
+/** Hông (gốc chân) và chiều dài đùi trong toạ độ local, khớp geometry bên dưới. */
+const HIP_Y = 0.7;
+const THIGH_LEN = 0.32;
+/** Tay đưa ra trước khi ngồi (rad), như đặt lên quầy. */
+const SEATED_ARM = -0.6;
 const FAR_DIST = 32;
 const HIDE_DIST = 105;
 const STAGGER = 3;
@@ -42,6 +50,8 @@ export interface Avatar {
   /** khoảng cách tới camera target, cập nhật mỗi khung hình */
   dist: number;
   initialized: boolean;
+  /** POSE_STAND hoặc POSE_SIT. Khi ngồi: không đi, hướng cố định, thân hạ SIT_DROP. */
+  pose: number;
 }
 
 const _m = new THREE.Matrix4();
@@ -171,10 +181,25 @@ export class AvatarSystem {
 
   get drawCalls() { return this.parts.length; }
 
+  hasRoom(): boolean { return this.free.length > 0 || this.used < CAPACITY; }
+
+  /** Đổi tư thế; khi ngồi thì đứng yên và quay theo `yaw` (hướng ra lối đi). */
+  setPose(a: Avatar, pose: number, yaw?: number) {
+    a.pose = pose;
+    if (pose === POSE_SIT) { a.speed = 0; if (yaw !== undefined) a.yaw = yaw; }
+    this.writeAvatar(a, a.dist > FAR_DIST);
+    this.markDirty();
+  }
+
+  /** Đặt thẳng vị trí (ngồi xuống, đứng dậy, người ngồi tĩnh): không nội suy, không tính tốc độ. */
+  place(a: Avatar, x: number, z: number) {
+    a.x = x; a.z = z; a.speed = 0; a.initialized = true;
+  }
+
   add(x: number, z: number, look: Look): Avatar {
     const slot = this.free.length ? this.free.pop()! : this.used++;
     if (slot >= CAPACITY) throw new Error("Vượt quá số nhân vật tối đa");
-    const a: Avatar = { slot, x, z, yaw: 0, speed: 0, phase: Math.random() * 6, look: { ...look }, grow: 0, dist: 0, initialized: false };
+    const a: Avatar = { slot, x, z, yaw: 0, speed: 0, phase: Math.random() * 6, look: { ...look }, grow: 0, dist: 0, initialized: false, pose: POSE_STAND };
     for (const p of this.parts) p.mesh.count = this.used * p.perAvatar;
     this.applyLook(a);
     this.all.push(a);
@@ -202,6 +227,7 @@ export class AvatarSystem {
    * Cập nhật vị trí đích (đã nội suy) cho avatar; hàm tự suy ra hướng mặt và tốc độ.
    */
   moveTo(a: Avatar, x: number, z: number, dt: number) {
+    if (a.pose === POSE_SIT) { this.place(a, x, z); return; }
     if (!a.initialized) { a.x = x; a.z = z; a.initialized = true; return; }
     const dx = x - a.x, dz = z - a.z;
     const d = Math.hypot(dx, dz);
@@ -265,6 +291,7 @@ export class AvatarSystem {
   }
 
   private writeAvatar(a: Avatar, far: boolean) {
+    if (a.pose === POSE_SIT) { this.writeSeated(a); return; }
     const walk = far ? 0 : Math.min(a.speed / WALK_SPEED, 1);
     const swing = Math.sin(a.phase) * 0.7 * walk;
     const bob = Math.abs(Math.sin(a.phase)) * 0.06 * walk;
@@ -283,13 +310,42 @@ export class AvatarSystem {
       const sgn = k === 0 ? 1 : -1;
       const i = a.slot * 2 + k;
       // chân (đùi, ống chân, giày cùng xoay quanh hông)
-      _local.makeTranslation(sgn * 0.12, 0.7, 0).multiply(_rot.makeRotationX(swing * sgn));
+      _local.makeTranslation(sgn * 0.12, HIP_Y, 0).multiply(_rot.makeRotationX(swing * sgn));
       _m.multiplyMatrices(_root, _local);
       this.thighs.mesh.setMatrixAt(i, _m);
       this.shins.mesh.setMatrixAt(i, _m);
       this.shoes.mesh.setMatrixAt(i, _m);
       // tay vung ngược chiều chân
       _local.makeTranslation(sgn * 0.33, 1.22, 0).multiply(_rot.makeRotationX(-swing * sgn * 0.9));
+      _m.multiplyMatrices(_root, _local);
+      this.sleeves.mesh.setMatrixAt(i, _m);
+      this.forearms.mesh.setMatrixAt(i, _m);
+    }
+  }
+
+  /** Ngồi: thân hạ SIT_DROP, đùi xoay 90° về trước, ống chân thẳng đứng từ đầu gối, tay đặt lên quầy. */
+  private writeSeated(a: Avatar) {
+    const dress = a.look.topType === 1;
+    _root.makeRotationY(a.yaw);
+    if (a.grow < 1) { const g = 1 - (1 - a.grow) ** 3; _root.scale(_scale.set(g, g, g)); }
+    _root.setPosition(a.x, -SIT_DROP, a.z);
+    for (const p of [this.torso, this.head, this.eyes, this.bag, this.hair[a.look.hairStyle]]) p.mesh.setMatrixAt(a.slot, _root);
+    this.skirt.mesh.setMatrixAt(a.slot, dress ? _root : ZERO);
+    _m.makeRotationY(a.yaw).setPosition(a.x, 0, a.z);
+    this.shadow.mesh.setMatrixAt(a.slot, _m);
+
+    for (let k = 0; k < 2; k++) {
+      const sgn = k === 0 ? 1 : -1;
+      const i = a.slot * 2 + k;
+      _local.makeTranslation(sgn * 0.12, HIP_Y, 0).multiply(_rot.makeRotationX(-Math.PI / 2));
+      _m.multiplyMatrices(_root, _local);
+      this.thighs.mesh.setMatrixAt(i, _m);
+      // Geometry ống chân/giày tính từ hông; dịch lên THIGH_LEN để bắt đầu từ đầu gối.
+      _local.makeTranslation(sgn * 0.12, HIP_Y + THIGH_LEN, THIGH_LEN);
+      _m.multiplyMatrices(_root, _local);
+      this.shins.mesh.setMatrixAt(i, _m);
+      this.shoes.mesh.setMatrixAt(i, _m);
+      _local.makeTranslation(sgn * 0.33, 1.22, 0).multiply(_rot.makeRotationX(SEATED_ARM));
       _m.multiplyMatrices(_root, _local);
       this.sleeves.mesh.setMatrixAt(i, _m);
       this.forearms.mesh.setMatrixAt(i, _m);

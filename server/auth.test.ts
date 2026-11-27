@@ -1,16 +1,17 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWK } from "jose";
-import { Auth, AuthError } from "./auth.ts";
+import { Auth, AuthError, AccountConflictError } from "./auth.ts";
 import { createTestDb, type TestDb } from "./test/db.ts";
 
 const ISSUER = "https://test.supabase.co/auth/v1";
 let db: TestDb;
 let auth: Auth;
+const onLinked = vi.fn();
 let privateKey: CryptoKey;
 
 /** exp: số giây epoch hoặc chuỗi tương đối kiểu "1h". */
 async function token(claims: Record<string, unknown>, opts: { exp?: number | string; iss?: string } = {}) {
-  return new SignJWT(claims)
+  return new SignJWT({ app_metadata: { provider: "google", providers: ["google"] }, ...claims })
     .setProtectedHeader({ alg: "ES256", kid: "k1" })
     .setIssuer(opts.iss ?? ISSUER)
     .setAudience("authenticated")
@@ -25,7 +26,7 @@ beforeAll(async () => {
   const kp = await generateKeyPair("ES256");
   privateKey = kp.privateKey;
   const jwk: JWK = { ...(await exportJWK(kp.publicKey)), kid: "k1", alg: "ES256" };
-  auth = new Auth({ sql: db.sql, jwks: createLocalJWKSet({ keys: [jwk] }), issuer: ISSUER, adminEmails: new Set(["boss@x.vn"]) });
+  auth = new Auth({ sql: db.sql, jwks: createLocalJWKSet({ keys: [jwk] }), issuer: ISSUER, adminEmails: new Set(["boss@x.vn"]), onLinked });
 });
 afterAll(async () => { await db.drop(); });
 
@@ -66,5 +67,38 @@ describe("Auth.userFromToken", () => {
     await expect(auth.userFromToken(await token({ sub: uid(6), email: "a@x.vn" }, { iss: "https://evil/auth/v1" }))).rejects.toBeInstanceOf(AuthError);
     await expect(auth.userFromToken(await token({ sub: uid(6) }))).rejects.toBeInstanceOf(AuthError);
     await expect(auth.userFromToken("rác")).rejects.toBeInstanceOf(AuthError);
+  });
+
+  it("từ chối token đăng nhập bằng provider email", async () => {
+    const t = await token({ sub: uid(7), email: "boss@x.vn", app_metadata: { provider: "email", providers: ["email"] } });
+    await expect(auth.userFromToken(t)).rejects.toBeInstanceOf(AuthError);
+    const [r] = await db.sql`select count(*)::int n from users where id = ${uid(7)}`;
+    expect(r.n).toBe(0);
+  });
+
+  it("chấp nhận khi providers có google dù provider chính khác", async () => {
+    const t = await token({ sub: uid(8), email: "p8@x.vn", app_metadata: { provider: "email", providers: ["email", "google"] } });
+    await expect(auth.userFromToken(t)).resolves.toMatchObject({ id: uid(8) });
+  });
+
+  it("email đã có dưới sub khác → AccountConflictError", async () => {
+    await auth.userFromToken(await token({ sub: uid(9), email: "dup@x.vn" }));
+    await expect(auth.userFromToken(await token({ sub: uid(10), email: "dup@x.vn" }))).rejects.toBeInstanceOf(AccountConflictError);
+  });
+
+  it("onLinked gọi đúng một lần khi nối sạp lần đầu", async () => {
+    await db.sql`insert into stalls (slot, name, seller_email) values (2, 'L', 'link@x.vn')`;
+    onLinked.mockClear();
+    await auth.userFromToken(await token({ sub: uid(11), email: "link@x.vn" }));
+    expect(onLinked).toHaveBeenCalledTimes(1);
+    await auth.userFromToken(await token({ sub: uid(11), email: "link@x.vn" }));
+    expect(onLinked).toHaveBeenCalledTimes(1);
+  });
+
+  it("không thể có hai sạp cùng seller_email đang hoạt động", async () => {
+    await db.sql`insert into stalls (slot, name, seller_email) values (3, 'A', 'same@x.vn')`;
+    await expect(db.sql`insert into stalls (slot, name, seller_email) values (4, 'B', 'SAME@x.vn')`).rejects.toMatchObject({ code: "23505" });
+    // sạp đã gỡ thì không tính
+    await db.sql`insert into stalls (slot, name, seller_email, deleted_at) values (5, 'C', 'same@x.vn', now())`;
   });
 });

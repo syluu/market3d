@@ -39,7 +39,7 @@ catalog.onChange((c) => setRows(c.rows));
 await catalog.start();
 
 const auth = sql && env.supabaseUrl
-  ? new Auth({ sql, jwks: remoteJwks(env.supabaseUrl), issuer: `${env.supabaseUrl}/auth/v1`, adminEmails: env.adminEmails })
+  ? new Auth({ sql, jwks: remoteJwks(env.supabaseUrl), issuer: `${env.supabaseUrl}/auth/v1`, adminEmails: env.adminEmails, onLinked: () => { void catalog.reload(); } })
   : null;
 if (!auth) console.warn("[auth] Chưa đặt SUPABASE_URL/DATABASE_URL → tắt đăng nhập");
 

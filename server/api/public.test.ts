@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import postgres from "postgres";
 import express from "express";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
@@ -6,7 +7,7 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { publicRoutes } from "./public.ts";
 import { Auth } from "../auth.ts";
 import { CatalogStore, loadCatalog } from "../catalog.ts";
-import { createTestDb, type TestDb } from "../test/db.ts";
+import { createTestDb, TEST_DATABASE_URL, type TestDb } from "../test/db.ts";
 
 const ISSUER = "https://t.supabase.co/auth/v1";
 const IMG = "https://t.supabase.co/storage/v1/object/public/public-images/";
@@ -33,7 +34,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { server.close(); await db.drop(); });
 
-const bearer = async () => "Bearer " + await new SignJWT({ sub: "00000000-0000-0000-0000-000000000009", email: "u@x.vn" })
+const bearer = async () => "Bearer " + await new SignJWT({ sub: "00000000-0000-0000-0000-000000000009", email: "u@x.vn", app_metadata: { provider: "google", providers: ["google"] } })
   .setProtectedHeader({ alg: "ES256", kid: "k" }).setIssuer(ISSUER).setAudience("authenticated").setExpirationTime("1h").sign(key);
 
 describe("public API", () => {
@@ -50,6 +51,8 @@ describe("public API", () => {
     expect(etag).toBeTruthy();
     const r2 = await fetch(base + "/api/stalls", { headers: { "If-None-Match": etag } });
     expect(r2.status).toBe(304);
+    const r3 = await fetch(base + "/api/stalls", { headers: { "If-None-Match": `W/${etag}` } });
+    expect(r3.status).toBe(304);
   });
 
   it("GET /api/stalls/:id", async () => {
@@ -57,6 +60,8 @@ describe("public API", () => {
     expect((await r.json()).products[0].name).toBe("Kẹo");
     expect((await fetch(`${base}/api/stalls/999999`)).status).toBe(404);
     expect((await fetch(`${base}/api/stalls/abc`)).status).toBe(400);
+    expect((await fetch(`${base}/api/stalls/9999999999`)).status).toBe(400);
+    expect((await fetch(`${base}/api/stalls/1e0`)).status).toBe(400);
   });
 
   it("GET /api/me cần đăng nhập", async () => {
@@ -64,4 +69,28 @@ describe("public API", () => {
     const r = await fetch(base + "/api/me", { headers: { Authorization: await bearer() } });
     expect(await r.json()).toMatchObject({ email: "u@x.vn", role: "user", stallId: null });
   });
+
+  it("/api/me: email đã gắn tài khoản khác → 409 JSON", async () => {
+    const mk = (sub: string) => new SignJWT({ sub, email: "u@x.vn", app_metadata: { provider: "google" } })
+      .setProtectedHeader({ alg: "ES256", kid: "k" }).setIssuer(ISSUER).setAudience("authenticated").setExpirationTime("1h").sign(key);
+    const r = await fetch(base + "/api/me", { headers: { Authorization: "Bearer " + await mk("00000000-0000-0000-0000-000000000042") } });
+    expect(r.status).toBe(409);
+    expect((await r.json()).error).toMatch(/tài khoản khác/);
+  });
+
+  it("lỗi bất ngờ → 500 JSON", async () => {
+    const bad = createTestDbLike();
+    await bad.end();
+    const app = express();
+    publicRoutes(app, { auth: null, catalog: { current: { catalog: { stalls: [] }, etag: "x" } } as never, sql: bad, config: { supabaseUrl: "", supabaseAnonKey: "", imageBaseUrl: IMG } });
+    const s = app.listen(0);
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const r = await fetch(`http://127.0.0.1:${(s.address() as AddressInfo).port}/api/stalls/1`);
+      expect(r.status).toBe(500);
+      expect(await r.json()).toEqual({ error: "Lỗi máy chủ" });
+    } finally { spy.mockRestore(); s.close(); }
+  });
 });
+
+function createTestDbLike() { return postgres(TEST_DATABASE_URL, { max: 1 }); }

@@ -1,4 +1,4 @@
-import type { Application, Request, Response } from "express";
+import type { Application, NextFunction, Request, Response } from "express";
 import type { AppConfig } from "../../shared/catalog.ts";
 import { toMeView, type Auth, type AuthedRequest } from "../auth.ts";
 import { etagOf, loadStallDetail, type CatalogStore } from "../catalog.ts";
@@ -12,10 +12,18 @@ export interface PublicDeps {
   config: AppConfig;
 }
 
+/** So khớp yếu (weak) theo RFC 9110: chấp nhận danh sách và tiền tố W/. Bỏ qua Cache-Control của request
+ *  (req.fresh của Express coi "no-cache" là stale, mà fetch/trình duyệt hay gửi khi tải lại). */
+function matchesEtag(header: string | undefined, etag: string): boolean {
+  if (!header) return false;
+  const norm = (t: string) => t.trim().replace(/^W\//, "");
+  return header.trim() === "*" || header.split(",").some((t) => norm(t) === norm(etag));
+}
+
 function sendWithEtag(req: Request, res: Response, etag: string, body: unknown) {
   res.setHeader("ETag", etag);
   res.setHeader("Cache-Control", "no-cache"); // luôn hỏi lại, nhưng 304 thì không tải lại
-  if (req.get("if-none-match") === etag) { res.status(304).end(); return; }
+  if (matchesEtag(req.get("if-none-match"), etag)) { res.status(304).end(); return; }
   res.json(body);
 }
 
@@ -28,8 +36,9 @@ export function publicRoutes(app: Application, d: PublicDeps) {
   });
 
   app.get("/api/stalls/:id", async (req, res, next) => {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) { res.status(400).json({ error: "id không hợp lệ" }); return; }
+    const raw = String(req.params.id);
+    const id = /^\d{1,9}$/.test(raw) ? Number(raw) : 0;
+    if (id <= 0) { res.status(400).json({ error: "id không hợp lệ" }); return; }
     if (!d.sql) { res.status(404).json({ error: "Không có sạp" }); return; }
     try {
       const detail = await loadStallDetail(d.sql, d.config.imageBaseUrl, id);
@@ -43,4 +52,11 @@ export function publicRoutes(app: Application, d: PublicDeps) {
   } else {
     app.get("/api/me", (_req, res) => { res.status(503).json({ error: "Đăng nhập chưa được cấu hình" }); });
   }
+
+  // Lỗi bất ngờ trong /api → JSON thay vì trang HTML mặc định của Express.
+  app.use("/api", (err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    console.error("[api] lỗi:", err);
+    if (res.headersSent) { next(err); return; }
+    res.status(500).json({ error: "Lỗi máy chủ" });
+  });
 }

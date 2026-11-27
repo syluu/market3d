@@ -5,6 +5,8 @@ import type { MeView, Role } from "../shared/catalog.ts";
 import type { Sql } from "./db/index.ts";
 
 export class AuthError extends Error {}
+/** Email đã gắn với tài khoản (sub) khác. */
+export class AccountConflictError extends Error {}
 
 export interface AuthUser {
   id: string;
@@ -22,6 +24,8 @@ export interface AuthDeps {
   /** `${SUPABASE_URL}/auth/v1` */
   issuer: string;
   adminEmails: Set<string>;
+  /** Gọi sau khi một sạp vừa được nối với người bán (để nạp lại catalog). */
+  onLinked?: () => void;
 }
 
 export function remoteJwks(supabaseUrl: string): JWTVerifyGetKey {
@@ -36,13 +40,20 @@ export class Auth {
   async verify(token: string): Promise<Claims> {
     let payload: Record<string, unknown>;
     try {
-      ({ payload } = await jwtVerify(token, this.d.jwks, { issuer: this.d.issuer, audience: "authenticated" }));
+      ({ payload } = await jwtVerify(token, this.d.jwks, {
+        issuer: this.d.issuer, audience: "authenticated",
+        algorithms: ["ES256", "RS256"], requiredClaims: ["exp", "sub"],
+      }));
     } catch (e) {
       throw new AuthError(`Token không hợp lệ: ${(e as Error).message}`);
     }
     const { sub, email } = payload;
     if (typeof sub !== "string" || typeof email !== "string" || !email.includes("@")) {
       throw new AuthError("Token thiếu sub/email");
+    }
+    const app = (payload.app_metadata ?? {}) as Record<string, unknown>;
+    if (app.provider !== "google" && !(Array.isArray(app.providers) && app.providers.includes("google"))) {
+      throw new AuthError("Chỉ hỗ trợ đăng nhập Google");
     }
     const meta = (payload.user_metadata ?? {}) as Record<string, unknown>;
     const raw = [meta.full_name, meta.name].find((v) => typeof v === "string" && v.trim()) as string | undefined;
@@ -58,31 +69,46 @@ export class Auth {
   /** Tạo user lần đầu; nâng admin theo ADMIN_EMAILS; nối sạp đã gán trước theo email. */
   async ensureUser(c: Claims): Promise<AuthUser> {
     const isAdmin = this.d.adminEmails.has(c.email);
-    return this.d.sql.begin(async (tx) => {
-      const [u] = await tx<{ id: string; email: string; display_name: string; role: Role; disabled: boolean; look: unknown }[]>`
-        insert into users (id, email, display_name, role)
-        values (${c.sub}, ${c.email}, ${c.name}, ${isAdmin ? "admin" : "user"})
-        on conflict (id) do update set email = excluded.email
-        returning id, email, display_name, role, disabled, look`;
-      let role = u.role;
-      if (isAdmin && role !== "admin") role = "admin";
+    let result: { user: AuthUser; linked: number[] };
+    try {
+      result = await this.d.sql.begin(async (tx) => {
+        const [u] = await tx<{ id: string; email: string; display_name: string; role: Role; disabled: boolean; look: unknown }[]>`
+          insert into users (id, email, display_name, role)
+          values (${c.sub}, ${c.email}, ${c.name}, ${isAdmin ? "admin" : "user"})
+          on conflict (id) do update set email = excluded.email
+          returning id, email, display_name, role, disabled, look`;
+        let role = u.role;
+        if (isAdmin && role !== "admin") role = "admin";
 
-      const linked = await tx<{ id: number }[]>`
-        update stalls set seller_id = ${u.id}, version = version + 1
-        where lower(seller_email) = ${c.email} and seller_id is null and deleted_at is null
-          and not exists (select 1 from stalls s2 where s2.seller_id = ${u.id} and s2.deleted_at is null)
-        returning id`;
-      const [own] = await tx<{ id: number }[]>`
-        select id from stalls where seller_id = ${u.id} and deleted_at is null limit 1`;
-      if (own && role === "user") role = "seller";
-      if (role !== u.role) await tx`update users set role = ${role} where id = ${u.id}`;
+        const linked = await tx<{ id: number }[]>`
+          update stalls set seller_id = ${u.id}, version = version + 1
+          where id = (
+            select id from stalls
+            where lower(seller_email) = ${c.email} and seller_id is null and deleted_at is null
+              and not exists (select 1 from stalls s2 where s2.seller_id = ${u.id} and s2.deleted_at is null)
+            order by id limit 1 for update skip locked)
+          returning id`;
+        const [own] = await tx<{ id: number }[]>`
+          select id from stalls where seller_id = ${u.id} and deleted_at is null limit 1`;
+        if (own && role === "user") role = "seller";
+        if (role !== u.role) await tx`update users set role = ${role} where id = ${u.id}`;
 
-      if (linked.length) console.log(`[auth] ${c.email} được nối với sạp ${linked.map((s) => s.id).join(",")}`);
-      return {
-        id: u.id, email: u.email, displayName: u.display_name, role, disabled: u.disabled,
-        look: sanitizeLook(u.look), stallId: own?.id ?? null,
-      };
-    });
+        if (linked.length) console.log(`[auth] ${c.email} được nối với sạp ${linked.join(",")}`);
+        const user: AuthUser = {
+          id: u.id, email: u.email, displayName: u.display_name, role, disabled: u.disabled,
+          look: sanitizeLook(u.look), stallId: own?.id ?? null,
+        };
+        return { user, linked: linked.map((s) => s.id) };
+      });
+    } catch (e) {
+      const err = e as { code?: string; constraint_name?: string };
+      if (err.code === "23505" && err.constraint_name === "users_email_key") {
+        throw new AccountConflictError("Email đã gắn với tài khoản khác");
+      }
+      throw e;
+    }
+    if (result.linked.length) this.d.onLinked?.();
+    return result.user;
   }
 
   /** Express middleware: bắt buộc đăng nhập. Gắn req.user. */
@@ -95,6 +121,9 @@ export class Auth {
       (req as AuthedRequest).user = user;
       next();
     } catch (e) {
+      if (e instanceof AccountConflictError) {
+        res.status(409).json({ error: "Email này đã gắn với một tài khoản khác. Liên hệ admin." }); return;
+      }
       if (e instanceof AuthError) { res.status(401).json({ error: "Phiên đăng nhập không hợp lệ" }); return; }
       next(e);
     }

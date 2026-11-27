@@ -48,6 +48,26 @@ describe("quyền", () => {
     expect((await call("GET", "/api/admin/orders", "buyer")).status).toBe(403);
   });
 
+  it("khách 401 trên /api/seller và /api/admin; người bán gọi /api/admin → 403", async () => {
+    expect((await call("GET", "/api/seller/orders")).status).toBe(401);
+    expect((await call("GET", "/api/admin/orders")).status).toBe(401);
+    expect((await call("GET", "/api/admin/orders", "seller")).status).toBe(403);
+  });
+
+  it("người mua không đọc được đơn của người mua khác → 404", async () => {
+    const r = await call("POST", "/api/orders", "seller2", { stallId: m.stall1, items: [{ productId: m.tea, qty: 1 }] });
+    expect(r.status).toBe(201);
+    const o = await r.json();
+    expect((await call("GET", `/api/orders/${o.id}`, "buyer")).status).toBe(404);
+    expect((await call("GET", `/api/orders/${o.id}`, "seller2")).status).toBe(200);
+  });
+
+  it("sạp bị xoá → người bán mất quyền /api/seller", async () => {
+    expect((await call("GET", "/api/seller/orders", "seller")).status).toBe(200);
+    await db.sql`update stalls set deleted_at = now() where id = ${m.stall1}`;
+    expect((await call("GET", "/api/seller/orders", "seller")).status).toBe(403);
+  });
+
   it("tồn kho công khai, không cache", async () => {
     const r = await call("GET", `/api/stalls/${m.stall1}/stock`);
     expect(r.headers.get("cache-control")).toBe("no-store");

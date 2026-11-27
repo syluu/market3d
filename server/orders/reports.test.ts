@@ -93,4 +93,18 @@ describe("ordersCsv", () => {
     expect(head.startsWith("Mã đơn,Sạp,Tên sạp")).toBe(true);
     expect(row).toBe(`M3DAAAAAA,A01,"SẠP, MỘT","'=HYPERLINK(""x"")",a@x.vn,Trà x2,60000,Đã thanh toán,2026-11-21 00:30:00,2026-11-21 00:35:00,,`);
   });
+
+  it("chặn công thức bắt đầu bằng tab/CR", () => {
+    const o: OrderView = {
+      id: 1, code: "M3DAAAAAA", status: "paid",
+      stall: { id: 1, code: "A01", name: "S" },
+      buyer: { id: "x", name: "\t=1+1", email: "a@x.vn" },
+      items: [{ productId: 1, name: "Trà", price: 30000, qty: 2 }],
+      total: 60000, note: "", payment: { bank: "970436", account: "1", name: "A" },
+      createdAt: "2026-11-20T17:30:00.000Z", expiresAt: "2026-11-20T17:45:00.000Z",
+      claimedAt: null, paidAt: null, completedAt: null, cancelledAt: null, cancelReason: null,
+    };
+    expect(ordersCsv([o])).toContain(",'\t=1+1,a@x.vn,");
+    expect(ordersCsv([{ ...o, buyer: { ...o.buyer, name: "\r=1+1" } }])).toContain(',"\'\r=1+1",a@x.vn,');
+  });
 });

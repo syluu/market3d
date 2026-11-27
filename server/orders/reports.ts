@@ -99,7 +99,7 @@ export async function adminStats(sql: Sql, range: StatsRange): Promise<AdminStat
 // ---- CSV ----
 function csvCell(v: string | number): string {
   let s = String(v);
-  if (/^[=+\-@]/.test(s)) s = "'" + s; // chống chèn công thức khi mở bằng Excel/Sheets
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // chống chèn công thức khi mở bằng Excel/Sheets
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

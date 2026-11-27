@@ -14,6 +14,7 @@ import { loadLook, loadName, openCustomizer, saveLook, saveName } from "./custom
 import { pickNearest, setHighlight, type Pickable } from "./picking.ts";
 import { openStallPopup, stallPopupOpen } from "./stallPopup.ts";
 import { StallDetailCache } from "./stallData.ts";
+import { BannerManager } from "./banners.ts";
 import { onUiLockChange, uiLocked } from "./uiLock.ts";
 import { SIT_DROP, SIT_RANGE, counterFrontMid, seatYawForX } from "../../shared/seat.ts";
 import { SELLER_SUFFIX, SellerSeats, seatPlan } from "./sellerSeats.ts";
@@ -81,6 +82,17 @@ const sellerSeats = new SellerSeats(avatars);
 applyQuality();
 /** Chi tiết sạp cho popup: tải khi bấm lần đầu, giữ theo version của sạp trong catalog. */
 const stallCache = new StallDetailCache((id) => api<StallDetail>(`/api/stalls/${id}`, { auth: false }));
+/**
+ * Banner quảng cáo trên vách sau sạp: chỉ tải ở sạp gần (≤ 40 m), tối đa 8 cái.
+ * Mesh không nằm trong market.root nên disposeMarket không gỡ; setSlots sau mỗi lần dựng chợ.
+ */
+const banners = new BannerManager(scene, { anisotropy: Math.min(4, renderer.capabilities.getMaxAnisotropy()) });
+banners.setSlots(market.slots);
+// Cho test tự động: số banner đang hiện/đang tải và số texture đang ở trên GPU.
+(window as any).__banners = {
+  get stats() { return banners.stats; },
+  get textures() { return renderer.info.memory.textures; },
+};
 
 // ---------- Catalog đổi (admin sửa sạp) → dựng lại chợ ----------
 let catalogTimer = 0;
@@ -100,6 +112,7 @@ async function reloadCatalog() {
   if (json === catalogJson) return;
   const old = market;
   market = await buildMarket(scene, next);
+  banners.setSlots(market.slots); // banner đổi ảnh / bị gỡ → gỡ ngay; banner không đổi → giữ nguyên
   disposeMarket(scene, old);
   catalog = next;
   catalogJson = json;
@@ -884,6 +897,7 @@ function frame(now: number) {
   const where = `Gần ${st.name.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase())} (${st.code})`;
   if (where !== lastWhere) { $("where").textContent = where; lastWhere = where; }
 
+  banners.update(my.x, my.z);
   updateHover();
   renderer.render(scene, camera);
   updateHud(now);

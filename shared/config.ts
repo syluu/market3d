@@ -3,12 +3,15 @@
 export const SERVER_PORT = 2567;
 export const ROOM_NAME = "market";
 
-/** Tần số gửi patch state từ server (Hz). Chợ không cần 60 Hz. */
-export const TICK_HZ = 15;
+/**
+ * Tần số gửi patch state từ server (Hz). Người đi bộ trong chợ chỉ cần 10 Hz + nội suy
+ * là đủ mượt; so với 15 Hz tiết kiệm ~33% băng thông và CPU (quan trọng với Render Free 0.1 CPU).
+ */
+export const TICK_HZ = 10;
 /** Client gửi vị trí của mình với cùng tần số. */
-export const SEND_HZ = 15;
+export const SEND_HZ = 10;
 /** Độ trễ nội suy cho người khác (ms) — khoảng 1.5 tick. */
-export const INTERP_DELAY_MS = 100;
+export const INTERP_DELAY_MS = 150;
 
 /** Vị trí được lượng tử hóa thành int16 theo centimet (±327 m). */
 export const POS_SCALE = 100;
@@ -18,6 +21,21 @@ export const WALK_SPEED = 4.2; // m/s
 export const MAX_SPEED = 7.5;
 
 export const MAX_CLIENTS = 250;
+
+// ---- AOI (interest management): mỗi người chỉ nhận dữ liệu của người ở gần ----
+/** Vào tầm nhìn khi gần hơn AOI_ENTER (m)… */
+export const AOI_ENTER = 26;
+/** …và chỉ rời tầm nhìn khi xa hơn AOI_EXIT (m). Khoảng chênh tránh nhấp nháy ở mép. */
+export const AOI_EXIT = 31;
+/**
+ * Mỗi người thấy tối đa AOI_MAX người gần nhất (chợ đông thì không cần thấy cả 100 người).
+ * Đây là giới hạn chính cho băng thông: ~AOI_MAX × 10 Hz × ~9 byte.
+ */
+export const AOI_MAX = 30;
+/** Số lần tính lại tầm nhìn mỗi giây trên server. */
+export const AOI_HZ = 4;
+/** Giây chờ client kết nối lại khi rớt mạng trước khi xóa nhân vật. */
+export const RECONNECT_SECONDS = 15;
 export const CHAT_RADIUS = 14; // m — "nói với người đứng gần"
 export const CHAT_MAX_LEN = 120;
 

@@ -37,6 +37,8 @@ export interface Avatar {
   speed: number;
   phase: number;
   look: Look;
+  /** 0→1: hiệu ứng "mọc lên" khi người này vừa vào tầm nhìn (AOI), đỡ cảm giác hiện đột ngột */
+  grow: number;
   /** khoảng cách tới camera target, cập nhật mỗi khung hình */
   dist: number;
   initialized: boolean;
@@ -47,6 +49,7 @@ const _root = new THREE.Matrix4();
 const _local = new THREE.Matrix4();
 const _rot = new THREE.Matrix4();
 const _c = new THREE.Color();
+const _scale = new THREE.Vector3();
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
 // ---------- Vật liệu có hoa văn (shader patch cho MeshLambertMaterial) ----------
@@ -171,7 +174,7 @@ export class AvatarSystem {
   add(x: number, z: number, look: Look): Avatar {
     const slot = this.free.length ? this.free.pop()! : this.used++;
     if (slot >= CAPACITY) throw new Error("Vượt quá số nhân vật tối đa");
-    const a: Avatar = { slot, x, z, yaw: 0, speed: 0, phase: Math.random() * 6, look: { ...look }, dist: 0, initialized: false };
+    const a: Avatar = { slot, x, z, yaw: 0, speed: 0, phase: Math.random() * 6, look: { ...look }, grow: 0, dist: 0, initialized: false };
     for (const p of this.parts) p.mesh.count = this.used * p.perAvatar;
     this.applyLook(a);
     this.all.push(a);
@@ -220,8 +223,10 @@ export class AvatarSystem {
       a.dist = Math.hypot(a.x - cx, a.z - cz);
       a.phase += a.speed * dt * 3.4;
       if (a.dist > HIDE_DIST) { this.writeZero(a); continue; }
+      const growing = a.grow < 1;
+      if (growing) a.grow = Math.min(1, a.grow + dt * 4); // ~0.25 s
       const far = a.dist > FAR_DIST;
-      if (far && (this.frame + a.slot) % STAGGER !== 0) continue;
+      if (far && !growing && (this.frame + a.slot) % STAGGER !== 0) continue;
       this.writeAvatar(a, far);
     }
     this.markDirty();
@@ -265,7 +270,9 @@ export class AvatarSystem {
     const bob = Math.abs(Math.sin(a.phase)) * 0.06 * walk;
     const dress = a.look.topType === 1;
 
-    _root.makeRotationY(a.yaw).setPosition(a.x, bob, a.z);
+    _root.makeRotationY(a.yaw);
+    if (a.grow < 1) { const g = 1 - (1 - a.grow) ** 3; _root.scale(_scale.set(g, g, g)); }
+    _root.setPosition(a.x, bob, a.z);
     for (const p of [this.torso, this.head, this.eyes, this.bag, this.hair[a.look.hairStyle]]) p.mesh.setMatrixAt(a.slot, _root);
     this.skirt.mesh.setMatrixAt(a.slot, dress ? _root : ZERO);
 

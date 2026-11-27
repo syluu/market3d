@@ -8,20 +8,26 @@
     "dev": "concurrently -n server,client -c blue,green \"npm:server\" \"npm:client\"",
     "bots": "tsx bots/loadtest.ts",
     "build": "vite build client",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "tsc --noEmit -p .",
+    "start": "tsx server/index.ts"
   },
   "dependencies": {
     "@colyseus/schema": "^5.0.52",
     "@colyseus/sdk": "^0.18.10",
     "colyseus": "^0.18.12",
-    "three": "^0.187.0"
+    "express": "^5.3.0",
+    "three": "^0.187.0",
+    "tsx": "^4.23.15"
   },
   "devDependencies": {
+    "@types/express": "^5.0.6",
     "@types/node": "^26.6.11",
     "@types/three": "^0.187.0",
     "concurrently": "^10.0.7",
-    "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.4.0"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

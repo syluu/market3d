@@ -33,8 +33,18 @@ const net = { bytesIn: 0 };
 const { Client, Callbacks, Predict } = await import("@colyseus/sdk");
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const SERVER_URL: string =
-  import.meta.env.VITE_SERVER_URL ?? `${location.protocol === "https:" ? "wss" : "ws"}://${location.hostname}:${SERVER_PORT}`;
+/**
+ * Địa chỉ server:
+ *  - VITE_SERVER_URL nếu được đặt lúc build (client và server ở hai nơi khác nhau);
+ *  - dev (Vite cổng 5173): server Colyseus ở cổng 2567 cùng máy;
+ *  - production (Render): client được chính server phục vụ → cùng domain, wss://.
+ */
+const SERVER_URL: string = import.meta.env.VITE_SERVER_URL ?? (() => {
+  const wsProto = location.protocol === "https:" ? "wss" : "ws";
+  return location.port === "5173"
+    ? `${wsProto}://${location.hostname}:${SERVER_PORT}`
+    : `${wsProto}://${location.host}`;
+})();
 
 // ---------- Renderer & cảnh ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -74,11 +84,10 @@ let lastSent = { x: NaN, z: NaN, t: 0 };
 let pingMs = NaN;
 
 // ---------- Trang phục ----------
-const savedLook = loadLook();
 let customizing = false;
 let previewYaw = 0;
-/** Trang phục đã xác nhận (đã gửi server) — để "Hủy" quay lại. */
-let confirmedLook: Look | null = savedLook;
+/** Trang phục đã xác nhận (đã lưu + gửi server). null = người dùng mới. */
+let confirmedLook: Look | null = loadLook();
 
 function startCustomize(firstTime: boolean) {
   if (!me || customizing) return;
@@ -106,12 +115,19 @@ function startCustomize(firstTime: boolean) {
 $("outfitBtn").addEventListener("click", () => startCustomize(false));
 
 // ---------- Vào phòng ----------
+let joined = false; // đã từng vào thành công → nếu mất phòng thì tự vào lại
+
 async function join(name: string) {
   myName = name;
   saveName(name);
   const client = new Client(SERVER_URL);
   // Người cũ gửi kèm trang phục đã lưu; người mới để server chọn ngẫu nhiên rồi mở bảng chọn.
-  room = await client.joinOrCreate(ROOM_NAME, savedLook ? { name, look: savedLook } : { name });
+  // Khi vào lại sau sự cố, gửi kèm vị trí cũ để không bị đưa về đầu dãy.
+  const opts: Record<string, unknown> = { name };
+  if (confirmedLook) opts.look = confirmedLook;
+  if (joined) { opts.x = my.x; opts.z = my.z; }
+  room = await client.joinOrCreate(ROOM_NAME, opts);
+  joined = true;
   myKey = room.sessionId;
   $("meBadge").textContent = name.slice(0, 1).toUpperCase();
   ($("outfitBtn") as HTMLButtonElement).disabled = false;
@@ -134,7 +150,7 @@ async function join(name: string) {
       my.x = p.x / POS_SCALE;
       my.z = p.z / POS_SCALE;
       // Lần đầu vào chợ (chưa lưu trang phục) → mở bảng chọn ngay.
-      if (!savedLook) startCustomize(true);
+      if (!confirmedLook) startCustomize(true);
     } else {
       remotes.set(key, { key, name: p.name, state: p, avatar: a });
     }
@@ -143,13 +159,14 @@ async function join(name: string) {
       if (key === myKey && customizing) return; // đang xem trước cục bộ
       avatars.setLook(a, toLook(p.look));
     });
-    $("ccu").textContent = String(remotes.size + 1);
   });
+  // Với AOI, onRemove cũng xảy ra khi người đó đi ra khỏi tầm nhìn (không chỉ khi thoát).
   cb.onRemove("players", (_p: any, key: string) => {
     const r = remotes.get(key);
     if (r) { avatars.remove(r.avatar); remotes.delete(key); }
-    $("ccu").textContent = String(remotes.size + 1);
   });
+  // Tổng số người trong chợ do server gửi (không phụ thuộc tầm nhìn).
+  cb.listen("online", (n: number) => { $("ccu").textContent = String(n); });
 
   room.onMessage("correct", (m: CorrectMsg) => { my.x = m.x; my.z = m.z; });
   room.onMessage("pong", (t: number) => { pingMs = performance.now() - t; });
@@ -163,10 +180,43 @@ async function join(name: string) {
     $("chatLog").append(div);
     while ($("chatLog").children.length > 6) $("chatLog").firstElementChild!.remove();
   });
-  room.onLeave(() => setConn("bad", "Mất kết nối"));
+  // Rớt mạng ngắn: SDK tự kết nối lại vào ĐÚNG phòng cũ (server giữ chỗ RECONNECT_SECONDS giây).
+  room.onDrop(() => setConn("wait", "Mất kết nối, đang thử lại…"));
+  room.onReconnect(() => setConn("ok", "Đã kết nối"));
+  // Mất phòng hẳn (server khởi động lại / Render ngủ dậy): dọn cảnh rồi vào lại phòng mới.
+  const thisRoom = room;
+  room.onLeave(() => {
+    if (room !== thisRoom) return;
+    resetWorld();
+    rejoin(name);
+  });
 
-  setInterval(() => room?.send("ping", performance.now()), 2000);
   room.send("ping", performance.now());
+}
+
+setInterval(() => room?.send("ping", performance.now()), 2000);
+
+function resetWorld() {
+  for (const r of remotes.values()) avatars.remove(r.avatar);
+  remotes.clear();
+  if (me) avatars.remove(me);
+  me = null;
+  room = null;
+  predict = null;
+}
+
+let rejoinAttempt = 0;
+async function rejoin(name: string) {
+  rejoinAttempt++;
+  const wait = Math.min(1000 * 2 ** (rejoinAttempt - 1), 10000);
+  setConn("wait", `Server đang khởi động lại, vào lại sau ${Math.round(wait / 1000)}s…`);
+  await new Promise((r) => setTimeout(r, wait));
+  try {
+    await join(name);
+    rejoinAttempt = 0;
+  } catch {
+    rejoin(name);
+  }
 }
 
 function setConn(kind: "ok" | "bad" | "wait", text: string) {
@@ -177,13 +227,21 @@ function setConn(kind: "ok" | "bad" | "wait", text: string) {
 // Form vào chợ (hoặc ?name=... để vào thẳng — tiện cho test tự động)
 const qsName = new URLSearchParams(location.search).get("name");
 async function startJoin(name: string) {
-  try {
-    await join(name);
-    $("join").classList.add("hidden");
-  } catch (e: any) {
-    $("joinErr").textContent = "Không kết nối được server: " + (e?.message ?? e);
-    setConn("bad", "Lỗi kết nối");
+  // Thử vài lần: trên Render Free server có thể đang "ngủ dậy" (~1 phút).
+  for (let i = 0; i < 6; i++) {
+    try {
+      await join(name);
+      $("join").classList.add("hidden");
+      $("joinErr").textContent = "";
+      return;
+    } catch (e: any) {
+      $("joinErr").textContent = `Đang chờ server (lần ${i + 1})… ${e?.message ?? ""}`;
+      setConn("wait", "Đang chờ server…");
+      await new Promise((r) => setTimeout(r, 3000 * (i + 1)));
+    }
   }
+  $("joinErr").textContent = "Không kết nối được server. Thử tải lại trang sau ít phút.";
+  setConn("bad", "Lỗi kết nối");
 }
 $("joinForm").addEventListener("submit", (e) => {
   e.preventDefault();

@@ -1,0 +1,16 @@
+# Render Blueprint — một web service duy nhất phục vụ cả client (file tĩnh) và WebSocket.
+# Deploy: Render Dashboard → New → Blueprint → chọn repo này.
+services:
+  - type: web
+    name: cho-3d
+    runtime: node
+    plan: free
+    region: singapore          # gần Việt Nam nhất
+    # Cần devDependencies (vite) để build client, nên --include=dev dù NODE_ENV=production.
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production

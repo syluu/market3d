@@ -1,12 +1,13 @@
 import { Room, type Client } from "colyseus";
+import { StateView } from "@colyseus/schema";
 import { Look, MarketState, Player } from "./schema.ts";
 import {
-  BOUNDS, CHAT_MAX_LEN, CHAT_RADIUS, MAX_CLIENTS, MAX_SPEED, POS_SCALE,
-  TICK_HZ, clamp, randomLook, randomSpawn, sanitizeLook, type MoveMsg,
+  AOI_ENTER, AOI_EXIT, AOI_HZ, AOI_MAX, BOUNDS, CHAT_MAX_LEN, CHAT_RADIUS, MAX_CLIENTS, MAX_SPEED, POS_SCALE,
+  RECONNECT_SECONDS, TICK_HZ, clamp, randomLook, randomSpawn, sanitizeLook, type MoveMsg,
 } from "../shared/config.ts";
 
 /** Bộ đếm dùng cho log hiệu năng ở server/index.ts */
-export const roomStats = { msgsIn: 0, corrections: 0, chats: 0 };
+export const roomStats = { msgsIn: 0, corrections: 0, chats: 0, aoiVisibleAvg: 0 };
 
 interface Track { x: number; z: number; t: number }
 
@@ -18,9 +19,12 @@ export class MarketRoom extends Room<{ state: MarketState }> {
 
   /** Vị trí chính xác (mét, float) + thời điểm nhận gần nhất để kiểm tra tốc độ. */
   private tracks = new Map<string, Track>();
+  /** AOI: tập sessionId mà mỗi client đang nhìn thấy (không tính chính mình). */
+  private visible = new Map<string, Set<string>>();
 
   onCreate() {
     this.setPatchRate(1000 / TICK_HZ);
+    this.clock.setInterval(() => this.aoiTick(), 1000 / AOI_HZ);
 
     this.onMessage("move", (client, msg: MoveMsg) => {
       roomStats.msgsIn++;
@@ -89,8 +93,12 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     });
   }
 
-  onJoin(client: Client, options: { name?: string; look?: unknown } = {}) {
-    const spawn = randomSpawn();
+  onJoin(client: Client, options: { name?: string; look?: unknown; x?: unknown; z?: unknown } = {}) {
+    // Client vào lại sau khi server khởi động lại có thể gửi vị trí cũ (chỉ nhận nếu hợp lệ).
+    const spawn = typeof options.x === "number" && Number.isFinite(options.x) &&
+      typeof options.z === "number" && Number.isFinite(options.z)
+      ? { x: clamp(options.x, BOUNDS.minX, BOUNDS.maxX), z: clamp(options.z, BOUNDS.minZ, BOUNDS.maxZ) }
+      : randomSpawn();
     const p = new Player();
     p.name = String(options.name ?? "Khách").replace(/\s+/g, " ").trim().slice(0, 24) || "Khách";
     p.x = Math.round(spawn.x * POS_SCALE);
@@ -99,10 +107,77 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     p.look = Object.assign(new Look(), sanitizeLook(options.look) ?? randomLook());
     this.state.players.set(client.sessionId, p);
     this.tracks.set(client.sessionId, { x: spawn.x, z: spawn.z, t: performance.now() });
+    this.state.online = this.state.players.size;
+    this.initView(client);
+  }
+
+  /** Rớt mạng (không chủ động thoát): giữ nhân vật thêm RECONNECT_SECONDS giây để client vào lại. */
+  async onDrop(client: Client) {
+    await this.allowReconnection(client, RECONNECT_SECONDS);
+  }
+
+  onReconnect(client: Client) {
+    if (!client.view) this.initView(client);
   }
 
   onLeave(client: Client) {
     this.state.players.delete(client.sessionId);
     this.tracks.delete(client.sessionId);
+    this.visible.delete(client.sessionId);
+    for (const set of this.visible.values()) set.delete(client.sessionId);
+    this.state.online = this.state.players.size;
+  }
+
+  // ---------- AOI ----------
+
+  private initView(client: Client) {
+    const me = this.state.players.get(client.sessionId);
+    if (!me) return;
+    client.view = new StateView();
+    client.view.add(me); // luôn thấy chính mình
+    this.visible.set(client.sessionId, new Set());
+    this.aoiFor(client); // thấy ngay người xung quanh, không chờ tick
+  }
+
+  private aoiTick() {
+    let total = 0;
+    for (const c of this.clients) total += this.aoiFor(c);
+    roomStats.aoiVisibleAvg = this.clients.length ? total / this.clients.length : 0;
+  }
+
+  /**
+   * Chọn tối đa AOI_MAX người gần nhất trong bán kính.
+   * Trễ (hysteresis) để không nhấp nháy ở ranh giới:
+   *  - người đang thấy: giữ đến AOI_EXIT và được "cộng điểm" (AOI_EXIT - AOI_ENTER) khi xếp hạng;
+   *  - người mới: chỉ vào khi < AOI_ENTER.
+   * Trả về số người đang thấy.
+   */
+  private aoiFor(c: Client): number {
+    const me = this.tracks.get(c.sessionId);
+    const vis = this.visible.get(c.sessionId);
+    if (!me || !vis || !c.view) return 0;
+    const bonus = AOI_EXIT - AOI_ENTER;
+    const cands: { id: string; score: number }[] = [];
+    for (const [id, o] of this.tracks) {
+      if (id === c.sessionId) continue;
+      const d = Math.hypot(o.x - me.x, o.z - me.z);
+      const seen = vis.has(id);
+      if (d <= (seen ? AOI_EXIT : AOI_ENTER)) cands.push({ id, score: seen ? d - bonus : d });
+    }
+    if (cands.length > AOI_MAX) cands.sort((a, b) => a.score - b.score).length = AOI_MAX;
+    const next = new Set(cands.map((x) => x.id));
+
+    for (const id of vis) {
+      if (next.has(id)) continue;
+      const p = this.state.players.get(id);
+      if (p) c.view.remove(p);
+      vis.delete(id);
+    }
+    for (const id of next) {
+      if (vis.has(id)) continue;
+      const p = this.state.players.get(id);
+      if (p) { c.view.add(p); vis.add(id); }
+    }
+    return vis.size;
   }
 }

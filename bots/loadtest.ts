@@ -212,12 +212,13 @@ const reportTimer = setInterval(() => {
     inKBsPerBot: alive ? inKBs / alive : 0,
     outKBsPerBot: alive ? outKBs / alive : 0,
     totalInMbps: (inKBs * 1024 * 8) / 1e6,
+    visiblePerBot: alive ? bots.reduce((n, b) => n + (b.alive ? (b.room.state.players?.size ?? 1) - 1 : 0), 0) / alive : 0,
   };
   history.push(row);
   console.log(
     `[${String(row.t).padStart(3)}s] bot=${String(alive).padStart(3)} | RTT p50/p95/p99=${fmt(row.rttP50)}/${fmt(row.rttP95)}/${fmt(row.rttP99)}ms | ` +
     `patch=${fmt(row.patchHzPerBot)}Hz khoảng-cách p95=${fmt(row.gapP95, 0)}ms max=${fmt(row.gapMax, 0)}ms | ` +
-    `vào=${fmt(row.inKBsPerBot, 2)}KB/s/bot ra=${fmt(row.outKBsPerBot, 2)}KB/s/bot | server→bots tổng=${fmt(row.totalInMbps, 2)}Mbps`,
+    `thấy=${fmt(row.visiblePerBot, 0)} người | vào=${fmt(row.inKBsPerBot, 2)}KB/s/bot ra=${fmt(row.outKBsPerBot, 2)}KB/s/bot | server→bots tổng=${fmt(row.totalInMbps, 2)}Mbps`,
   );
   win.rtt = []; win.patchGaps = []; win.patches = 0;
   lastNet = { ...net };
@@ -242,6 +243,7 @@ setTimeout(async () => {
       inKBsPerBot: avg("inKBsPerBot"),
       outKBsPerBot: avg("outKBsPerBot"),
       totalServerOutMbps: avg("totalInMbps"),
+      visiblePerBot: avg("visiblePerBot"),
     },
     history,
   };
@@ -258,6 +260,7 @@ setTimeout(async () => {
   console.log("\n================ KẾT QUẢ ================");
   for (const c of checks) console.log(`${c.ok ? "✅" : "❌"} ${c.name.padEnd(42)} ${c.v}`);
   console.log(`   Tổng băng thông server → ${COUNT} người: ${fmt(summary.steadyState.totalServerOutMbps, 2)} Mbps`);
+  console.log(`   Mỗi bot nhìn thấy trung bình (AOI): ${fmt(summary.steadyState.visiblePerBot, 1)} người`);
   console.log(`   Lần server sửa vị trí: ${corrections}`);
 
   const file = new URL(`./results/loadtest-${COUNT}bots-${Date.now()}.json`, import.meta.url);

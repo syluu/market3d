@@ -46,29 +46,67 @@ Server in `[stats]` mỗi 5 giây: CCU, CPU, độ trễ event loop, RAM, số m
 
 ## Kết quả đo trên máy dev (localhost, 27/11/2026)
 
-| | 100 bot | 200 bot |
+**Cấu hình hiện tại:** 10 Hz, AOI tối đa 30 người gần nhất trong bán kính 26 m. 100 bot:
+
+| | Trước (15 Hz, không AOI) | Bây giờ (10 Hz + AOI) |
 |---|---|---|
-| Vào thành công / rớt kết nối | 100/100 · 0 | 200/200 · 0 |
-| RTT p95 | ~7–16 ms | ~37 ms |
-| Tần số patch (mục tiêu 15 Hz) | 15.0 Hz | 15–16 Hz |
-| Khoảng cách giữa patch p95 (lý tưởng 67 ms) | ~71 ms | ~78 ms |
-| Băng thông vào mỗi người | ~7–8 KB/s | ~17 KB/s |
-| Tổng server → client | ~6–7 Mbps | ~29 Mbps |
-| CPU server (1 process Node) | 6–10% | ~14% |
-| RAM server | ~105 MB | ~113 MB |
+| Mỗi người nhận dữ liệu của | 99 người | **~30 người** |
+| Băng thông vào mỗi người | ~8.6 KB/s | **~2.1 KB/s** |
+| Tổng server → 100 người | ~7 Mbps (~3.2 GB/giờ) | **~1.7 Mbps (~0.8 GB/giờ)** |
+| CPU server | 6–10% | ~6.4% |
+| RTT p95 / patch p95 | ~9 ms / 72 ms | ~18 ms / 110 ms (1 tick = 100 ms) |
 
-**Trình duyệt** (Chrome desktop, 101 người trong cảnh, có trang phục): **60 FPS**, frame p95 16.8 ms, **~50–55 draw call**, ~107k tam giác. Vẫn 60 FPS khi giả lập CPU chậm 4× và mạng Fast 4G.
+**Giả lập Render Free** (cgroup giới hạn 0.1 CPU, 512 MB RAM):
 
-> Số trên đo ở localhost nên RTT gần như bằng 0. Để biết độ trễ thật, chạy bot từ máy khác tới server đặt ở VN/SG.
+| | 50 bot | 100 bot |
+|---|---|---|
+| Đạt tất cả tiêu chí | ✅ | ❌ RTT p95 ~340 ms |
+| CPU trung bình / event loop max | 3.7% / ~35–106 ms | 7.4% / **300–500 ms** (bị bóp CPU) |
+| Băng thông mỗi người | 1.8 KB/s | 1.8 KB/s |
+
+→ Render Free chạy mượt với khoảng **50 người**. Ở 100 người vẫn chạy được nhưng thỉnh thoảng khựng nửa giây.
+
+Bản cũ (15 Hz, không AOI) với 200 bot: 200/200 vào được, RTT p95 ~37 ms, ~17 KB/s mỗi người, CPU ~14%.
+
+**Trình duyệt** (Chrome desktop, 101 người trong chợ, có trang phục): **60 FPS**, frame p95 16.8 ms, ~50–55 draw call. Vẫn 60 FPS khi giả lập CPU chậm 4× và mạng Fast 4G.
+
+> Số trên đo ở localhost nên RTT gần như bằng 0. Để biết độ trễ thật, chạy bot từ máy khác tới server thật.
+
+## Deploy lên Render (Free)
+
+Repo có sẵn `render.yaml`. Chỉ cần **một** web service: server Node vừa phục vụ client (file tĩnh trong `client/dist`) vừa nhận WebSocket trên cùng domain.
+
+1. Vào https://dashboard.render.com → **New → Blueprint** → chọn repo `market3d` → **Apply**.
+   Hoặc **New → Web Service** rồi tự điền:
+   - Runtime: Node · Region: **Singapore** · Plan: **Free**
+   - Build command: `npm ci --include=dev && npm run build`
+   - Start command: `npm start`
+   - Health check path: `/healthz`
+   - Biến môi trường: `NODE_ENV=production`
+2. Chờ build xong và mở `https://<tên-service>.onrender.com`.
+3. Đo server thật từ máy bạn:
+   ```bash
+   npm run bots -- --url wss://<tên-service>.onrender.com --count 30 --duration 60
+   ```
+
+**Thử local giống hệt Render:** `npm run build && PORT=10000 npm start` rồi mở http://localhost:10000.
+
+**Những điều cần biết về Render Free:**
+- **Ngủ sau 15 phút** không có traffic. Người vào đầu tiên phải chờ ~1 phút để server thức dậy (trang tự thử kết nối lại vài lần). Nếu muốn server luôn thức, dùng dịch vụ ping miễn phí (UptimeRobot…) gọi `/healthz` mỗi 10 phút. Một service chạy cả tháng ≈ 744 giờ, vừa đủ trong 750 giờ free.
+- **Có thể bị khởi động lại bất cứ lúc nào.** Client tự vào lại phòng mới, giữ trang phục và vị trí gần nhất. Rớt mạng ngắn thì vào lại đúng phòng cũ (server giữ chỗ 15 giây).
+- **Băng thông 5 GB/tháng** (vượt thì $0.15/GB; nếu chưa gắn thẻ thanh toán thì service bị tạm khóa đến hết tháng). Với cấu hình hiện tại, 100 người dùng ~0.8 GB/giờ, tức 5 GB đủ ~6 giờ chợ đông. 30 người dùng khoảng 0.15 GB/giờ. Tải trang lần đầu khoảng 0.3–0.8 MB mỗi người.
+- **0.1 CPU:** mượt với ~50 người cùng lúc (xem bảng trên). Đông hơn thì nên lên gói Starter ($7, 0.5 CPU) hoặc VPS.
+- Ổ đĩa không lưu lại: mọi thứ cần giữ (tài khoản, sạp…) phải để ở database ngoài.
 
 ## Cấu trúc
 
 ```
 shared/config.ts       hằng số dùng chung: tick rate, tốc độ đi, bố cục sạp, vùng được đi
 server/
-  schema.ts            state: Player { name, x:int16, z:int16, shirt:uint8, hair:uint8 }
-  MarketRoom.ts        nhận vị trí + kiểm tra tốc độ/biên, chat theo bán kính, ping
-  index.ts             defineServer + log hiệu năng
+  schema.ts            state: players (lọc theo StateView), online; Player { name, x, z: int16, look }
+  MarketRoom.ts        vị trí + kiểm tra tốc độ/biên, AOI, chat theo bán kính, trang phục, reconnect
+  index.ts             defineServer + phục vụ client/dist + /healthz + log hiệu năng
+render.yaml            Blueprint deploy Render Free
 client/
   index.html, src/style.css
   src/scene.ts         dựng chợ bằng InstancedMesh + biển tên dùng texture atlas
@@ -84,8 +122,9 @@ docs/                  report stack & lưu ý
 
 - **Số draw call không tăng theo số người.** Nhân vật dùng InstancedMesh, tay chân xoay bằng ma trận, không có skeleton. 100 hay 250 người vẫn là ~17 draw call, kể cả trang phục. Người ở xa hơn 32 m được cập nhật mỗi 3 khung hình và không vung tay chân. Người xa hơn 105 m bị ẩn.
 - **Cảnh tĩnh khoảng 30 draw call.** Mỗi loại vật thể (cột, quầy, mái, sọc mái, cây, đèn…) là một InstancedMesh. Biển tên của 24 sạp dùng chung một texture atlas trên một mesh. Không có bóng đổ realtime, nhân vật dùng bóng tròn giả.
-- **Gói tin nhỏ.** Vị trí dùng int16 tính theo cm. Hướng mặt và trạng thái đi/đứng do client tự suy ra, không gửi qua mạng. Patch gửi ở 15 Hz.
-- **Người khác được nội suy** bằng `Predict.get(room, { mode: "lerp", delay: 100 })` của Colyseus 0.18.
+- **Gói tin nhỏ.** Vị trí dùng int16 tính theo cm. Hướng mặt và trạng thái đi/đứng do client tự suy ra, không gửi qua mạng. Patch gửi ở **10 Hz**.
+- **AOI (interest management) bằng `StateView`.** `players` được đánh dấu `.view()`. Mỗi client chỉ nhận tối đa **30 người gần nhất** trong bán kính 26 m. Người đã thấy được giữ đến 31 m để không nhấp nháy ở ranh giới. Server tính lại 4 lần mỗi giây. Ai vừa vào tầm nhìn sẽ "mọc lên" trong 0.25 giây thay vì hiện đột ngột. Số "người đang dạo" là trường `online`, không bị lọc. Các thông số này nằm trong `shared/config.ts` (`AOI_*`).
+- **Người khác được nội suy** bằng `Predict.get(room, { mode: "lerp", delay: 150 })` của Colyseus 0.18.
 - **Nhân vật của mình di chuyển ngay** khi bấm phím (client gửi vị trí). Server kiểm tra tốc độ tối đa và biên lối đi. Nếu sai, server gửi `correct` để client đặt lại vị trí. Đây là mức đủ dùng cho chợ, không phải game đối kháng.
 - **Chat gần** được lọc theo khoảng cách ngay trên server.
 - **Rate limit** dùng `maxMessagesPerSecond = 60` (tính năng có sẵn từ Colyseus 0.17).
@@ -93,7 +132,7 @@ docs/                  report stack & lưu ý
 
 ## Bước tiếp theo khi lên sản phẩm
 
-1. **AOI (interest management)**: dùng `StateView` của Colyseus để mỗi client chỉ nhận người trong bán kính hoặc cùng dãy. Băng thông 200 người sẽ giảm từ ~17 KB/s xuống còn vài KB/s.
+1. ~~AOI~~ (đã làm). Khi chợ có nhiều dãy, có thể chia thêm room theo dãy.
 2. `defineInput()` + `setFixedTimestep()` trên server để có đồng hồ đồng bộ với server và reconciliation đầy đủ (console hiện đang cảnh báo về việc này; với nội suy cục bộ thì có thể bỏ qua).
 3. Thay hình khối đơn giản bằng model GLB làm trong Blender (nén Draco/Meshopt + KTX2 bằng `gltf-transform`) và đưa lên CDN.
 4. Đăng nhập, lưu sạp, sản phẩm, tin nhắn vào PostgreSQL qua API riêng. Redis presence khi chạy nhiều process.

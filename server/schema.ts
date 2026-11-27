@@ -32,6 +32,12 @@ export const Player = schema({
 export type Player = SchemaType<typeof Player>;
 
 export const MarketState = schema({
-  players: t.map(Player),
+  /**
+   * `.view()`: mỗi client chỉ nhận những Player đã được thêm vào StateView của mình
+   * (AOI — xem MarketRoom.aoiTick). Người ở xa không tốn băng thông.
+   */
+  players: t.map(Player).view(),
+  /** Tổng số người trong chợ (gửi cho mọi người, không lọc theo tầm nhìn). */
+  online: t.uint16(),
 }, "MarketState");
 export type MarketState = SchemaType<typeof MarketState>;

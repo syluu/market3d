@@ -1,7 +1,10 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { AWNING_COLORS, STALL_SPACING, STREET_HALF_WIDTH } from "../../shared/config.ts";
-import { slotPosition, type Catalog, type CatalogStall } from "../../shared/catalog.ts";
+import { slotPosition, type Catalog, type CatalogStall, type CategoryId } from "../../shared/catalog.ts";
+import { STALL_D, STALL_W, counterPlacements, menuBoardPlacement, pickAnchor, skipLegacyItemRand } from "./counterLayout.ts";
+import { counterMaterial, counterModel } from "./counterModels.ts";
+import { instanceBox, type StallPicks } from "./picking.ts";
 
 /**
  * Dựng khu chợ low‑poly với số draw call tối thiểu:
@@ -145,6 +148,26 @@ function bannerTexture(text: string): THREE.Texture {
   return t;
 }
 
+/** Mặt bảng menu: bảng đen viền gỗ, chữ "MENU" và vài dòng phấn. Mọi bảng dùng chung một texture. */
+function menuBoardTexture(): THREE.Texture {
+  const c = document.createElement("canvas");
+  c.width = 128; c.height = 200; // cùng tỉ lệ với mặt bảng 0.7 × 1.1 m
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#8a5a32"; g.fillRect(0, 0, 128, 200);
+  g.fillStyle = "#22262b"; g.fillRect(8, 8, 112, 184);
+  g.fillStyle = "#f4f1ea"; g.textAlign = "center"; g.textBaseline = "middle";
+  g.font = `700 30px "Be Vietnam Pro", system-ui, sans-serif`;
+  g.fillText("MENU", 64, 40);
+  g.strokeStyle = "rgba(244, 241, 234, 0.55)"; g.lineWidth = 3;
+  for (let i = 0; i < 5; i++) {
+    g.beginPath(); g.moveTo(22, 80 + i * 22); g.lineTo(i % 2 ? 86 : 106, 80 + i * 22); g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
 // ---------- Dựng cảnh ----------
 
 export interface MarketScene {
@@ -153,6 +176,8 @@ export interface MarketScene {
   slots: SlotView[];
   /** Nhóm chứa toàn bộ đối tượng của chợ, để gỡ cả khối khi dựng lại. */
   root: THREE.Group;
+  /** Hộp va chạm (bảng menu + món trên quầy) của từng sạp có người thuê, để chọn bằng chuột/chạm. */
+  pickables: StallPicks[];
 }
 
 export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise<MarketScene> {
@@ -187,12 +212,16 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
   // ---- Sạp hàng ----
   const posts: Xf[] = [], counters: Xf[] = [], tops: Xf[] = [], shelves: Xf[] = [];
   const awnings: Xf[] = [], stripes: Xf[] = [], flaps: Xf[] = [], boards: Xf[] = [];
-  const items: Xf[] = [], chalk: Xf[] = [], pots: Xf[] = [], bushes: Xf[] = [];
+  const pots: Xf[] = [], bushes: Xf[] = [];
+  // Bước 4: bảng menu và đồ trên quầy chỉ có ở sạp có người thuê; mỗi loại sản phẩm một InstancedMesh.
+  const menuBoards: (Xf & { stallId: number })[] = [];
+  const goods = new Map<CategoryId, (Xf & { stallId: number; productId: number })[]>();
+  const picks = new Map<number, StallPicks>();
   const bulbs: Xf[] = [], lanterns: Xf[] = [];
   const signGeos: THREE.BufferGeometry[] = [];
 
-  const W = 5.4; // bề ngang sạp theo trục z
-  const D = 3.2; // chiều sâu theo trục x
+  const W = STALL_W; // bề ngang sạp theo trục z
+  const D = STALL_D; // chiều sâu theo trục x
 
   for (const st of slots) {
     const { x, z, side: s } = st;
@@ -230,25 +259,21 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
     sg.translate(signX, 2.45, z);
     signGeos.push(sg);
 
-    // Hàng hóa trên quầy (bước 4 sẽ thay bằng mô hình theo loại sản phẩm).
-    // Ô trống không bày hàng nhưng vẫn gọi rand() đủ số lần, đúng thứ tự cũ (laptop, iz, góc xoay, màu)
-    // để cây, chậu, đèn ở các sạp khác không bị xáo khi một ô đổi trạng thái.
-    const n = 3 + Math.floor(rand() * 3);
-    for (let i = 0; i < n; i++) {
-      const laptop = rand() < 0.4;
-      const iz = z - W / 2 + 0.8 + (i + rand() * 0.5) * ((W - 1.6) / n);
-      const ry = rand() * 0.6 - 0.3;
-      const color = [0x2b2f36, 0xc8ccd2, 0x9fb7d9, 0xe7b9a5, 0x3a3f47][Math.floor(rand() * 5)];
-      if (!st.stall) continue;
-      items.push({
-        p: [front + s * 0.5, laptop ? 1.12 : 1.14, iz],
-        r: [0, ry, 0],
-        s: laptop ? [0.5, 0.04, 0.7] : [0.16, 0.02, 0.3],
-        c: color,
-      });
+    // Hộp giả của bước 1–3 đã bỏ, nhưng vẫn gọi rand() đủ số lần như cũ để cây, chậu, đèn ở mọi ô không đổi chỗ.
+    skipLegacyItemRand(rand);
+    if (st.stall) {
+      const stallId = st.stall.id;
+      const a = pickAnchor(st);
+      picks.set(stallId, { stallId, ax: a.x, az: a.z, items: [] });
+      // Đồ trên quầy: mỗi món là một instance trong mesh của loại đó, theo thứ tự trong catalog (sort_order).
+      for (const c of counterPlacements(st, st.stall.counter)) {
+        let list = goods.get(c.category);
+        if (!list) goods.set(c.category, (list = []));
+        list.push({ p: c.p, r: c.r, s: c.s, c: 0xffffff, stallId, productId: c.productId });
+      }
+      // Bảng menu ở góc quầy phía lối đi (đúng chỗ bảng phấn cũ).
+      menuBoards.push({ ...menuBoardPlacement(st), c: 0xffffff, stallId });
     }
-    // Bảng phấn chữ A trước sạp
-    chalk.push({ p: [front - s * 0.7, 0.55, z + W / 2 - 0.6], r: [0, -s * Math.PI / 2, s * 0.12], s: [0.7, 1.1, 0.06] });
     // Chậu cây ở góc
     const potZ = z + (rand() < 0.5 ? -1 : 1) * (W / 2 - 0.3);
     pots.push({ p: [front - s * 0.45, 0.25, potZ] });
@@ -285,8 +310,30 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
   add(instanced(stripeGeo, lambert(0xffffff), stripes));
   add(instanced(box, lambert(0xffffff), flaps));
   add(instanced(box, lambert(0x1f2a3a), boards));
-  add(instanced(box, lambert(0xffffff), items), true);
-  add(instanced(box, lambert(0x22262b), chalk), true);
+  // ---- Bảng menu + đồ trên quầy: chọn được bằng chuột/chạm ----
+  // Không phải decor: vẫn hiện ở chất lượng Thấp vì người mua cần bấm vào.
+  const m4 = new THREE.Matrix4();
+  if (menuBoards.length) {
+    const unit = new THREE.Box3(new THREE.Vector3(-0.5, -0.5, -0.5), new THREE.Vector3(0.5, 0.5, 0.5));
+    const boardMesh = add(instanced(box, new THREE.MeshLambertMaterial({ map: menuBoardTexture() }), menuBoards));
+    menuBoards.forEach((b, i) => {
+      boardMesh.getMatrixAt(i, m4);
+      picks.get(b.stallId)!.items.push({
+        kind: "menu", stallId: b.stallId, productId: null, box: instanceBox(unit, m4), mesh: boardMesh, index: i,
+      });
+    });
+  }
+  const goodsMat = counterMaterial(); // một vật liệu cho mọi loại; màu nằm trong màu đỉnh
+  for (const [cat, list] of goods) {
+    const geo = counterModel(cat);
+    const mesh = add(instanced(geo, goodsMat, list));
+    list.forEach((g, i) => {
+      mesh.getMatrixAt(i, m4);
+      picks.get(g.stallId)!.items.push({
+        kind: "product", stallId: g.stallId, productId: g.productId, box: instanceBox(geo.boundingBox!, m4), mesh, index: i,
+      });
+    });
+  }
   add(instanced(new THREE.CylinderGeometry(0.28, 0.2, 0.5, 7), lambert(0xc0623d), pots), true);
   add(instanced(new THREE.IcosahedronGeometry(0.55, 0), lambert(0x4caf6a), bushes), true);
   add(instanced(new THREE.SphereGeometry(0.06, 6, 4), new THREE.MeshBasicMaterial({ color: 0xfff1c9 }), bulbs), true);
@@ -336,7 +383,7 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
   scene.background = new THREE.Color(0xdfe7ee);
   scene.fog = new THREE.Fog(0xdfe7ee, 45, 115);
 
-  return { decor, slots, root };
+  return { decor, slots, root, pickables: [...picks.values()] };
 }
 
 /** Gỡ cảnh chợ cũ khỏi scene và giải phóng GPU (geometry, material, texture). */

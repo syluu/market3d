@@ -8,12 +8,21 @@ export interface StallOwner { slot: number; userId: string }
  * Trạng thái thế giới dùng chung cho mọi room; bounds cập nhật khi catalog đổi số hàng.
  * auth/allowGuests do server/index.ts đặt lúc khởi động (room kiểm tra đăng nhập khi vào).
  */
-export const world: { bounds: Bounds; auth: Auth | null; allowGuests: boolean } = {
-  bounds: { ...BOUNDS }, auth: null, allowGuests: false,
+export const world: { bounds: Bounds; auth: Auth | null; allowGuests: boolean; stallOwners: Map<number, StallOwner> } = {
+  bounds: { ...BOUNDS }, auth: null, allowGuests: false, stallOwners: new Map(),
 };
 
 export function setRows(rows: number) {
   Object.assign(world.bounds, boundsForRows(rows));
+}
+
+/** Cập nhật chủ sạp (sau mỗi lần nạp catalog). Trả true nếu nội dung đổi → room cần đồng bộ lại người bán. */
+export function setStallOwners(next: Map<number, StallOwner>): boolean {
+  const cur = world.stallOwners;
+  const same = cur.size === next.size &&
+    [...next].every(([id, o]) => cur.get(id)?.slot === o.slot && cur.get(id)?.userId === o.userId);
+  world.stallOwners = next;
+  return !same;
 }
 
 const catalogListeners = new Set<() => void>();

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { CatalogStore, loadCatalog, loadStallDetail } from "./catalog.ts";
+import { CatalogStore, loadCatalog, loadCatalogAndOwners, loadStallDetail } from "./catalog.ts";
 import { createTestDb, type TestDb } from "./test/db.ts";
 
 const IMG = "https://x.supabase.co/storage/v1/object/public/public-images/";
@@ -46,6 +46,16 @@ describe("loadCatalog", () => {
   it("sạp chưa có người bán đăng nhập thì seller = null", async () => {
     const b = (await loadCatalog(db.sql, IMG)).stalls[1];
     expect(b).toMatchObject({ id: stallB, seller: null, bannerUrl: null, counter: [] });
+  });
+});
+
+describe("loadCatalogAndOwners", () => {
+  it("trả chủ sạp (chỉ sạp đã có seller_id), không đưa user id vào catalog công khai", async () => {
+    const { catalog, owners } = await loadCatalogAndOwners(db.sql, IMG);
+    expect([...owners]).toEqual([[stallA, { slot: 0, userId: "11111111-1111-1111-1111-111111111111" }]]);
+    expect(owners.has(stallB)).toBe(false); // mới có seller_email, chưa có seller_id
+    expect(JSON.stringify(catalog)).not.toContain("11111111-1111");
+    expect(catalog).toEqual(await loadCatalog(db.sql, IMG));
   });
 });
 

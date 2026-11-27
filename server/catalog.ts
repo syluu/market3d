@@ -5,10 +5,12 @@ import {
   type Catalog, type CatalogStall, type ProductView, type StallDetail,
 } from "../shared/catalog.ts";
 import type { Sql } from "./db/index.ts";
+import type { StallOwner } from "./world.ts";
 
 interface StallRow {
   id: number; slot: number; name: string; awning_color: number; banner_path: string | null;
   version: number; seller_name: string | null; seller_look: unknown;
+  seller_id: string | null;
 }
 
 const url = (base: string, path: string | null) => (path && base ? base + path : null);
@@ -27,10 +29,10 @@ function toStall(r: StallRow, base: string, counter: CatalogStall["counter"]): C
 }
 
 const stallColumns = (sql: Sql) => sql`
-  s.id, s.slot, s.name, s.awning_color, s.banner_path, s.version,
+  s.id, s.slot, s.name, s.awning_color, s.banner_path, s.version, s.seller_id,
   u.display_name as seller_name, u.look as seller_look`;
 
-export async function loadCatalog(sql: Sql, imageBase: string): Promise<Catalog> {
+export async function loadCatalogAndOwners(sql: Sql, imageBase: string): Promise<{ catalog: Catalog; owners: Map<number, StallOwner> }> {
   const rows = await sql<StallRow[]>`
     select ${stallColumns(sql)}
     from stalls s left join users u on u.id = s.seller_id
@@ -49,10 +51,20 @@ export async function loadCatalog(sql: Sql, imageBase: string): Promise<Catalog>
     counters.set(it.stall_id, list);
   }
   const maxSlot = rows.length ? rows[rows.length - 1].slot : -1;
+  const owners = new Map<number, StallOwner>();
+  for (const r of rows) if (r.seller_id) owners.set(r.id, { slot: r.slot, userId: r.seller_id });
   return {
-    rows: rowsFor(maxSlot),
-    stalls: rows.map((r) => toStall(r, imageBase, counters.get(r.id) ?? [])),
+    catalog: {
+      rows: rowsFor(maxSlot),
+      stalls: rows.map((r) => toStall(r, imageBase, counters.get(r.id) ?? [])),
+    },
+    owners,
   };
+}
+
+/** Catalog công khai (không có user id). */
+export async function loadCatalog(sql: Sql, imageBase: string): Promise<Catalog> {
+  return (await loadCatalogAndOwners(sql, imageBase)).catalog;
 }
 
 export async function loadStallDetail(sql: Sql, imageBase: string, id: number): Promise<StallDetail | null> {

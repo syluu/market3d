@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { catalogChanged, onCatalogChanged, setRows, world } from "./world.ts";
+import { catalogChanged, onCatalogChanged, setRows, setStallOwners, world } from "./world.ts";
 
 describe("world", () => {
   it("setRows cập nhật bounds tại chỗ", () => {
@@ -16,5 +16,13 @@ describe("world", () => {
     off();
     catalogChanged();
     expect(n).toBe(1);
+  });
+  it("setStallOwners: báo có đổi hay không theo nội dung", () => {
+    const a = new Map([[1, { slot: 0, userId: "u1" }]]);
+    expect(setStallOwners(a)).toBe(true);
+    expect(setStallOwners(new Map([[1, { slot: 0, userId: "u1" }]]))).toBe(false);
+    expect(setStallOwners(new Map([[1, { slot: 0, userId: "u2" }]]))).toBe(true);
+    expect(world.stallOwners.get(1)?.userId).toBe("u2");
+    setStallOwners(new Map());
   });
 });

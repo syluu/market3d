@@ -17,6 +17,11 @@ export interface ImageStore {
   /** Kích thước file (byte); null nếu không có file. */
   size(bucket: Bucket, path: string): Promise<number | null>;
   copy(fromBucket: Bucket, from: string, toBucket: Bucket, to: string): Promise<void>;
+  /**
+   * Signed URL để xem file trong bucket riêng tư, hạn `expiresIn` giây. Một request cho cả danh sách.
+   * File không có (hoặc Storage báo lỗi riêng cho file đó) thì không có trong Map.
+   */
+  createSignedUrls(bucket: Bucket, paths: string[], expiresIn: number): Promise<Map<string, string>>;
   /** Xóa nhiều file; file không tồn tại thì bỏ qua. */
   remove(bucket: Bucket, paths: string[]): Promise<void>;
   /** Mọi file dưới prefix (duyệt cả thư mục con). */
@@ -69,6 +74,15 @@ export class SupabaseImageStore implements ImageStore {
     if (error) throw error;
   }
 
+
+  async createSignedUrls(bucket: Bucket, paths: string[], expiresIn: number): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    if (paths.length === 0) return out;
+    const { data, error } = await this.bucket(bucket).createSignedUrls(paths, expiresIn);
+    if (error) throw error;
+    for (const d of data) if (d.path && d.signedUrl && !d.error) out.set(d.path, d.signedUrl);
+    return out;
+  }
   async remove(bucket: Bucket, paths: string[]): Promise<void> {
     for (let i = 0; i < paths.length; i += PAGE) {
       const { error } = await this.bucket(bucket).remove(paths.slice(i, i + PAGE));

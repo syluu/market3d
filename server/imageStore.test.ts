@@ -86,4 +86,19 @@ describe("SupabaseImageStore", () => {
     expect(calls[1].body).toMatchObject({ public: true, ...limits });
     expect(calls[3].body).toMatchObject({ id: "pending", public: false, ...limits });
   });
+
+  it("createSignedUrls: một request cho nhiều file, bỏ file lỗi; danh sách rỗng thì không gọi", async () => {
+    const { store, calls } = fakeFetch((c) =>
+      c.method === "POST" && c.path === "/storage/v1/object/sign/pending"
+        ? ok([
+            { path: "a.webp", signedURL: "/object/sign/pending/a.webp?token=t1", error: null },
+            { path: "gone.webp", signedURL: null, error: "Either the object does not exist or you do not have access to it" },
+          ])
+        : NOT_FOUND);
+    expect(await store.createSignedUrls("pending", [], 600)).toEqual(new Map());
+    expect(calls).toEqual([]);
+    const m = await store.createSignedUrls("pending", ["a.webp", "gone.webp"], 600);
+    expect([...m]).toEqual([["a.webp", `${BASE}/storage/v1/object/sign/pending/a.webp?token=t1`]]);
+    expect(calls[0].body).toEqual({ expiresIn: 600, paths: ["a.webp", "gone.webp"] });
+  });
 });

@@ -27,6 +27,14 @@ export class MemoryImageStore implements ImageStore {
     this.files.set(this.key(toBucket, to), { ...f });
   }
 
+
+  async createSignedUrls(bucket: Bucket, paths: string[], expiresIn: number) {
+    const out = new Map<string, string>();
+    for (const p of paths) {
+      if (this.has(bucket, p)) out.set(p, `https://storage.test/object/sign/${bucket}/${p}?token=t&expiresIn=${expiresIn}`);
+    }
+    return out;
+  }
   async remove(bucket: Bucket, paths: string[]) {
     for (const p of paths) this.files.delete(this.key(bucket, p));
   }

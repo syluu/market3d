@@ -3,7 +3,7 @@ import {
   INTERP_DELAY_MS, LOOK_KEYS, POS_SCALE, ROOM_NAME, SEND_HZ, SERVER_PORT, WALK_SPEED, boundsForRows, clamp,
   type ChatMsg, type CorrectMsg, type Look,
 } from "../../shared/config.ts";
-import { buildMarket, nearestStall } from "./scene.ts";
+import { buildMarket, disposeMarket, nearestStall } from "./scene.ts";
 import { getConfig, getMe, loadCatalog } from "./api.ts";
 import { authEnabled, initAuth, onAuthChange, signInWithGoogle, signOut } from "./auth.ts";
 import type { MeView } from "../../shared/catalog.ts";
@@ -63,13 +63,35 @@ $("app").appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.3, 140);
 const appConfig = await getConfig();
-const catalog = await loadCatalog();
-const bounds = boundsForRows(catalog.rows);
-const market = await buildMarket(scene, catalog);
+let catalog = await loadCatalog();
+let catalogJson = JSON.stringify(catalog);
+let bounds = boundsForRows(catalog.rows);
+let market = await buildMarket(scene, catalog);
 const avatars = new AvatarSystem(scene);
 const labels = new NameLabels(scene);
 const bubbles = new ChatBubbles(scene);
 applyQuality();
+
+// ---------- Catalog đổi (admin sửa sạp) → dựng lại chợ ----------
+let catalogTimer = 0;
+/** Trễ ngẫu nhiên 0.4–1s để hàng trăm người không cùng gọi /api/stalls một lúc. */
+function scheduleCatalogReload() {
+  clearTimeout(catalogTimer);
+  catalogTimer = window.setTimeout(() => { void reloadCatalog(); }, 400 + Math.random() * 600);
+}
+async function reloadCatalog() {
+  const next = await loadCatalog();
+  const json = JSON.stringify(next);
+  if (json === catalogJson) return;
+  const old = market;
+  market = await buildMarket(scene, next);
+  disposeMarket(scene, old);
+  catalog = next;
+  catalogJson = json;
+  bounds = boundsForRows(next.rows);
+  applyQuality();
+  lastWhere = "";
+}
 
 addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight;
@@ -129,6 +151,7 @@ async function renderAuth() {
   $("loginBtn").classList.toggle("hidden", meInfo !== null);
   $("userBox").classList.toggle("hidden", meInfo === null);
   $("userName").textContent = meInfo?.displayName ?? "";
+  $("adminLink").classList.toggle("hidden", meInfo?.role !== "admin");
   // Gợi ý tên trong form vào chợ bằng tên Google nếu người dùng chưa nhập gì.
   const input = $("nameInput") as HTMLInputElement;
   if (meInfo && !input.value) input.value = meInfo.displayName.slice(0, 24);
@@ -154,6 +177,8 @@ async function join(name: string) {
   if (joined) { opts.x = my.x; opts.z = my.z; }
   room = await client.joinOrCreate(ROOM_NAME, opts);
   joined = true;
+  // Vào lại phòng (server khởi động lại): sạp có thể đã đổi trong lúc mất kết nối.
+  if (opts.x !== undefined) scheduleCatalogReload();
   myKey = room.sessionId;
   $("meBadge").textContent = name.slice(0, 1).toUpperCase();
   ($("outfitBtn") as HTMLButtonElement).disabled = false;
@@ -196,6 +221,7 @@ async function join(name: string) {
 
   room.onMessage("correct", (m: CorrectMsg) => { my.x = m.x; my.z = m.z; });
   room.onMessage("pong", (t: number) => { pingMs = performance.now() - t; });
+  room.onMessage("catalog", () => scheduleCatalogReload());
   room.onMessage("chat", (m: ChatMsg) => {
     const who = m.from === myKey ? myName : remotes.get(m.from)?.name ?? "?";
     bubbles.show(m.from, m.text, performance.now());

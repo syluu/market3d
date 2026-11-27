@@ -17,6 +17,7 @@ export async function api<T>(path: string, init: RequestInit & { auth?: boolean 
     const body = await res.json().catch(() => ({}));
     throw new ApiError(res.status, body.error ?? `HTTP ${res.status}`);
   }
+  if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
 

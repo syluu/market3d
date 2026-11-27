@@ -151,6 +151,8 @@ export interface MarketScene {
   /** Các đối tượng chỉ để trang trí, tắt khi chất lượng thấp. */
   decor: THREE.Object3D[];
   slots: SlotView[];
+  /** Nhóm chứa toàn bộ đối tượng của chợ, để gỡ cả khối khi dựng lại. */
+  root: THREE.Group;
 }
 
 export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise<MarketScene> {
@@ -159,6 +161,8 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
 
   const rand = rng(42);
   const decor: THREE.Object3D[] = [];
+  const root = new THREE.Group();
+  scene.add(root);
   const slots = slotViews(catalog);
   const streetLen = (catalog.rows - 1) * STALL_SPACING;
 
@@ -169,7 +173,7 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, groundLen), new THREE.MeshLambertMaterial({ map: tiles }));
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(0, 0, streetLen / 2);
-  scene.add(ground);
+  root.add(ground);
 
   // Vạch xanh hai bên lối đi
   const lineMat = new THREE.MeshBasicMaterial({ color: 0x8fd0f5 });
@@ -177,7 +181,7 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
     const line = new THREE.Mesh(new THREE.PlaneGeometry(0.25, streetLen + 14), lineMat);
     line.rotation.x = -Math.PI / 2;
     line.position.set(s * STREET_HALF_WIDTH, 0.01, streetLen / 2);
-    scene.add(line);
+    root.add(line);
   }
 
   // ---- Sạp hàng ----
@@ -272,7 +276,7 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
   }
   const stripeGeo = mergeGeometries(stripeParts)!;
 
-  const add = (m: THREE.InstancedMesh, isDecor = false) => { scene.add(m); if (isDecor) decor.push(m); return m; };
+  const add = (m: THREE.InstancedMesh, isDecor = false) => { root.add(m); if (isDecor) decor.push(m); return m; };
   add(instanced(postGeo, lambert(WOOD), posts));
   add(instanced(box, lambert(0xffffff), counters));
   add(instanced(box, lambert(WOOD_LIGHT), tops));
@@ -290,7 +294,7 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
 
   // Biển tên: 1 mesh, 1 texture atlas
   const signs = new THREE.Mesh(mergeGeometries(signGeos)!, new THREE.MeshBasicMaterial({ map: signAtlas(slots) }));
-  scene.add(signs);
+  root.add(signs);
 
   // ---- Cây xanh phía sau các sạp ----
   const trunks: Xf[] = [], crowns: Xf[] = [];
@@ -321,18 +325,32 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
   banner.position.set(0, 4.7, gateZ);
   banner.rotation.y = Math.PI; // mặt chữ quay về phía người đang đi tới (-z)
   gate.add(banner);
-  scene.add(gate);
+  root.add(gate);
 
   // ---- Ánh sáng (không bóng đổ realtime) ----
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xb7c0c8, 2.2));
+  root.add(new THREE.HemisphereLight(0xffffff, 0xb7c0c8, 2.2));
   const sun = new THREE.DirectionalLight(0xfff3e0, 1.6);
   sun.position.set(-20, 30, -10);
-  scene.add(sun);
+  root.add(sun);
 
   scene.background = new THREE.Color(0xdfe7ee);
   scene.fog = new THREE.Fog(0xdfe7ee, 45, 115);
 
-  return { decor, slots };
+  return { decor, slots, root };
+}
+
+/** Gỡ cảnh chợ cũ khỏi scene và giải phóng GPU (geometry, material, texture). */
+export function disposeMarket(scene: THREE.Scene, m: MarketScene): void {
+  scene.remove(m.root);
+  m.root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    mesh.geometry?.dispose();
+    const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+    for (const mat of mats) {
+      (mat as THREE.MeshBasicMaterial).map?.dispose();
+      mat.dispose();
+    }
+  });
 }
 
 /** Ô gần nhất để hiển thị "Bạn đang ở". */

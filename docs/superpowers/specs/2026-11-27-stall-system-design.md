@@ -8,7 +8,7 @@ Ngày: 27/11/2026 · Trạng thái: chờ duyệt
 2. **Người bán** quản lý sạp của mình: sản phẩm (tên, giá, mô tả, loại, ảnh), ảnh menu, banner, trang phục.
 3. **Người bán trong chợ 3D:** ngồi trong sạp, đứng dậy đi lại và chat như mọi người. Khi offline vẫn hiện đang ngồi trong sạp.
 4. **Người mua:** click bảng menu để xem menu, click sản phẩm để mở popup. Click món bày trên quầy để mở popup sản phẩm đó. Nút "Mua" có sẵn nhưng ở trạng thái "Sắp có".
-5. **Đăng nhập Google** cho mọi người. Admin thấy nút **Admin**, người bán thấy nút **Quản lý sạp**, người dùng thường không thấy hai nút này. Khách vẫn vào chợ được mà không cần đăng nhập.
+5. **Đăng nhập Google** cho mọi người. Admin thấy nút **Admin**, người bán thấy nút **Quản lý sạp**, người dùng thường không thấy hai nút này. **Bắt buộc đăng nhập Google mới vào được chợ.** Tên trên đầu nhân vật mặc định là tên Google, người dùng đổi được (lần đầu vào chợ được hỏi có muốn đổi không); tên và trang phục lưu trong DB nên đi theo tài khoản. Chỉ khi server chưa cấu hình Supabase, hoặc chạy bot load test với `ALLOW_GUESTS=1`, thì mới có khách không đăng nhập.
 
 **Ngoài phạm vi:** giỏ hàng, đặt hàng, thanh toán; nhiều người bán cho một sạp; người bán tự đổi tên sạp; trình kéo thả vị trí sạp tự do; loại sản phẩm do admin tự định nghĩa.
 
@@ -67,6 +67,7 @@ Trình duyệt (chợ 3D, /admin, /seller)
 | `SUPABASE_ANON_KEY` | server, trả cho client qua `/api/config` | Khóa công khai, chỉ dùng để đăng nhập |
 | `SUPABASE_SERVICE_ROLE_KEY` | chỉ server | Dùng cho Storage. **Không bao giờ gửi xuống client.** |
 | `ADMIN_EMAILS` | server | Danh sách email admin ban đầu, cách nhau bằng dấu phẩy |
+| `ALLOW_GUESTS` | server | `1` = cho khách không token vào chợ dù đã cấu hình Supabase. **Chỉ dùng khi chạy bot load test**, không bao giờ đặt trên Render |
 | `AOI_ENABLED`, `AOI_MAX`, `AOI_RADIUS` | server | Giữ nguyên như hiện tại |
 
 Google Client ID và Client Secret được **nhập trong Supabase Dashboard** (Authentication → Providers → Google), không đặt trong server hay repo. Redirect URI cấu hình trên Google Cloud là `https://<project>.supabase.co/auth/v1/callback`.
@@ -81,6 +82,7 @@ create table users (
   look          jsonb,                          -- trang phục, kiểm tra bằng sanitizeLook
   role          text not null default 'user' check (role in ('user','seller','admin')),
   disabled      boolean not null default false,
+  name_confirmed boolean not null default false, -- migration 004: false = lần đầu vào chợ hỏi có đổi tên Google không
   created_at    timestamptz not null default now()
 );
 
@@ -144,17 +146,23 @@ Mỗi loại có một mô hình low-poly và được vẽ bằng một Instanc
 3. Mỗi request `/api/*` gửi `Authorization: Bearer <access_token>`. supabase-js tự làm mới token.
 4. Server kiểm tra chữ ký JWT bằng JWKS tại `${SUPABASE_URL}/auth/v1/.well-known/jwks.json` (dùng `jose`, có cache), kiểm tra `exp`, rồi lấy `sub` và `email`.
 5. **Lần đầu gặp một `sub`:** server tạo `users`. Nếu email nằm trong `ADMIN_EMAILS` thì `role = 'admin'`. Nếu có sạp chưa bị gỡ với `seller_email` bằng email này và chưa có `seller_id`, server gán `seller_id` cho sạp và đặt `role = 'seller'` (trừ khi người này đã là admin).
-6. `GET /api/me` trả về `{ id, email, displayName, role, stallId, look }`. Chợ 3D dùng kết quả này để hiện nút **Admin** (với admin) hoặc **Quản lý sạp** (với người bán có sạp).
+6. `GET /api/me` trả về `{ id, email, displayName, role, stallId, look, nameConfirmed }`. Chợ 3D dùng kết quả này để hiện nút **Admin** (với admin) hoặc **Quản lý sạp** (với người bán có sạp).
 7. Tài khoản `disabled` bị từ chối ở mọi API cần đăng nhập và khi vào phòng với tư cách người bán.
 8. Chống CSRF: API chỉ nhận token qua header `Authorization`, không dùng cookie, nên không bị CSRF.
 9. **Admin gán hoặc đổi email người bán của sạp:**
    - Nếu email đó đã có tài khoản, server gán `seller_id` ngay.
    - Nếu chưa có, server để `seller_id = null` và chờ người đó đăng nhập lần đầu (bước 5).
-   - Người bán cũ bị bỏ khỏi sạp thì được đặt lại `role = 'user'`, trừ khi họ là admin. Kết nối trong chợ của họ bị ngắt, và khi vào lại họ là khách.
+   - Người bán cũ bị bỏ khỏi sạp thì được đặt lại `role = 'user'`, trừ khi họ là admin. Kết nối trong chợ của họ bị ngắt, và khi vào lại họ là người dùng thường (không còn sạp).
    - Gán một email đang là người bán của sạp khác thì trả `409`.
 10. Một admin cũng có thể làm người bán. Nút hiện theo quyền thực tế: là admin thì thấy nút Admin, có sạp thì thấy nút Quản lý sạp.
 
-Vào phòng Colyseus: client gửi `options.token` nếu đã đăng nhập. `MarketRoom.onAuth` kiểm tra token; nếu người dùng là chủ một sạp thì gắn `stallId` vào client. Token chỉ được kiểm tra lúc vào phòng; hết hạn trong lúc đang chơi không ảnh hưởng. Token không hợp lệ thì vẫn vào được nhưng như khách.
+Vào phòng Colyseus: client luôn gửi `options.token` (lấy mới mỗi lần vào/vào lại). `MarketRoom.onAuth` gọi `authorizeJoin` (`server/joinAuth.ts`):
+- Chưa cấu hình Supabase, hoặc `ALLOW_GUESTS=1` và không có token → vào như khách (tên tự nhập, trang phục localStorage).
+- Thiếu token → từ chối "Cần đăng nhập Google để vào chợ"; token sai → "Phiên đăng nhập không hợp lệ…"; tài khoản `disabled` → "Tài khoản đã bị khóa". Các lỗi này là `ServerError` mã `4401`: client hiện lại nút đăng nhập, không thử lại.
+- JWKS/mạng lỗi → mã `4503` "Không kiểm tra được đăng nhập, thử lại sau": client thử lại như khi server đang khởi động.
+- Token đúng → `client.auth = { userId, name, look, role, stallId }`; `onJoin` dùng `display_name` và `look` trong DB, bỏ qua `options.name`.
+
+Token chỉ được kiểm tra lúc vào phòng; hết hạn trong lúc đang chơi không ảnh hưởng. Room không ghi DB: đổi tên/trang phục đi qua `PATCH /api/me`, tên mới hiện từ lần vào chợ sau.
 
 ## 6. API
 
@@ -167,7 +175,7 @@ Mọi body và response đều là JSON. Khi có lỗi, server trả `{ error: s
 
 **Người dùng đã đăng nhập**
 - `GET /api/me`
-- `PATCH /api/me` → `{ displayName?, look? }`
+- `PATCH /api/me` → `{ displayName?, look?, confirmName? }` → trả `MeView` mới. `displayName` gom khoảng trắng, 1–24 ký tự; đổi tên hoặc `confirmName: true` (giữ tên Google) đặt `name_confirmed = true`. `look` kiểm tra bằng `sanitizeLook`. Người bán đổi tên thì catalog được nạp lại.
 
 **Người bán** (`role` là `seller` hoặc `admin`, và có sạp)
 - `GET /api/seller/stall` → sạp, sản phẩm, trạng thái banner
@@ -217,9 +225,9 @@ Mọi thao tác ghi đều tăng `stalls.version`, cập nhật catalog cache v�
 - Mỗi banner là một mesh riêng, nên thêm tối đa khoảng 8 draw call.
 
 ### Nút trên HUD
-- Chưa đăng nhập: nút "Đăng nhập Google".
-- Đã đăng nhập: tên người dùng và nút "Đăng xuất". Nút **Admin** (mở `/admin`) và **Quản lý sạp** (mở `/seller`) hiện theo `GET /api/me`.
-- Người đã đăng nhập dùng `display_name` và `look` trong DB. Khách vẫn dùng localStorage như hiện tại.
+- Thẻ "Vào chợ" (bắt buộc đăng nhập): "Đang kiểm tra đăng nhập…" (tối đa 8 giây) → chưa đăng nhập: nút "Đăng nhập Google"; đăng nhập lần đầu (`nameConfirmed = false`): ô tên điền sẵn tên Google, "Tên hiển thị trong chợ (có thể đổi)", nút "Vào chợ"; đã xác nhận: vào thẳng.
+- Đã đăng nhập: tên người dùng (bấm để đổi tên, áp dụng từ lần vào chợ sau) và nút "Đăng xuất" (tải lại trang). Nút **Admin** (mở `/admin`) và **Quản lý sạp** (mở `/seller`) hiện theo `GET /api/me`.
+- Người đã đăng nhập dùng `display_name` và `look` trong DB; đổi trang phục thì lưu thêm qua `PATCH /api/me`. Khách (chỉ khi chưa cấu hình Supabase) vẫn dùng localStorage như trước.
 
 ## 8. Người bán trong chợ
 
@@ -276,7 +284,7 @@ Hai trang `client/admin.html` và `client/seller.html` được build bằng Vit
 - **Catalog:** server đọc DB lúc khởi động và sau mỗi lần ghi, rồi phục vụ từ RAM. Nếu DB lỗi lúc khởi động, server vẫn chạy với catalog rỗng (tất cả ô hiện "Cho thuê") và thử lại mỗi 30 giây.
 - **Client:** lưu catalog gần nhất vào localStorage (bọc try/catch). Nếu `/api/stalls` lỗi thì dùng bản lưu đó. Nếu popup không tải được dữ liệu thì hiện "Không tải được, thử lại".
 - Đi lại, chat và AOI không phụ thuộc DB.
-- **Đăng nhập lỗi hoặc hết phiên:** API trả 401, trang quản lý chuyển về nút đăng nhập. Chợ 3D vẫn chơi được như khách.
+- **Đăng nhập lỗi hoặc hết phiên:** API trả 401, trang quản lý chuyển về nút đăng nhập. Chợ 3D: phiên đang chơi không bị ngắt; khi vào lại mà token hỏng thì server từ chối (4401) và client hiện lại nút đăng nhập.
 - **Kiểm tra dữ liệu ở server** cho mọi trường (độ dài, số nguyên, loại sản phẩm hợp lệ, tối đa 5 món trên quầy, ≤ 10 ảnh mỗi sản phẩm, ≤ 5 ảnh menu, quyền sở hữu sạp). Đường dẫn ảnh gửi lên trong `confirm` phải khớp tiền tố của sạp người gửi.
 - **Supabase Free tạm dừng project sau 7 ngày không có truy cập:** `/healthz` chạy `select 1`, nên dịch vụ ping server cũng giữ DB hoạt động.
 

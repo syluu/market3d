@@ -2,10 +2,11 @@ import { Room, type Client } from "colyseus";
 import { StateView } from "@colyseus/schema";
 import { Look, MarketState, Player } from "./schema.ts";
 import {
-  AOI_HZ, BOUNDS, CHAT_MAX_LEN, CHAT_RADIUS, MAX_CLIENTS, MAX_SPEED, POS_SCALE,
+  AOI_HZ, CHAT_MAX_LEN, CHAT_RADIUS, MAX_CLIENTS, MAX_SPEED, POS_SCALE,
   RECONNECT_SECONDS, TICK_HZ, clamp, randomLook, randomSpawn, sanitizeLook, type MoveMsg,
 } from "../shared/config.ts";
 import { AOI_HYSTERESIS, aoiSettings } from "./aoiSettings.ts";
+import { world } from "./world.ts";
 
 /** Bộ đếm dùng cho log hiệu năng ở server/index.ts */
 export const roomStats = { msgsIn: 0, corrections: 0, chats: 0, aoiVisibleAvg: 0 };
@@ -39,8 +40,8 @@ export class MarketRoom extends Room<{ state: MarketState }> {
       const dt = Math.max(now - tr.t, 1000 / TICK_HZ) / 1000;
       const maxDist = MAX_SPEED * dt + 0.25;
 
-      let nx = clamp(msg.x, BOUNDS.minX, BOUNDS.maxX);
-      let nz = clamp(msg.z, BOUNDS.minZ, BOUNDS.maxZ);
+      let nx = clamp(msg.x, world.bounds.minX, world.bounds.maxX);
+      let nz = clamp(msg.z, world.bounds.minZ, world.bounds.maxZ);
       const dx = nx - tr.x, dz = nz - tr.z;
       const dist = Math.hypot(dx, dz);
       let corrected = nx !== msg.x || nz !== msg.z;
@@ -98,7 +99,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     // Client vào lại sau khi server khởi động lại có thể gửi vị trí cũ (chỉ nhận nếu hợp lệ).
     const spawn = typeof options.x === "number" && Number.isFinite(options.x) &&
       typeof options.z === "number" && Number.isFinite(options.z)
-      ? { x: clamp(options.x, BOUNDS.minX, BOUNDS.maxX), z: clamp(options.z, BOUNDS.minZ, BOUNDS.maxZ) }
+      ? { x: clamp(options.x, world.bounds.minX, world.bounds.maxX), z: clamp(options.z, world.bounds.minZ, world.bounds.maxZ) }
       : randomSpawn();
     const p = new Player();
     p.name = String(options.name ?? "Khách").replace(/\s+/g, " ").trim().slice(0, 24) || "Khách";

@@ -4,7 +4,7 @@ import {
   boundsForRows, clamp, type ChatMsg, type CorrectMsg, type Look,
 } from "../../shared/config.ts";
 import { buildMarket, disposeMarket, nearestStall } from "./scene.ts";
-import { api, getConfig, loadCatalog } from "./api.ts";
+import { api, ApiError, getConfig, loadCatalog } from "./api.ts";
 import { accessToken, authEnabled, initAuth, onAuthChange, signInWithGoogle, signOut } from "./auth.ts";
 import type { MeView } from "../../shared/catalog.ts";
 import { AvatarSystem, type Avatar } from "./avatars.ts";
@@ -153,17 +153,27 @@ $("outfitBtn").addEventListener("click", () => startCustomize(false));
 let meInfo: MeView | null = null;
 /** Lỗi khi hỏi /api/me (tài khoản bị khóa, email trùng, server lỗi…) → hiện trên thẻ vào chợ. */
 let meError = "";
+/** /api/me trả 403 (bị khóa) hoặc 409 (email gắn với tài khoản khác): đăng nhập lại cũng không vào được → mời đăng xuất. */
+let meBlocked = false;
 
 async function loadMe() {
   meError = "";
+  meBlocked = false;
   if (!(await accessToken())) { meInfo = null; return; }
-  try { meInfo = await api<MeView>("/api/me"); } catch (e) { meInfo = null; meError = (e as Error).message; }
+  try {
+    meInfo = await api<MeView>("/api/me");
+  } catch (e) {
+    meInfo = null;
+    meError = (e as Error).message;
+    meBlocked = e instanceof ApiError && (e.status === 403 || e.status === 409);
+  }
 }
 
 function renderUserBox() {
-  $("loginBtn").classList.toggle("hidden", !authEnabled() || meInfo !== null);
+  $("loginBtn").classList.toggle("hidden", !authEnabled() || meInfo !== null || meBlocked);
   $("userBox").classList.toggle("hidden", meInfo === null);
   $("userName").textContent = meInfo?.displayName ?? "";
+  $("sellerLink").classList.toggle("hidden", meInfo?.stallId == null);
   $("adminLink").classList.toggle("hidden", meInfo?.role !== "admin");
 }
 
@@ -187,6 +197,7 @@ $("loginBtn").addEventListener("click", () => { void signInWithGoogle(); });
 $("joinLoginBtn").addEventListener("click", () => { void signInWithGoogle(); });
 // Đăng xuất: tải lại trang → về màn hình đăng nhập (cách đơn giản và chắc chắn đúng nhất).
 $("logoutBtn").addEventListener("click", async () => { await signOut(); location.reload(); });
+$("joinLogoutBtn").addEventListener("click", async () => { await signOut(); location.reload(); });
 // Bấm vào tên trên thanh trên cùng để đổi tên hiển thị.
 $("userName").addEventListener("click", async () => {
   if (!meInfo) return;
@@ -207,9 +218,10 @@ $("userName").addEventListener("click", async () => {
 /**
  * guest: chưa cấu hình Supabase → tự nhập tên như trước.
  * checking: đang kiểm tra đăng nhập · login: cần đăng nhập Google
+ * blocked: tài khoản bị khóa / email trùng → chỉ cho đăng xuất
  * confirm: đã đăng nhập lần đầu → hỏi có đổi tên không · joining: đang vào phòng.
  */
-type JoinView = "guest" | "checking" | "login" | "confirm" | "joining";
+type JoinView = "guest" | "checking" | "login" | "blocked" | "confirm" | "joining";
 let joinView: JoinView = "checking";
 
 function showJoin(view: JoinView, err = "") {
@@ -218,6 +230,7 @@ function showJoin(view: JoinView, err = "") {
   const status: Partial<Record<JoinView, string>> = {
     checking: "Đang kiểm tra đăng nhập…",
     login: "Đăng nhập bằng Google để vào chợ",
+    blocked: "Tài khoản này không vào được chợ",
     joining: "Đang vào chợ…",
   };
   $("joinStatus").textContent = status[view] ?? "";
@@ -230,6 +243,7 @@ function showJoin(view: JoinView, err = "") {
   $("joinBtn").textContent = view === "confirm" ? "Vào chợ" : "Đi dạo";
   $("joinBtn").classList.toggle("hidden", !askName);
   $("joinLoginBtn").classList.toggle("hidden", view !== "login");
+  $("joinLogoutBtn").classList.toggle("hidden", view !== "blocked");
   $("joinErr").textContent = err;
   if (askName) $("nameInput").focus();
 }
@@ -237,7 +251,7 @@ function showJoin(view: JoinView, err = "") {
 /** Đã biết trạng thái đăng nhập → chưa đăng nhập: nút Google; lần đầu: hỏi tên; còn lại: vào luôn. */
 function proceedLoggedIn() {
   if (joined || joinView === "joining") return;
-  if (!meInfo) { showJoin("login", meError); return; }
+  if (!meInfo) { showJoin(meBlocked ? "blocked" : "login", meError); return; }
   if (meInfo.look) confirmedLook = meInfo.look;
   else if (confirmedLook) saveLookToAccount(confirmedLook); // trang phục chọn trước khi có tài khoản
   if (!meInfo.nameConfirmed) {

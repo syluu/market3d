@@ -102,4 +102,5 @@ body.customizing .hint, body.customizing .where { display: none; }
 .user-box { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .user-name { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
 .user-name:hover { color: var(--text); }
-@media (max-width: 560px) { #userName { display: none; } }
+/* Màn hẹp: vẫn hiện tên (rút gọn "…") để bấm đổi tên được. */
+@media (max-width: 560px) { #userName { display: inline-block; max-width: 72px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; } }

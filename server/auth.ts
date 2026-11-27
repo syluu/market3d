@@ -150,3 +150,10 @@ export function requireRole(...roles: Role[]) {
     next();
   };
 }
+
+/** Sau `auth.required`: chỉ cho qua khi người dùng đang là chủ một sạp. */
+export function requireStall(req: Request, res: Response, next: NextFunction) {
+  const u = (req as Partial<AuthedRequest>).user;
+  if (!u?.stallId) { res.status(403).json({ error: "Bạn chưa có sạp" }); return; }
+  next();
+}

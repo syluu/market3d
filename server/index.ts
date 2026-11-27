@@ -11,6 +11,8 @@ import { CatalogStore, loadCatalog } from "./catalog.ts";
 import { Auth, remoteJwks } from "./auth.ts";
 import { publicRoutes, apiFallbacks } from "./api/public.ts";
 import { adminApiRoutes } from "./api/admin.ts";
+import { orderApiRoutes } from "./api/orders.ts";
+import { expireOrders } from "./orders/orders.ts";
 import { catalogChanged, setRows, world } from "./world.ts";
 
 /** Render (và đa số PaaS) truyền cổng qua biến môi trường PORT. */
@@ -81,8 +83,11 @@ const server = defineServer({
         auth, sql, catalog,
         stats: async () => ({ online: await ccu(), visibleAvg: roomStats.aoiVisibleAvg }),
       });
+      orderApiRoutes(app, { auth, sql });
     } else {
-      app.use("/api/admin", (_req, res) => { res.status(503).json({ error: "Admin cần DATABASE_URL và SUPABASE_URL" }); });
+      app.use(["/api/admin", "/api/orders", "/api/seller"], (_req, res) => {
+        res.status(503).json({ error: "Cần DATABASE_URL và SUPABASE_URL" });
+      });
     }
     // Phục vụ client đã build (npm run build) → client và WebSocket chung một domain.
     if (existsSync(clientDist)) {
@@ -102,6 +107,16 @@ const server = defineServer({
 await server.listen(port);
 console.log(`[server] Chợ 3D đang chạy trên cổng ${port} (room "${ROOM_NAME}")` +
   (existsSync(clientDist) ? " — phục vụ client từ client/dist" : " — chưa build client (dev: dùng Vite)"));
+
+// Đơn quá 15 phút chưa thanh toán → expired, trả kho. Chỉ chạy sau khi migration xong.
+if (sql) {
+  setInterval(() => {
+    if (!migrated) return;
+    expireOrders(sql)
+      .then((n) => { if (n) console.log(`[orders] ${n} đơn quá hạn → expired, đã trả kho`); })
+      .catch((e) => console.warn("[orders] Lỗi xử lý đơn hết hạn:", (e as Error).message));
+  }, 60_000).unref();
+}
 
 // ---- Log hiệu năng mỗi 5 giây ----
 const INTERVAL = 5000;

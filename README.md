@@ -88,29 +88,22 @@ Repo có sẵn `render.yaml`. Chỉ cần **một** web service: server Node v�
    - Build command: `npm ci --include=dev && npm run build`
    - Start command: `npm start`
    - Health check path: `/healthz`
-   - Biến môi trường: `NODE_ENV=production`, `ADMIN_TOKEN=<chuỗi ngẫu nhiên ≥ 12 ký tự>`
+   - Biến môi trường: `NODE_ENV=production`, cùng các biến Supabase (xem dưới)
 2. Chờ build xong và mở `https://<tên-service>.onrender.com`.
 3. Đo server thật từ máy bạn:
    ```bash
    npm run bots -- --url wss://<tên-service>.onrender.com --count 30 --duration 60
    ```
 
-### Trang admin: bật/tắt AOI
+### Trang quản trị `/admin/`
 
-Mở `https://<tên-service>.onrender.com/admin`, nhập `ADMIN_TOKEN` (Blueprint tự sinh, xem ở tab **Environment** của service). Ở đây có thể:
-- **Bật/tắt AOI.** Tắt thì ai cũng thấy cả chợ.
-- Chỉnh **số người tối đa** mỗi người thấy và **bán kính tầm nhìn**.
+Đăng nhập Google bằng email có quyền admin (email trong `ADMIN_EMAILS`, hoặc được admin khác cấp quyền). Gồm các tab:
 
-Thay đổi có hiệu lực sau tối đa 0.25 giây, không cần khởi động lại server và người chơi không phải vào lại. Cấu hình chỉ lưu trong RAM. Muốn đặt mặc định lúc khởi động, dùng biến môi trường `AOI_ENABLED=false`, `AOI_MAX`, `AOI_RADIUS`. Không đặt `ADMIN_TOKEN` thì trang admin bị tắt hẳn.
+- **Sạp:** tạo sạp ở ô trống hoặc ô mới (dãy tự dài ra, tối đa 64 hàng); đặt tên, màu mái và email Google của người bán. Có thể sửa hoặc gỡ sạp. Người đang ở trong chợ thấy thay đổi sau khoảng 1 giây mà không phải tải lại trang.
+- **Người dùng:** tìm theo email hoặc tên; cấp hoặc bỏ quyền admin; khóa tài khoản.
+- **Cài đặt:** bật hoặc tắt AOI, chỉnh số người tối đa và bán kính tầm nhìn. Có hiệu lực ngay nhưng chỉ lưu trong RAM; giá trị mặc định lúc khởi động lấy từ `AOI_ENABLED`, `AOI_MAX`, `AOI_RADIUS`.
 
-Gọi bằng API:
-```bash
-curl -X POST https://<tên-service>.onrender.com/admin/aoi \
-  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
-  -d '{"enabled": false}'          # hoặc {"enabled": true, "max": 60, "radius": 40}
-```
-
-**Tắt AOI tốn bao nhiêu?** Mỗi người nhận dữ liệu của tất cả người còn lại, nên tổng băng thông tăng theo **số người²**. Đo với 60 bot: bật AOI thì mỗi người thấy ~29 người, nhận 1.8 KB/s; tắt AOI thì thấy 59 người, nhận ~3.0 KB/s. Với 100 người, ước tính mỗi người nhận ~5–6 KB/s, tổng ~2–2.5 GB/giờ, nên 5 GB free của Render chỉ đủ khoảng 2 giờ chợ đông. Có thể dùng cách giữa: bật AOI nhưng tăng `max` (ví dụ 60) và `radius` (ví dụ 45 m).
+**Tắt AOI tốn bao nhiêu?** Mỗi người nhận dữ liệu của tất cả người còn lại, nên tổng băng thông tăng theo **số người²**. Đo với 60 bot: bật AOI thì mỗi người thấy khoảng 29 người, nhận 1.8 KB/s; tắt AOI thì thấy 59 người, nhận khoảng 3.0 KB/s. Với 100 người, ước tính khoảng 5–6 KB/s mỗi người, tức 2–2.5 GB/giờ. Cách ở giữa: giữ AOI bật nhưng tăng số người (ví dụ 60) và bán kính (ví dụ 45 m).
 
 **Thử local giống hệt Render:** `npm run build && PORT=10000 npm start` rồi mở http://localhost:10000.
 
@@ -135,8 +128,10 @@ server/
   world.ts             vùng đi theo số hàng sạp
   schema.ts            state: players (lọc theo StateView), online; Player { name, x, z: int16, look }
   MarketRoom.ts        vị trí + kiểm tra tốc độ/biên, AOI, chat theo bán kính, trang phục, reconnect
-  aoiSettings.ts       cấu hình AOI đổi được lúc chạy (bật/tắt, số người, bán kính)
-  admin.ts             trang /admin + API /admin/aoi (cần ADMIN_TOKEN)
+  aoiSettings.ts       cấu hình AOI đổi được lúc chạy (tab Cài đặt của /admin)
+  admin/               hàm DB cho trang quản trị (stalls.ts, users.ts)
+  api/admin.ts         /api/admin/* — sạp, người dùng, AOI (chỉ admin)
+  validate.ts          kiểm tra dữ liệu đầu vào
   index.ts             defineServer + phục vụ client/dist + /healthz + log hiệu năng
 render.yaml            Blueprint deploy Render Free
 client/
@@ -148,6 +143,7 @@ client/
   src/main.ts          kết nối, nội suy (Predict), điều khiển, camera, bảng đo, nút đăng nhập
   src/api.ts           gọi /api kèm token, tải catalog (dự phòng localStorage)
   src/auth.ts          supabase-js: đăng nhập/đăng xuất Google
+client/admin/ + src/admin/  trang /admin (Preact + htm): tab Sạp, Người dùng, Cài đặt
 bots/loadtest.ts       N bot + đo RTT / độ đều patch / băng thông
 docs/                  report stack & lưu ý
 ```

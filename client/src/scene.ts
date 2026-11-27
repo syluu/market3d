@@ -344,6 +344,8 @@ export function disposeMarket(scene: THREE.Scene, m: MarketScene): void {
   scene.remove(m.root);
   m.root.traverse((o) => {
     const mesh = o as THREE.Mesh;
+    // InstancedMesh.dispose() mới giải phóng buffer instanceMatrix/instanceColor trên GPU.
+    if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose();
     mesh.geometry?.dispose();
     const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
     for (const mat of mats) {

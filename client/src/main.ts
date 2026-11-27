@@ -77,8 +77,13 @@ let catalogTimer = 0;
 /** Trễ ngẫu nhiên 0.4–1s để hàng trăm người không cùng gọi /api/stalls một lúc. */
 function scheduleCatalogReload() {
   clearTimeout(catalogTimer);
-  catalogTimer = window.setTimeout(() => { void reloadCatalog(); }, 400 + Math.random() * 600);
+  catalogTimer = window.setTimeout(() => {
+    // Chạy lần lượt: lần sau tải /api/stalls sau khi lần trước xong → bản mới nhất luôn thắng,
+    // và không bao giờ có hai cảnh chợ được dựng cùng lúc.
+    catalogChain = catalogChain.then(reloadCatalog).catch((e) => console.warn("[catalog] Dựng lại chợ lỗi:", e));
+  }, 400 + Math.random() * 600);
 }
+let catalogChain: Promise<void> = Promise.resolve();
 async function reloadCatalog() {
   const next = await loadCatalog();
   const json = JSON.stringify(next);

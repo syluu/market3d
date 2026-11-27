@@ -12,7 +12,8 @@ export function SettingsTab() {
     try {
       const s = await api<AoiStatus>("/api/admin/aoi");
       setSt(s);
-      if (resetForm) setForm(s.settings);
+      // Lần đầu lỗi thì form còn null → lần poll thành công sau đó sẽ điền form.
+      setForm((f) => (resetForm || !f ? s.settings : f));
     } catch (e) { setMsg({ text: errMsg(e), ok: false }); }
   };
   useEffect(() => {

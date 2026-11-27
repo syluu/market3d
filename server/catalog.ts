@@ -106,6 +106,10 @@ export class CatalogStore {
 
   stop() { if (this.retry) clearTimeout(this.retry); this.retry = null; }
 
+  private loaded = false;
+  /** Đã có dữ liệu thật (hoặc không có DB nên catalog rỗng là đúng). Trước đó /api/stalls trả 503. */
+  get ready(): boolean { return !this.loader || this.loaded; }
+
   private running: Promise<void> | null = null;
   private queued: Promise<void> | null = null;
 
@@ -128,6 +132,7 @@ export class CatalogStore {
     try {
       const catalog = await this.loader();
       this.current = { catalog, etag: etagOf(catalog) };
+      this.loaded = true;
       for (const fn of this.listeners) fn(catalog);
     } catch (e) {
       console.warn(`[catalog] Không tải được (${(e as Error).message}), thử lại sau ${this.retryMs / 1000}s`);

@@ -31,6 +31,9 @@ export function publicRoutes(app: Application, d: PublicDeps) {
   app.get("/api/config", (_req, res) => { res.json(d.config); });
 
   app.get("/api/stalls", (req, res) => {
+    // Server vừa khởi động, DB chưa tải xong: đừng trả catalog rỗng (client sẽ xóa chợ đang đúng
+    // và ghi đè bản lưu dự phòng). 503 → client dùng bản lưu localStorage.
+    if (!d.catalog.ready) { res.setHeader("Retry-After", "5"); res.status(503).json({ error: "Đang tải danh sách sạp" }); return; }
     const { catalog, etag } = d.catalog.current;
     sendWithEtag(req, res, etag, catalog);
   });

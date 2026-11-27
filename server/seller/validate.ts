@@ -1,0 +1,89 @@
+import { isCategory } from "../../shared/catalog.ts";
+import {
+  MENU_IMAGES_MAX, PRICE_MAX, PRODUCT_DESC_MAX, PRODUCT_IMAGES_MAX, PRODUCT_NAME_MAX, PRODUCTS_MAX,
+  type ProductInput, type UploadConfirm, type UploadTarget,
+} from "../../shared/seller.ts";
+import { asObject, ValidationError } from "../validate.ts";
+
+const PATH_MAX = 200;
+const ID_MAX = 999_999_999;
+
+function intIn(v: unknown, min: number, max: number, msg: string): number {
+  if (!Number.isInteger(v) || (v as number) < min || (v as number) > max) throw new ValidationError(msg);
+  return v as number;
+}
+
+/** Mảng tối đa `max` phần tử, không trùng; mỗi phần tử kiểm tra bằng `item`. */
+function uniqueList<T>(v: unknown, max: number, item: (x: unknown) => T, what: string): T[] {
+  if (!Array.isArray(v) || v.length > max) throw new ValidationError(`${what} phải là danh sách tối đa ${max} phần tử`);
+  const out = v.map(item);
+  if (new Set(out).size !== out.length) throw new ValidationError(`${what} bị trùng`);
+  return out;
+}
+
+const pathItem = (x: unknown): string => {
+  if (typeof x !== "string" || !x || x.length > PATH_MAX) throw new ValidationError("Đường dẫn ảnh không hợp lệ");
+  return x;
+};
+
+export function parseProductInput(body: unknown, mode: "create" | "update"): ProductInput {
+  const b = asObject(body);
+  const out: ProductInput = {};
+  if (b.name !== undefined) {
+    if (typeof b.name !== "string") throw new ValidationError("Tên sản phẩm không hợp lệ");
+    const n = b.name.replace(/\s+/g, " ").trim();
+    if (!n || n.length > PRODUCT_NAME_MAX) throw new ValidationError(`Tên sản phẩm cần 1–${PRODUCT_NAME_MAX} ký tự`);
+    out.name = n;
+  }
+  if (b.price !== undefined) out.price = intIn(b.price, 0, PRICE_MAX, `Giá phải là số nguyên từ 0 đến ${PRICE_MAX}`);
+  if (b.description !== undefined) {
+    if (typeof b.description !== "string") throw new ValidationError("Mô tả không hợp lệ");
+    const d = b.description.replace(/\r\n?/g, "\n").trim();
+    if (d.length > PRODUCT_DESC_MAX) throw new ValidationError(`Mô tả tối đa ${PRODUCT_DESC_MAX} ký tự`);
+    out.description = d;
+  }
+  if (b.category !== undefined) {
+    if (!isCategory(b.category)) throw new ValidationError("Loại sản phẩm không hợp lệ");
+    out.category = b.category;
+  }
+  if (b.onCounter !== undefined) {
+    if (typeof b.onCounter !== "boolean") throw new ValidationError("onCounter phải là true/false");
+    out.onCounter = b.onCounter;
+  }
+  if (b.imagePaths !== undefined) {
+    if (mode === "create") throw new ValidationError("Thêm ảnh bằng /api/uploads sau khi tạo sản phẩm");
+    out.imagePaths = uniqueList(b.imagePaths, PRODUCT_IMAGES_MAX, pathItem, "Danh sách ảnh");
+  }
+  if (mode === "create") {
+    if (out.name === undefined) throw new ValidationError("Thiếu tên sản phẩm");
+    if (out.price === undefined) throw new ValidationError("Thiếu giá");
+    if (out.category === undefined) throw new ValidationError("Thiếu loại sản phẩm");
+  } else if (Object.keys(out).length === 0) {
+    throw new ValidationError("Không có gì để cập nhật");
+  }
+  return out;
+}
+
+/** PUT /api/seller/products/order → { ids } */
+export function parseIdList(body: unknown): number[] {
+  return uniqueList(asObject(body).ids, PRODUCTS_MAX, (x) => intIn(x, 1, ID_MAX, "id không hợp lệ"), "Danh sách sản phẩm");
+}
+
+/** PUT /api/seller/menu → { paths } */
+export function parseMenuPaths(body: unknown): string[] {
+  return uniqueList(asObject(body).paths, MENU_IMAGES_MAX, pathItem, "Danh sách ảnh menu");
+}
+
+/** POST /api/uploads → { kind: 'product', productId } | { kind: 'menu' }. Banner để bước 6. */
+export function parseUploadTarget(body: unknown): UploadTarget {
+  const b = asObject(body);
+  if (b.kind === "product") return { kind: "product", productId: intIn(b.productId, 1, ID_MAX, "productId không hợp lệ") };
+  if (b.kind === "menu") return { kind: "menu" };
+  throw new ValidationError("kind phải là product hoặc menu");
+}
+
+/** POST /api/uploads/confirm → như trên, kèm path. Thư mục của path được kiểm tra ở uploads.ts. */
+export function parseUploadConfirm(body: unknown): UploadConfirm {
+  const target = parseUploadTarget(body);
+  return { ...target, path: pathItem(asObject(body).path) };
+}

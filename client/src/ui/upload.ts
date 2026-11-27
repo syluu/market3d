@@ -1,6 +1,6 @@
-import type { UploadTarget, UploadTicket } from "../../../shared/seller.ts";
+import type { SellerBanner, UploadTarget, UploadTicket } from "../../../shared/seller.ts";
 import { api } from "../api.ts";
-import { resizeImage } from "./imageResize.ts";
+import { resizeBanner, resizeImage, type ResizedImage } from "./imageResize.ts";
 
 let publicKey = "";
 
@@ -29,6 +29,14 @@ export function putFile(url: string, blob: Blob, onProgress: (sent: number) => v
   });
 }
 
+/** PUT bản nhỏ rồi bản lớn theo vé; onProgress nhận 0…1 theo tổng số byte. */
+async function putPair(t: UploadTicket, img: ResizedImage, onProgress: (f: number) => void): Promise<void> {
+  const total = img.thumb.size + img.full.size;
+  const report = (sent: number) => onProgress(Math.min(1, sent / total));
+  await putFile(t.thumbUploadUrl, img.thumb, report);
+  await putFile(t.uploadUrl, img.full, (n) => report(img.thumb.size + n));
+}
+
 /**
  * Nén ảnh → xin vé (POST /api/uploads) → PUT bản nhỏ rồi bản lớn → xác nhận (POST /api/uploads/confirm).
  * onProgress nhận 0…1. Trả về danh sách ảnh mới của sản phẩm/menu.
@@ -37,13 +45,23 @@ export async function uploadImage(target: UploadTarget, file: File, onProgress: 
   onProgress(0);
   const img = await resizeImage(file);
   const t = await api<UploadTicket>("/api/uploads", { method: "POST", body: JSON.stringify(target) });
-  const total = img.thumb.size + img.full.size;
-  const report = (sent: number) => onProgress(Math.min(1, sent / total));
-  await putFile(t.thumbUploadUrl, img.thumb, report);
-  await putFile(t.uploadUrl, img.full, (n) => report(img.thumb.size + n));
+  await putPair(t, img, onProgress);
   const r = await api<{ imagePaths: string[] }>("/api/uploads/confirm", {
     method: "POST", body: JSON.stringify({ ...target, path: t.path }),
   });
   onProgress(1);
   return r.imagePaths;
+}
+
+/** Banner: cắt 2:1 + nén → vé (bucket pending) → PUT → xác nhận. Trả trạng thái banner mới (đang chờ duyệt). */
+export async function uploadBanner(file: File, onProgress: (f: number) => void): Promise<SellerBanner> {
+  onProgress(0);
+  const img = await resizeBanner(file);
+  const t = await api<UploadTicket>("/api/uploads", { method: "POST", body: JSON.stringify({ kind: "banner" }) });
+  await putPair(t, img, onProgress);
+  const r = await api<{ banner: SellerBanner }>("/api/uploads/confirm", {
+    method: "POST", body: JSON.stringify({ kind: "banner", path: t.path }),
+  });
+  onProgress(1);
+  return r.banner;
 }

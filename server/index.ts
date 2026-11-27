@@ -4,14 +4,14 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { MarketRoom, roomStats } from "./MarketRoom.ts";
-import { adminRoutes } from "./admin.ts";
 import { ROOM_NAME, SERVER_PORT } from "../shared/config.ts";
 import { env, imageBaseUrl } from "./env.ts";
 import { connect, migrate } from "./db/index.ts";
 import { CatalogStore, loadCatalog } from "./catalog.ts";
 import { Auth, remoteJwks } from "./auth.ts";
 import { publicRoutes, apiFallbacks } from "./api/public.ts";
-import { setRows } from "./world.ts";
+import { adminApiRoutes } from "./api/admin.ts";
+import { catalogChanged, setRows } from "./world.ts";
 
 /** Render (và đa số PaaS) truyền cổng qua biến môi trường PORT. */
 const port = Number(process.env.PORT ?? SERVER_PORT);
@@ -39,7 +39,12 @@ const loader = sql
     }
   : null;
 const catalog = new CatalogStore(loader);
-catalog.onChange((c) => setRows(c.rows));
+// Chỉ báo room khi nội dung thật sự đổi (reload định kỳ/sau lỗi không gây tải lại hàng loạt).
+let lastEtag = catalog.current.etag;
+catalog.onChange((c) => {
+  setRows(c.rows);
+  if (catalog.current.etag !== lastEtag) { lastEtag = catalog.current.etag; catalogChanged(); }
+});
 // Không chặn việc listen: catalog nạp nền, trong lúc đó phục vụ catalog rỗng.
 void catalog.start();
 
@@ -67,8 +72,14 @@ const server = defineServer({
       auth, catalog, sql,
       config: { supabaseUrl: env.supabaseUrl, supabaseAnonKey: env.supabaseAnonKey, imageBaseUrl: IMG_BASE },
     });
-    // Trang admin: bật/tắt AOI lúc đang chạy (cần biến môi trường ADMIN_TOKEN).
-    adminRoutes(app);
+    if (auth && sql) {
+      adminApiRoutes(app, {
+        auth, sql, catalog,
+        stats: async () => ({ online: await ccu(), visibleAvg: roomStats.aoiVisibleAvg }),
+      });
+    } else {
+      app.use("/api/admin", (_req, res) => { res.status(503).json({ error: "Admin cần DATABASE_URL và SUPABASE_URL" }); });
+    }
     // Phục vụ client đã build (npm run build) → client và WebSocket chung một domain.
     if (existsSync(clientDist)) {
       app.use(express.static(clientDist, {

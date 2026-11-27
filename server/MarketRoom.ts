@@ -6,7 +6,7 @@ import {
   RECONNECT_SECONDS, TICK_HZ, clamp, randomLook, randomSpawn, sanitizeLook, type MoveMsg,
 } from "../shared/config.ts";
 import { AOI_HYSTERESIS, aoiSettings } from "./aoiSettings.ts";
-import { world } from "./world.ts";
+import { onCatalogChanged, world } from "./world.ts";
 
 /** Bộ đếm dùng cho log hiệu năng ở server/index.ts */
 export const roomStats = { msgsIn: 0, corrections: 0, chats: 0, aoiVisibleAvg: 0 };
@@ -23,10 +23,14 @@ export class MarketRoom extends Room<{ state: MarketState }> {
   private tracks = new Map<string, Track>();
   /** AOI: tập sessionId mà mỗi client đang nhìn thấy (không tính chính mình). */
   private visible = new Map<string, Set<string>>();
+  /** Hủy đăng ký sự kiện catalog khi room đóng. */
+  private offCatalog: (() => void) | null = null;
 
   onCreate() {
     this.setPatchRate(1000 / TICK_HZ);
     this.clock.setInterval(() => this.aoiTick(), 1000 / AOI_HZ);
+    // Admin sửa sạp → báo mọi người tải lại /api/stalls (message nhỏ, không đưa sạp vào schema).
+    this.offCatalog = onCatalogChanged(() => this.broadcast("catalog", 1));
 
     this.onMessage("move", (client, msg: MoveMsg) => {
       roomStats.msgsIn++;
@@ -128,6 +132,10 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     this.visible.delete(client.sessionId);
     for (const set of this.visible.values()) set.delete(client.sessionId);
     this.state.online = this.state.players.size;
+  }
+
+  onDispose() {
+    this.offCatalog?.();
   }
 
   // ---------- AOI ----------

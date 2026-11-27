@@ -15,5 +15,14 @@ services:
       - key: NODE_ENV
         value: production
       # Mật khẩu trang /admin (bật/tắt AOI). Render tự sinh, xem ở tab Environment.
+      # Supabase (xem docs/supabase-setup.md). sync:false = Render hỏi giá trị khi tạo, không lưu trong repo.
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: ADMIN_EMAILS
+        sync: false
       - key: ADMIN_TOKEN
         generateValue: true

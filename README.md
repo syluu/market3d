@@ -11,6 +11,10 @@ npm run dev          # server Colyseus :2567 + client Vite :5173
 
 Mở http://localhost:5173 (thêm `?name=Ten` để vào thẳng). Mở nhiều tab để thấy đồng bộ.
 
+Không có `DATABASE_URL` thì chợ vẫn chạy, nhưng mọi ô là "Cho thuê" và không có đăng nhập. Muốn có sạp và đăng nhập Google: xem [`docs/supabase-setup.md`](docs/supabase-setup.md).
+
+**Test:** `npm run test:db` (một lần, cần Docker — Postgres 16 ở cổng 54329) rồi `npm test`. Dev với DB local: `DATABASE_URL=postgres://postgres:test@localhost:54329/postgres npm run db:seed` để có 24 sạp mẫu.
+
 - **WASD / phím mũi tên**: đi · **chạm/nhấp mặt đất**: đi tới đó · **kéo**: xoay camera · **Enter**: chat với người đứng gần (≤ 14 m)
 - Bảng **Độ mượt** góc phải: FPS, frame time p95, draw calls, tam giác, ping, số người, băng thông vào. Nút **Chất lượng** đổi Cao/Thấp (tự hạ khi FPS < 40 trong 3 giây).
 - `window.__perf` chứa các số đo này cho test tự động; `window.__game` cho biết trang phục server đang thấy.
@@ -74,6 +78,8 @@ Bản cũ (15 Hz, không AOI) với 200 bot: 200/200 vào được, RTT p95 ~37 
 
 ## Deploy lên Render (Free)
 
+Cần Supabase cho sạp và đăng nhập: xem [`docs/supabase-setup.md`](docs/supabase-setup.md). Render sẽ hỏi `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `ADMIN_EMAILS` khi tạo service từ Blueprint.
+
 Repo có sẵn `render.yaml`. Chỉ cần **một** web service: server Node vừa phục vụ client (file tĩnh trong `client/dist`) vừa nhận WebSocket trên cùng domain.
 
 1. Vào https://dashboard.render.com → **New → Blueprint** → chọn repo `market3d` → **Apply**.
@@ -119,7 +125,14 @@ curl -X POST https://<tên-service>.onrender.com/admin/aoi \
 
 ```
 shared/config.ts       hằng số dùng chung: tick rate, tốc độ đi, bố cục sạp, vùng được đi
+shared/catalog.ts      kiểu dữ liệu API, loại sản phẩm, công thức ô → vị trí (A01, B01…)
 server/
+  env.ts               biến môi trường (DATABASE_URL, SUPABASE_URL, ADMIN_EMAILS…)
+  db/                  kết nối Postgres, migration SQL, seed sạp mẫu
+  catalog.ts           đọc sạp/sản phẩm từ DB, cache trong RAM (ETag, tự thử lại)
+  auth.ts              kiểm tra JWT Supabase (chỉ Google), tạo user, vai trò, nối người bán
+  api/public.ts        /api/config, /api/me, /api/stalls, /api/stalls/:id
+  world.ts             vùng đi theo số hàng sạp
   schema.ts            state: players (lọc theo StateView), online; Player { name, x, z: int16, look }
   MarketRoom.ts        vị trí + kiểm tra tốc độ/biên, AOI, chat theo bán kính, trang phục, reconnect
   aoiSettings.ts       cấu hình AOI đổi được lúc chạy (bật/tắt, số người, bán kính)
@@ -128,11 +141,13 @@ server/
 render.yaml            Blueprint deploy Render Free
 client/
   index.html, src/style.css
-  src/scene.ts         dựng chợ bằng InstancedMesh + biển tên dùng texture atlas
+  src/scene.ts         dựng chợ từ catalog bằng InstancedMesh + biển tên dùng texture atlas
   src/avatars.ts       mọi nhân vật = ~17 InstancedMesh cố định (kể cả trang phục), hoa văn bằng shader
   src/customizer.ts    bảng chọn trang phục + lưu localStorage
   src/labels.ts        bảng tên / bong bóng chat dạng sprite, chỉ cho người gần
-  src/main.ts          kết nối, nội suy (Predict), điều khiển, camera, bảng đo
+  src/main.ts          kết nối, nội suy (Predict), điều khiển, camera, bảng đo, nút đăng nhập
+  src/api.ts           gọi /api kèm token, tải catalog (dự phòng localStorage)
+  src/auth.ts          supabase-js: đăng nhập/đăng xuất Google
 bots/loadtest.ts       N bot + đo RTT / độ đều patch / băng thông
 docs/                  report stack & lưu ý
 ```

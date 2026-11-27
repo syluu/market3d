@@ -1,9 +1,12 @@
 import * as THREE from "three";
 import {
-  BOUNDS, INTERP_DELAY_MS, LOOK_KEYS, POS_SCALE, ROOM_NAME, SEND_HZ, SERVER_PORT, WALK_SPEED, clamp,
+  INTERP_DELAY_MS, LOOK_KEYS, POS_SCALE, ROOM_NAME, SEND_HZ, SERVER_PORT, WALK_SPEED, boundsForRows, clamp,
   type ChatMsg, type CorrectMsg, type Look,
 } from "../../shared/config.ts";
 import { buildMarket, nearestStall } from "./scene.ts";
+import { getConfig, getMe, loadCatalog } from "./api.ts";
+import { authEnabled, initAuth, onAuthChange, signInWithGoogle, signOut } from "./auth.ts";
+import type { MeView } from "../../shared/catalog.ts";
 import { AvatarSystem, type Avatar } from "./avatars.ts";
 import { ChatBubbles, NameLabels } from "./labels.ts";
 import { loadLook, loadName, openCustomizer, saveLook, saveName } from "./customizer.ts";
@@ -59,7 +62,11 @@ $("app").appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.3, 140);
-const market = await buildMarket(scene);
+const appConfig = await getConfig();
+await initAuth(appConfig);
+const catalog = await loadCatalog();
+const bounds = boundsForRows(catalog.rows);
+const market = await buildMarket(scene, catalog);
 const avatars = new AvatarSystem(scene);
 const labels = new NameLabels(scene);
 const bubbles = new ChatBubbles(scene);
@@ -113,6 +120,24 @@ function startCustomize(firstTime: boolean) {
   });
 }
 $("outfitBtn").addEventListener("click", () => startCustomize(false));
+
+// ---------- Đăng nhập ----------
+let meInfo: MeView | null = null;
+
+async function renderAuth() {
+  if (!authEnabled()) return; // server chưa cấu hình Supabase → ẩn hết
+  meInfo = await getMe();
+  $("loginBtn").classList.toggle("hidden", meInfo !== null);
+  $("userBox").classList.toggle("hidden", meInfo === null);
+  $("userName").textContent = meInfo?.displayName ?? "";
+  // Gợi ý tên trong form vào chợ bằng tên Google nếu người dùng chưa nhập gì.
+  const input = $("nameInput") as HTMLInputElement;
+  if (meInfo && !input.value) input.value = meInfo.displayName.slice(0, 24);
+}
+$("loginBtn").addEventListener("click", () => { void signInWithGoogle(); });
+$("logoutBtn").addEventListener("click", async () => { await signOut(); await renderAuth(); });
+onAuthChange(() => { void renderAuth(); });
+void renderAuth();
 
 // ---------- Vào phòng ----------
 let joined = false; // đã từng vào thành công → nếu mất phòng thì tự vào lại
@@ -298,7 +323,7 @@ canvas.addEventListener("pointerup", (e) => {
     const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
     raycaster.setFromCamera(ndc, camera);
     const hit = raycaster.ray.intersectPlane(groundPlane, new THREE.Vector3());
-    if (hit) moveTarget = { x: clamp(hit.x, BOUNDS.minX, BOUNDS.maxX), z: clamp(hit.z, BOUNDS.minZ, BOUNDS.maxZ) };
+    if (hit) moveTarget = { x: clamp(hit.x, bounds.minX, bounds.maxX), z: clamp(hit.z, bounds.minZ, bounds.maxZ) };
   }
   drag = null;
 });
@@ -393,8 +418,8 @@ function frame(now: number) {
       if (d < 0.1) moveTarget = null;
       else { const sp = Math.min(WALK_SPEED, d / dt); vx = (dx / d) * sp; vz = (dz / d) * sp; }
     }
-    my.x = clamp(my.x + vx * dt, BOUNDS.minX, BOUNDS.maxX);
-    my.z = clamp(my.z + vz * dt, BOUNDS.minZ, BOUNDS.maxZ);
+    my.x = clamp(my.x + vx * dt, bounds.minX, bounds.maxX);
+    my.z = clamp(my.z + vz * dt, bounds.minZ, bounds.maxZ);
     avatars.moveTo(me, my.x, my.z, dt);
 
     if (room && now - lastSent.t >= 1000 / SEND_HZ && (my.x !== lastSent.x || my.z !== lastSent.z)) {
@@ -440,7 +465,7 @@ function frame(now: number) {
   labels.update(customizing ? [] : people);
   bubbles.update(now, (key) => (key === myKey ? me : remotes.get(key)?.avatar) ?? null);
 
-  const st = nearestStall(my.x, my.z);
+  const st = nearestStall(market.slots, my.x, my.z);
   const where = `Gần ${st.name.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase())} (${st.code})`;
   if (where !== lastWhere) { $("where").textContent = where; lastWhere = where; }
 

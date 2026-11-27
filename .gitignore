@@ -2,3 +2,9 @@ node_modules
 dist
 client/dist
 bots/results/*.json
+
+# Bí mật / file tạm — không bao giờ commit
+.env*
+google_client*.json
+*client_secret*.json
+*.swp

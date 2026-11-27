@@ -6,9 +6,13 @@ import type { MeView } from "../../../shared/catalog.ts";
 import { StallsTab } from "./stalls.ts";
 import { UsersTab } from "./users.ts";
 import { SettingsTab } from "./settings.ts";
+import { OrdersTab } from "./orders.ts";
+import { RevenueTab } from "./revenue.ts";
 
-type Tab = "stalls" | "users" | "settings";
-const TABS: [Tab, string][] = [["stalls", "Sạp"], ["users", "Người dùng"], ["settings", "Cài đặt"]];
+type Tab = "stalls" | "orders" | "revenue" | "users" | "settings";
+const TABS: [Tab, string][] = [
+  ["stalls", "Sạp"], ["orders", "Đơn hàng"], ["revenue", "Doanh thu"], ["users", "Người dùng"], ["settings", "Cài đặt"],
+];
 
 export function App() {
   // undefined = đang tải, null = chưa đăng nhập
@@ -50,7 +54,15 @@ export function App() {
       <a href="/">Về chợ</a>
       <button onClick=${logout}>Đăng xuất</button>
     </header>
-    <main>
-      ${tab === "stalls" ? html`<${StallsTab} />` : tab === "users" ? html`<${UsersTab} meId=${me.id} />` : html`<${SettingsTab} />`}
-    </main>`;
+    <main>${view(tab, me.id)}</main>`;
+}
+
+function view(tab: Tab, meId: string) {
+  switch (tab) {
+    case "stalls": return html`<${StallsTab} />`;
+    case "orders": return html`<${OrdersTab} />`;
+    case "revenue": return html`<${RevenueTab} />`;
+    case "users": return html`<${UsersTab} meId=${meId} />`;
+    case "settings": return html`<${SettingsTab} />`;
+  }
 }

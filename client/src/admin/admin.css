@@ -41,3 +41,16 @@ td.act button + button { margin-left: 6px; }
   td.act { white-space: normal; }
   td.act button { margin: 2px 0; }
 }
+
+.bar.wrap { flex-wrap: wrap; }
+.bar select, .bar input[type=date] { width: auto; }
+tr.claimed td { background: #fff7e0; }
+tr.claimed.stale td { background: #fde8e6; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 12px 0; }
+.cards > div { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; }
+.cards b { display: block; font-size: 20px; }
+.bars { display: flex; align-items: flex-end; gap: 2px; height: 120px; padding: 8px; margin-bottom: 16px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.bars span { flex: 1; min-width: 2px; background: var(--accent); border-radius: 2px 2px 0 0; }
+.bars span.zero { background: var(--line); }
+input.stock { width: 90px; }

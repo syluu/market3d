@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { errMsg, html, val } from "./html.ts";
 import { api } from "../api.ts";
 import { downloadOrdersCsv, staffApi, type OrderQuery } from "../orders/api.ts";
@@ -18,8 +18,13 @@ export function OrdersTab() {
   const [orders, setOrders] = useState<OrderView[] | null>(null);
   const [err, setErr] = useState("");
 
+  const seq = useRef(0); // bỏ kết quả về muộn của bộ lọc cũ
   const load = async () => {
-    try { setOrders(await staff.orders(q)); setErr(""); } catch (e) { setErr(errMsg(e)); }
+    const n = ++seq.current;
+    try {
+      const r = await staff.orders(q);
+      if (n === seq.current) { setOrders(r); setErr(""); }
+    } catch (e) { if (n === seq.current) setErr(errMsg(e)); }
   };
   useEffect(() => { void load(); }, [q]);
   useEffect(() => {

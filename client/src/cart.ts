@@ -10,8 +10,32 @@ type ProductRef = { id: number; name: string; price: number };
 const KEY = "cho3d.cart";
 const listeners = new Set<() => void>();
 
+const isInt = (v: unknown): v is number => Number.isInteger(v);
+const isItem = (v: unknown): v is CartItem => {
+  const i = v as Partial<CartItem> | null;
+  return typeof i === "object" && i !== null && isInt(i.productId) && typeof i.name === "string"
+    && typeof i.price === "number" && Number.isFinite(i.price) && i.price >= 0
+    && isInt(i.qty) && i.qty >= 1 && i.qty <= MAX_QTY;
+};
+
+/** Đọc giỏ từ chuỗi đã lưu; sai cấu trúc (bị sửa tay, phiên bản cũ) → null. */
+export function parseCart(raw: string | null): Cart | null {
+  if (!raw) return null;
+  let v: unknown;
+  try { v = JSON.parse(raw); } catch { return null; }
+  const c = v as Partial<Cart> | null;
+  if (typeof c !== "object" || c === null || !isInt(c.stallId) || typeof c.stallName !== "string") return null;
+  if (!Array.isArray(c.items) || !c.items.length || !c.items.every(isItem)) return null;
+  return { stallId: c.stallId, stallName: c.stallName, items: c.items.map((i) => ({ productId: i.productId, name: i.name, price: i.price, qty: i.qty })) };
+}
+
 function load(): Cart | null {
-  try { const s = sessionStorage.getItem(KEY); return s ? (JSON.parse(s) as Cart) : null; } catch { return null; }
+  try {
+    const raw = sessionStorage.getItem(KEY);
+    const c = parseCart(raw);
+    if (raw !== null && !c) sessionStorage.removeItem(KEY); // giỏ hỏng: bỏ đi để chợ vẫn chạy
+    return c;
+  } catch { return null; }
 }
 let cart: Cart | null = load();
 

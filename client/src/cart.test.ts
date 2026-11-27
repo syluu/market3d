@@ -1,5 +1,5 @@
 import { beforeEach, expect, it } from "vitest";
-import { addToCart, cartCount, clearCart, getCart, onCartChange, replaceCart, setQty } from "./cart.ts";
+import { addToCart, cartCount, clearCart, getCart, onCartChange, parseCart, replaceCart, setQty } from "./cart.ts";
 
 const A = { id: 1, name: "Sạp A" };
 const B = { id: 2, name: "Sạp B" };
@@ -38,4 +38,30 @@ it("không quá 99 mỗi món", () => {
   addToCart(A, tea);
   setQty(10, 500);
   expect(getCart()!.items[0].qty).toBe(99);
+});
+
+it("parseCart: nhận giỏ hợp lệ, bỏ JSON hỏng và sai cấu trúc", () => {
+  const ok = { stallId: 1, stallName: "Sạp A", items: [{ productId: 10, name: "Trà", price: 30000, qty: 2 }] };
+  expect(parseCart(JSON.stringify(ok))).toEqual(ok);
+  expect(parseCart(null)).toBeNull();
+  expect(parseCart("")).toBeNull();
+  expect(parseCart("{not json")).toBeNull();
+  expect(parseCart("null")).toBeNull();
+  expect(parseCart("[]")).toBeNull();
+  expect(parseCart('{"stallId":1}')).toBeNull();
+  const bad = (patch: object) => parseCart(JSON.stringify({ ...ok, ...patch }));
+  expect(bad({ stallId: "1" })).toBeNull();
+  expect(bad({ stallId: 1.5 })).toBeNull();
+  expect(bad({ stallName: 3 })).toBeNull();
+  expect(bad({ items: [] })).toBeNull();
+  expect(bad({ items: "x" })).toBeNull();
+  const item = (patch: object) => bad({ items: [{ ...ok.items[0], ...patch }] });
+  expect(item({ productId: "10" })).toBeNull();
+  expect(item({ name: null })).toBeNull();
+  expect(item({ price: -1 })).toBeNull();
+  expect(item({ price: "5" })).toBeNull();
+  expect(item({ qty: 0 })).toBeNull();
+  expect(item({ qty: 100 })).toBeNull();
+  expect(item({ qty: 1.5 })).toBeNull();
+  expect(bad({ items: [null] })).toBeNull();
 });

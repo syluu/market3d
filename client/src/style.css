@@ -141,6 +141,9 @@ body.customizing .hint, body.customizing .where { display: none; }
 .pay-items { margin-top: 8px; border-top: 1px solid var(--panel-line); padding-top: 8px; }
 .pay-items > div { display: flex; justify-content: space-between; padding: 2px 0; }
 .pay-total { margin-top: 4px; font-weight: 600; }
+.modal-body .pay-actions { position: sticky; bottom: 0; background: #1b1d22; padding: 8px 0; } /* nút luôn thấy khi cuộn */
+@media (max-width: 560px) { .pay-items span { white-space: nowrap; } }
+@media (max-width: 400px) { .pay-qr canvas { max-width: 200px; height: auto; } }
 .my-orders { display: flex; flex-direction: column; gap: 6px; }
 .my-order { display: grid !important; grid-template-columns: 1fr auto; gap: 2px 10px; text-align: left; }
 .my-order small { grid-column: 1 / -1; color: var(--muted); }

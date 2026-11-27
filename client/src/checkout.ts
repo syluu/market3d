@@ -3,6 +3,7 @@ import { clearCart, getCart, onCartChange, setQty } from "./cart.ts";
 import { buyerApi, stallStock } from "./orders/api.ts";
 import { accessToken, signInWithGoogle } from "./auth.ts";
 import { openPayment } from "./payment.ts";
+import { invalidateStock } from "./buyButton.ts";
 import { formatVnd, MAX_QTY, NOTE_MAX } from "../../shared/orders.ts";
 
 /** Modal giỏ hàng: sửa số lượng, ghi chú, đặt hàng → màn hình QR. */
@@ -16,7 +17,7 @@ export function openCheckout() {
   const note = h("textarea", { maxLength: NOTE_MAX, rows: 2, placeholder: "Ghi chú cho người bán (không bắt buộc)" });
   const total = h("b");
   const err = h("p", { class: "err" });
-  const submit = h("button", { type: "button", class: "primary" });
+  const submit = h("button", { type: "button", class: "primary", disabled: true }, "…"); // chờ biết đã đăng nhập chưa
   m.body.append(list, h("label", { class: "co-note" }, "Ghi chú", note), h("div", { class: "co-total" }, "Tổng tạm tính: ", total),
     err, h("div", { class: "pay-actions" }, submit));
 
@@ -46,10 +47,12 @@ export function openCheckout() {
     err.textContent = "";
     try {
       const order = await buyerApi.create(c.stallId, c.items.map((i) => ({ productId: i.productId, qty: i.qty })), note.value);
+      invalidateStock(c.stallId);
       clearCart();      // giỏ rỗng → modal giỏ tự đóng
       openPayment(order);
     } catch (e) {
       err.textContent = errMsg(e);
+      invalidateStock(c.stallId);
       stock = await stallStock(c.stallId).catch(() => stock);
       render();
     } finally {
@@ -60,6 +63,7 @@ export function openCheckout() {
   void accessToken().then((t) => {
     submit.textContent = t ? "Đặt hàng & lấy mã QR" : "Đăng nhập Google để mua";
     submit.onclick = t ? () => { void place(); } : () => { void signInWithGoogle(); };
+    submit.disabled = false;
   });
   m.onClose(onCartChange(render));
   render();

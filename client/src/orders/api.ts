@@ -59,6 +59,8 @@ export async function downloadOrdersCsv(q: OrderQuery): Promise<void> {
   const a = document.createElement("a");
   a.href = url;
   a.download = `don-hang-${vnToday()}.csv`;
+  document.body.append(a); // Firefox cũ chỉ tải khi thẻ <a> nằm trong DOM
   a.click();
+  a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

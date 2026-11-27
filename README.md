@@ -133,7 +133,7 @@ Người bán đăng nhập Google bằng đúng email mà admin đã gán cho s
 
 ### Người mua: xem hàng trong chợ
 
-- **Đồ trên quầy:** mỗi sạp có người thuê bày tối đa 5 món mà người bán đã chọn "Bày trên quầy" ở `/seller/`, theo thứ tự người bán sắp xếp. Mỗi loại có một mô hình riêng: điện thoại, tai nghe, laptop, đĩa bánh, ly trà sữa, gấu bông, chồng áo, và hộp quà cho loại Khác.
+- **Đồ trên quầy:** mỗi sạp có người thuê bày tối đa 5 món mà người bán đã chọn "Bày trên quầy" ở `/seller/`, theo thứ tự người bán sắp xếp. Mỗi loại có một mô hình riêng: điện thoại, tai nghe, laptop, bánh burger trên đĩa, ly trà sữa trân châu, gấu bông, áo thun trên giá, và hộp quà cho loại Khác.
 - **Bảng menu:** bảng đen chữ **MENU** ở góc quầy phía lối đi. Ô "Cho thuê" không có bảng.
 - **Chọn:** đứng cách quầy ≤ 8 m, rê chuột lên bảng menu hoặc một món: con trỏ thành bàn tay và vật đó sáng lên. Bấm (trên điện thoại thì chạm) để mở popup. Bấm vào vật thì nhân vật không đi tới đó. Kéo để xoay camera vẫn như cũ và không mở popup.
 - **Popup menu:** ảnh menu (vuốt ngang, bấm để phóng to) và danh sách sản phẩm theo loại (ảnh nhỏ, tên, giá). Bấm một sản phẩm để xem chi tiết.

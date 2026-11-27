@@ -5,7 +5,7 @@ import { lockUi } from "./uiLock.ts";
 
 /**
  * Popup trong chợ: menu của sạp và chi tiết sản phẩm, viết bằng DOM thuần. Mọi chữ do người bán nhập
- * (tên sạp, tên, mô tả) đều đặt bằng textContent, không bao giờ dùng innerHTML.
+ * (tên sạp, tên, mô tả) đều đặt bằng textContent, không bao giờ chèn HTML thô.
  * Mỗi lúc chỉ có một popup. Khi popup mở, chợ không nhận phím di chuyển và Enter (lockUi).
  */
 

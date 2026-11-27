@@ -124,6 +124,8 @@ body.customizing .hint, body.customizing .where { display: none; }
 .sp-close, .sp-back, .sp-nav button, .sp-retry, .sp-zoom-prev, .sp-zoom-next { background: rgba(255, 255, 255, 0.1); color: var(--text); border: 0; border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; }
 .sp-close { font-size: 20px; line-height: 1; padding: 4px 10px; }
 .sp-body { overflow-y: auto; overscroll-behavior: contain; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+/* Thân popup tự cuộn: không cho con co lại (dải ảnh menu, ảnh chính là scroll container nên sẽ co về 0). */
+.sp-body > * { flex-shrink: 0; }
 .sp-footer { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--panel-line); }
 .sp-footer:empty { display: none; }
 .sp-footer > :last-child { margin-left: auto; }

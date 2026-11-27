@@ -54,15 +54,18 @@ const BUILDERS: Record<CategoryId, () => THREE.BufferGeometry[]> = {
     part(box(), SILVER, [0, 0.14, -0.1], [-0.3, 0, 0], [0.42, 0.26, 0.016]),
     part(box(), SCREEN, [0, 0.143, -0.0905], [-0.3, 0, 0], [0.38, 0.22, 0.004]),
   ],
-  // Đĩa bánh: đĩa + bánh nửa cầu + một quả cà chua.
+  // Bánh burger trên đĩa: vỏ bánh dưới, nhân thịt, lát phô mai (góc chìa ra), vỏ bánh trên hình vòm.
   food: () => [
-    part(cyl(0.17, 0.13, 0.025, 10), WHITE, [0, 0.0125, 0]),
-    part(new THREE.SphereGeometry(1, 7, 4, 0, Math.PI * 2, 0, Math.PI / 2), 0xd99a4e, [0, 0.025, 0], [0, 0, 0], [0.12, 0.08, 0.09]),
-    part(ico(), RED, [0.1, 0.05, 0.06], [0, 0, 0], [0.03, 0.03, 0.03]),
+    part(cyl(0.15, 0.12, 0.02, 8), WHITE, [0, 0.01, 0]),
+    part(cyl(0.085, 0.075, 0.03, 8), 0xd99a4e, [0, 0.035, 0]),
+    part(cyl(0.092, 0.092, 0.022, 8), 0x6b3a22, [0, 0.061, 0]),
+    part(box(), YELLOW, [0, 0.075, 0], [0, Math.PI / 4, 0], [0.15, 0.008, 0.15]),
+    part(new THREE.SphereGeometry(1, 8, 3, 0, Math.PI * 2, 0, Math.PI / 2), 0xe0a458, [0, 0.078, 0], [0, 0, 0], [0.088, 0.065, 0.088]),
   ],
-  // Ly trà sữa: ly, nắp, ống hút.
+  // Ly trà sữa: ly màu trà sữa, lớp trân châu đen ở đáy, nắp, ống hút.
   drink: () => [
-    part(cyl(0.06, 0.045, 0.2, 8), YELLOW, [0, 0.1, 0]),
+    part(cyl(0.06, 0.045, 0.2, 8), 0xe2c08d, [0, 0.1, 0]),
+    part(cyl(0.0495, 0.0465, 0.04, 8), 0x3b2416, [0, 0.02, 0]),
     part(cyl(0.063, 0.063, 0.015, 8), 0xffffff, [0, 0.2075, 0]),
     part(cyl(0.008, 0.008, 0.12, 4), RED, [0.015, 0.27, 0], [0, 0, 0.15]),
   ],
@@ -74,12 +77,14 @@ const BUILDERS: Record<CategoryId, () => THREE.BufferGeometry[]> = {
     part(ico(), 0xc68b59, [0.055, 0.255, 0], [0, 0, 0], [0.025, 0.025, 0.02]),
     part(ico(), 0xf1d3b3, [0, 0.19, 0.065], [0, 0, 0], [0.03, 0.022, 0.02]),
   ],
-  // Chồng áo gấp ba màu.
+  // Áo thun treo trên giá nhỏ, mặt áo quay ra lối đi (nhìn từ xa vẫn ra dáng áo).
   clothing: () => [
-    part(box(), 0x3a7bd5, [0, 0.02, 0], [0, 0, 0], [0.3, 0.04, 0.24]),
-    part(box(), RED, [0, 0.06, 0], [0, 0.08, 0], [0.3, 0.04, 0.24]),
-    part(box(), 0xf2f2f2, [0, 0.1, 0], [0, -0.06, 0], [0.3, 0.04, 0.24]),
-    part(box(), 0xd0d0d0, [0, 0.122, 0.09], [0, -0.06, 0], [0.12, 0.006, 0.05]),
+    part(box(), 0x8a8f98, [0, 0.01, 0], [0, 0, 0], [0.18, 0.02, 0.1]),
+    part(cyl(0.008, 0.008, 0.36, 4), 0x8a8f98, [0, 0.19, -0.02]),
+    part(box(), 0x3a7bd5, [0, 0.235, 0], [0, 0, 0], [0.2, 0.22, 0.03]),
+    part(box(), 0x3a7bd5, [-0.135, 0.31, 0], [0, 0, 0.55], [0.1, 0.07, 0.028]),
+    part(box(), 0x3a7bd5, [0.135, 0.31, 0], [0, 0, -0.55], [0.1, 0.07, 0.028]),
+    part(box(), WHITE, [0, 0.338, 0.002], [0, 0, 0], [0.07, 0.016, 0.032]),
   ],
   // "Khác": hộp quà có ruy băng và nơ.
   other: () => [

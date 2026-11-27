@@ -2737,7 +2737,7 @@ git commit -m "Chợ: giỏ hàng một sạp, đặt hàng, màn hình VietQR c
 
 **Files:** Tạo `client/src/seller/orders.ts`, `client/src/seller/revenue.ts`, `client/src/seller/payment.ts`. Sửa `client/src/seller/app.ts`.
 
-- [ ] **Step 1: Tạo tab Đơn hàng `client/src/seller/orders.ts`**
+- [x] **Step 1: Tạo tab Đơn hàng `client/src/seller/orders.ts`**
 
 ```ts
 import { useEffect, useMemo, useState } from "preact/hooks";
@@ -2787,7 +2787,7 @@ export function SellerOrdersTab(p: { baseTitle: string }) {
 }
 ```
 
-- [ ] **Step 2: Tạo tab Doanh thu (kèm sửa kho) `client/src/seller/revenue.ts`**
+- [x] **Step 2: Tạo tab Doanh thu (kèm sửa kho) `client/src/seller/revenue.ts`**
 
 ```ts
 import { useEffect, useState } from "preact/hooks";
@@ -2844,7 +2844,7 @@ export function SellerRevenueTab() {
 }
 ```
 
-- [ ] **Step 3: Tạo tab Thanh toán `client/src/seller/payment.ts`**
+- [x] **Step 3: Tạo tab Thanh toán `client/src/seller/payment.ts`**
 
 ```ts
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -2918,7 +2918,7 @@ export function SellerPaymentTab() {
 }
 ```
 
-- [ ] **Step 4: Gắn ba tab vào `client/src/seller/app.ts`**
+- [x] **Step 4: Gắn ba tab vào `client/src/seller/app.ts`**
 
 Thêm import:
 
@@ -2946,7 +2946,7 @@ Trong hàm chọn view của trang người bán, thêm ba case:
 
 Đặt tab mặc định là `"orders"`, để người bán mở trang là thấy ngay đơn cần xử lý.
 
-- [ ] **Step 5: Typecheck, build, thử trên trình duyệt**
+- [x] **Step 5: Typecheck, build, thử trên trình duyệt**
 
 Run: `npm run typecheck && npm run build`
 Expected: không lỗi
@@ -2956,7 +2956,7 @@ Thử thủ công bằng tài khoản người bán:
 - **Doanh thu**: sửa "Còn bán được" của một món rồi Lưu. Mở popup hoặc gọi `/api/stalls/<id>/stock` để thấy số mới.
 - **Đơn hàng**: dùng tài khoản khác đặt hàng. Trong ≤ 15 giây, đơn hiện ra và tiêu đề tab đổi thành `(1) Quản lý sạp`.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add client/src/seller
@@ -2971,7 +2971,7 @@ git commit -m "Người bán: tab Đơn hàng (tự làm mới), Doanh thu + s�
 
 **Files:** Sửa `client/src/stallPopup.ts`
 
-- [ ] **Step 1: Thay nút "Sắp có" bằng `buyButton`**
+- [x] **Step 1: Thay nút "Sắp có" bằng `buyButton`**
 
 Thêm import:
 
@@ -2987,17 +2987,17 @@ const buy = buyButton({ id: stall.id, name: stall.name }, { id: product.id, name
 
 Gắn `buy` vào đúng chỗ nút cũ nằm, ví dụ `footer.append(buy)`. `stall` là `StallDetail` và `product` là `ProductView` mà popup đang hiển thị. Khi bấm ‹ › sang sản phẩm khác, gọi lại `buyButton` cho sản phẩm mới.
 
-- [ ] **Step 2: Popup dùng chung khóa phím**
+- [x] **Step 2: Popup dùng chung khóa phím**
 
 Nếu popup chưa dùng `lockUi`: lúc mở popup gọi `const unlock = lockUi();` (import từ `./uiLock.ts`), lúc đóng gọi `unlock()`. Nhờ đó chợ không nhận phím di chuyển trong cả popup lẫn modal giỏ hàng.
 
-- [ ] **Step 3: Thử trên trình duyệt**
+- [x] **Step 3: Thử trên trình duyệt**
 
 - Click một món trên quầy → popup hiện "Còn N" và hai nút. Món có kho 0 hiện "Hết hàng", hai nút bị khóa.
 - Bấm **Mua ngay** → modal giỏ hàng mở (popup sản phẩm tự đóng vì chỉ có một modal mở tại một thời điểm, hoặc nằm dưới modal nếu popup dùng hệ riêng).
 - Thêm món của sạp B khi giỏ đang có món của sạp A → hộp xác nhận "Giỏ đang có hàng của sạp…".
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add client/src/stallPopup.ts

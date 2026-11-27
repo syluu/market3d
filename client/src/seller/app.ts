@@ -8,16 +8,22 @@ import { StallTab } from "./stall.ts";
 import { ProductsTab } from "./products.ts";
 import { MenuTab } from "./menu.ts";
 import { BannerTab } from "./banner.ts";
+import { SellerOrdersTab } from "./orders.ts";
+import { SellerRevenueTab } from "./revenue.ts";
+import { SellerPaymentTab } from "./payment.ts";
 
-type Tab = "stall" | "products" | "menu" | "banner";
-const TABS: [Tab, string][] = [["stall", "Sạp của tôi"], ["products", "Sản phẩm"], ["menu", "Menu"], ["banner", "Banner"]];
+type Tab = "orders" | "stall" | "products" | "menu" | "banner" | "revenue" | "payment";
+const TABS: [Tab, string][] = [
+  ["orders", "Đơn hàng"], ["stall", "Sạp của tôi"], ["products", "Sản phẩm"], ["menu", "Menu"], ["banner", "Banner"],
+  ["revenue", "Doanh thu"], ["payment", "Thanh toán"],
+];
 
 export function App(p: { imageBase: string }) {
   // undefined = đang tải, null = chưa đăng nhập
   const [me, setMe] = useState<MeView | null | undefined>(undefined);
   const [data, setData] = useState<SellerView | null>(null);
   const [err, setErr] = useState("");
-  const [tab, setTab] = useState<Tab>("products");
+  const [tab, setTab] = useState<Tab>("orders");
 
   useEffect(() => {
     const refresh = () => { void getMe().then(setMe); };
@@ -58,13 +64,19 @@ export function App(p: { imageBase: string }) {
     </main>`;
   }
 
+  const BASE_TITLE = "Quản lý sạp – Chợ 3D";
   const view = (t: Tab) => {
+    // ba tab này không cần dữ liệu sạp nên hiện ngay
+    if (t === "orders") return html`<${SellerOrdersTab} baseTitle=${BASE_TITLE} />`;
+    if (t === "revenue") return html`<${SellerRevenueTab} />`;
+    if (t === "payment") return html`<${SellerPaymentTab} />`;
     if (!data) return html`<p class="muted">Đang tải…</p>`;
     switch (t) {
       case "stall": return html`<${StallTab} data=${data} />`;
       case "products": return html`<${ProductsTab} data=${data} imageBase=${p.imageBase} reload=${reload} />`;
       case "menu": return html`<${MenuTab} data=${data} imageBase=${p.imageBase} reload=${reload} />`;
       case "banner": return html`<${BannerTab} data=${data} imageBase=${p.imageBase} reload=${reload} />`;
+      default: return null;
     }
   };
 

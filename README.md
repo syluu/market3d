@@ -123,6 +123,7 @@ Repo có sẵn `render.yaml`. Chỉ cần **một** web service: server Node v�
 
 Người bán đăng nhập Google bằng đúng email mà admin đã gán cho sạp. Thanh trên cùng của chợ có nút **Quản lý sạp**, chỉ hiện với tài khoản đang có sạp. Trang gồm:
 
+- **Đơn hàng:** đơn của sạp, tự làm mới mỗi 15 giây; tiêu đề tab trình duyệt hiện số đơn đang mở. Có nút **Đã nhận tiền**, **Đã giao**, **Huỷ**.
 - **Sạp của tôi:** tên sạp, mã ô, số sản phẩm, nút Vào chợ. Tên sạp, ô và màu mái do admin đặt.
 - **Sản phẩm:** thêm, sửa, xóa; nút ↑ ↓ để sắp xếp. Mỗi sản phẩm gồm:
   - tên (≤ 80 ký tự), giá (đồng), mô tả (≤ 2000 ký tự), loại;
@@ -130,6 +131,8 @@ Người bán đăng nhập Google bằng đúng email mà admin đã gán cho s
   - ô **Bày trên quầy** (tối đa 5 món mỗi sạp).
 - **Menu:** tối đa 5 ảnh. Người mua xem khi bấm vào bảng menu ở sạp.
 - **Banner:** một ảnh quảng cáo, cắt giữa theo tỉ lệ 2:1. Admin duyệt rồi mới hiện trong chợ. Trang hiện banner đang hiện, bản chờ duyệt và lý do nếu bị từ chối; có nút **Hủy yêu cầu**, **Gỡ banner** và **Đã hiểu**.
+- **Doanh thu:** doanh thu theo ngày và theo sản phẩm; sửa số **Còn bán được** của từng món.
+- **Thanh toán:** khai tài khoản ngân hàng nhận tiền, xem trước mã VietQR.
 
 Ảnh được nén ngay trên trình duyệt thành WebP (1600 px và 400 px), rồi upload thẳng lên Supabase Storage qua signed URL. Server chỉ kiểm tra file rồi ghi vào DB. Server cần `SUPABASE_SERVICE_ROLE_KEY` (xem [`docs/supabase-setup.md`](docs/supabase-setup.md) mục 4); thiếu khóa thì vẫn sửa được sản phẩm nhưng không upload được ảnh. Mỗi 24 giờ server xóa ảnh đã upload mà không gắn với sản phẩm, menu hay banner nào; đặt `IMAGE_CLEANUP=0` để tắt.
 
@@ -188,7 +191,6 @@ Người bán đăng nhập Google bằng đúng email mà admin đã gán cho s
 - Người bán khai **tài khoản nhận tiền** ở `/seller` → tab Thanh toán (quét thử QR xem trước để chắc đúng tên). Khi thấy tiền có đúng mã đơn trong app ngân hàng thì bấm **Đã nhận tiền** ở tab Đơn hàng.
 - Tiền vào thẳng tài khoản người bán; server không giữ tiền. Admin xem và xử lý mọi đơn ở `/admin` → Đơn hàng (xuất CSV), và xem doanh thu ở tab Doanh thu.
 - Tồn kho mặc định là 0: người bán nhập "Còn bán được" ở tab Doanh thu.
-- Trang /seller (tab Thanh toán, Đơn hàng, Doanh thu) có sau bước 3; trước đó admin xử lý đơn ở /admin.
 
 ## Cấu trúc
 

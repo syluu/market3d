@@ -72,6 +72,9 @@ export class NameLabels {
       const sig = `${style}|${p.name}`;
       if (sl.drawn !== sig) { this.draw(sl, p.name, style); sl.drawn = sig; } // chữ đổi (vd. thêm "· Chủ sạp") → vẽ lại
       sl.s.sprite.visible = true;
+      // Nhãn người ngồi và bảng "đang dạo" nằm sau biển tên sạp (1.9–3.0 m) nhìn từ camera sau lưng:
+      // vẽ đè lên (bỏ depth test), nếu không sẽ bị biển che gần hết.
+      sl.s.sprite.material.depthTest = p.y === undefined;
       sl.s.sprite.position.set(p.x, p.y ?? LABEL_Y, p.z);
     }
   }

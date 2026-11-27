@@ -57,7 +57,9 @@ const server = defineServer({
     app.get("/healthz", async (_req, res) => {
       let db: "ok" | "down" | "off" = "off";
       if (sql) {
-        try { await sql`select 1`; db = "ok"; } catch { db = "down"; }
+        // Tối đa 2 giây: health check của Render không được treo theo DB.
+        const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 2000).unref());
+        try { await Promise.race([sql`select 1`, timeout]); db = "ok"; } catch { db = "down"; }
       }
       res.json({ ok: true, db, ccu: await ccu(), uptimeS: Math.round((Date.now() - startedAt) / 1000) });
     });

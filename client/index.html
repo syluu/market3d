@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Chợ 3D – Prototype</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+  <div id="app"></div>
+
+  <header class="topbar">
+    <div class="brand">CHỢ<span>3D</span></div>
+    <div class="status"><span class="dot" id="connDot"></span><span id="connText">Đang kết nối…</span> · <b id="ccu">0</b> người đang dạo</div>
+    <div class="avatar-badge" id="meBadge">?</div>
+  </header>
+
+  <div class="where"><small>Bạn đang ở</small><b id="where">Đầu dãy</b></div>
+
+  <aside class="perf" id="perf">
+    <div class="perf-head">Độ mượt <button id="perfToggle" type="button" aria-label="Thu gọn">–</button></div>
+    <dl id="perfBody">
+      <dt>FPS</dt><dd id="pFps">-</dd>
+      <dt>Frame p95</dt><dd id="pFrame">-</dd>
+      <dt>Draw calls</dt><dd id="pCalls">-</dd>
+      <dt>Tam giác</dt><dd id="pTris">-</dd>
+      <dt>Ping</dt><dd id="pPing">-</dd>
+      <dt>Người hiển thị</dt><dd id="pPlayers">-</dd>
+      <dt>Mạng vào</dt><dd id="pNet">-</dd>
+      <dt>Chất lượng</dt><dd><button id="qBtn" type="button">Cao</button></dd>
+    </dl>
+  </aside>
+
+  <form class="chat" id="chatForm" autocomplete="off">
+    <input id="chatInput" maxlength="120" placeholder="Nói với người đứng gần (Enter)" />
+  </form>
+  <div class="chatlog" id="chatLog"></div>
+
+  <div class="hint" id="hint">WASD / phím mũi tên để đi · Chạm/nhấp vào mặt đất để đi tới · Kéo để xoay camera</div>
+
+  <div class="join" id="join">
+    <form id="joinForm" class="join-card" autocomplete="off">
+      <h1>Vào chợ</h1>
+      <p>Prototype chợ 3D low‑poly — đồng bộ nhiều người qua Colyseus.</p>
+      <input id="nameInput" maxlength="24" placeholder="Tên của bạn" required />
+      <button type="submit">Đi dạo</button>
+      <p class="err" id="joinErr"></p>
+    </form>
+  </div>
+
+  <script type="module" src="./src/main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chợ 3D – Stack &amp; Lưu ý</title>
+<meta name="description" content="Stack công nghệ đề xuất, lưu ý trước/trong khi làm và cập nhật công nghệ mới (11/2026) cho website chợ online 3D hỗ trợ ~100 người cùng lúc.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f7f5f1; --surface:#ffffff; --surface-2:#f1eee8; --text:#1f1d1a; --muted:#6b665e; --line:#e3ded5;
+  --accent:#e2643a; --accent-soft:#fde9e1; --blue:#2f6fd6; --blue-soft:#e4edfb;
+  --ok:#1f8a54; --ok-soft:#e1f3e9; --warn:#b7791f; --warn-soft:#fbf0dc; --no:#7a7570; --no-soft:#eeebe6; --bad:#c0392b; --bad-soft:#fbe4e1;
+  --code-bg:#1e1d1b; --code-text:#f1ede6;
+  --radius:12px; --shadow:0 1px 2px rgba(0,0,0,.04),0 4px 16px rgba(0,0,0,.04);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#151412; --surface:#1d1c19; --surface-2:#25231f; --text:#ece8e1; --muted:#a39d93; --line:#34312c;
+    --accent:#f08158; --accent-soft:#3a2219; --blue:#7aa7f0; --blue-soft:#1b2a44;
+    --ok:#5cc98f; --ok-soft:#173226; --warn:#e3b05a; --warn-soft:#3a2d15; --no:#aaa49c; --no-soft:#2b2925; --bad:#ef7a6c; --bad-soft:#3d1d19;
+    --code-bg:#0f0e0d; --shadow:none;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#151412; --surface:#1d1c19; --surface-2:#25231f; --text:#ece8e1; --muted:#a39d93; --line:#34312c;
+  --accent:#f08158; --accent-soft:#3a2219; --blue:#7aa7f0; --blue-soft:#1b2a44;
+  --ok:#5cc98f; --ok-soft:#173226; --warn:#e3b05a; --warn-soft:#3a2d15; --no:#aaa49c; --no-soft:#2b2925; --bad:#ef7a6c; --bad-soft:#3d1d19;
+  --code-bg:#0f0e0d; --shadow:none;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:15.5px/1.65 "Be Vietnam Pro",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--blue);text-underline-offset:2px}
+code,pre{font-family:"JetBrains Mono",ui-monospace,monospace}
+code{font-size:.86em;background:var(--surface-2);padding:.1em .35em;border-radius:5px}
+.wrap{max-width:1180px;margin:0 auto;padding:0 16px;display:grid;grid-template-columns:220px 1fr;gap:40px}
+@media (max-width:900px){.wrap{grid-template-columns:1fr;gap:0}.toc{display:none}}
+header.hero{max-width:1180px;margin:0 auto;padding:48px 16px 28px}
+.eyebrow{font-size:12.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);font-weight:600}
+h1{font-size:clamp(28px,4.5vw,40px);line-height:1.2;margin:.3em 0 .4em;letter-spacing:-.02em}
+.lede{color:var(--muted);max-width:760px;font-size:16.5px;margin:0}
+.meta{margin-top:18px;display:flex;flex-wrap:wrap;gap:8px}
+.chip{font-size:12.5px;padding:4px 10px;border-radius:999px;background:var(--surface);border:1px solid var(--line);color:var(--muted)}
+.toc{position:sticky;top:20px;align-self:start;padding-top:8px;font-size:13.5px}
+.toc strong{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin-bottom:8px}
+.toc a{display:block;color:var(--muted);text-decoration:none;padding:5px 0 5px 12px;border-left:2px solid var(--line)}
+.toc a:hover{color:var(--text);border-left-color:var(--accent)}
+main{min-width:0;padding-bottom:80px}
+section{margin:0 0 56px;scroll-margin-top:16px}
+h2{font-size:23px;letter-spacing:-.01em;margin:0 0 6px;display:flex;align-items:baseline;gap:10px}
+h2 .n{font-size:13px;color:var(--accent);font-weight:700;font-family:"JetBrains Mono",monospace}
+h3{font-size:17px;margin:26px 0 8px}
+.sub{color:var(--muted);margin:0 0 20px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;box-shadow:var(--shadow)}
+.grid{display:grid;gap:14px}
+.g2{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.g3{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.stack-item .layer{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}
+.stack-item .tech{font-weight:600;font-size:16px;margin:4px 0 6px}
+.stack-item p{margin:0;color:var(--muted);font-size:14px}
+.callout{border-left:3px solid var(--accent);background:var(--accent-soft);padding:14px 18px;border-radius:0 var(--radius) var(--radius) 0;margin:18px 0}
+.callout.blue{border-left-color:var(--blue);background:var(--blue-soft)}
+.callout.bad{border-left-color:var(--bad);background:var(--bad-soft)}
+.callout p{margin:0}
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th,td{text-align:left;padding:11px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:var(--surface-2);font-weight:600;font-size:13px;white-space:nowrap}
+tr:last-child td{border-bottom:none}
+td:first-child{font-weight:500}
+pre.diagram{background:var(--code-bg);color:var(--code-text);padding:18px 20px;border-radius:var(--radius);overflow-x:auto;font-size:13px;line-height:1.55;margin:0}
+.lag3 .card h3{margin-top:0;display:flex;align-items:center;gap:8px}
+.lag3 .num{width:26px;height:26px;border-radius:50%;background:var(--accent);color:#fff;display:inline-grid;place-items:center;font-size:13px;font-weight:700}
+.checklist{list-style:none;padding:0;margin:0}
+.checklist li{padding:10px 0 10px 30px;border-bottom:1px dashed var(--line);position:relative}
+.checklist li:last-child{border-bottom:none}
+.checklist li::before{content:"";position:absolute;left:4px;top:15px;width:14px;height:14px;border:2px solid var(--accent);border-radius:4px}
+.checklist b{font-weight:600}
+.badge{display:inline-block;font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;white-space:nowrap}
+.b-ok{background:var(--ok-soft);color:var(--ok)}
+.b-warn{background:var(--warn-soft);color:var(--warn)}
+.b-no{background:var(--no-soft);color:var(--no)}
+.b-bad{background:var(--bad-soft);color:var(--bad)}
+.new-card{display:flex;flex-direction:column;gap:10px}
+.new-card header{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.new-card h3{margin:0;font-size:16.5px}
+.new-card .what{color:var(--muted);font-size:14px;margin:0}
+.pc{display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:14px}
+@media (max-width:560px){.pc{grid-template-columns:1fr}}
+.pc ul{margin:4px 0 0;padding-left:18px}
+.pc li{margin:3px 0}
+.pc .lbl{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+.pc .pro .lbl{color:var(--ok)}
+.pc .con .lbl{color:var(--bad)}
+.rec{font-size:14px;background:var(--surface-2);border-radius:8px;padding:10px 12px}
+.rec b{color:var(--accent)}
+.legend{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 18px;font-size:13px;color:var(--muted);align-items:center}
+.src{font-size:13.5px;columns:2 300px;column-gap:28px}
+.src li{margin:4px 0;break-inside:avoid}
+.diff-old{text-decoration:line-through;color:var(--muted)}
+.theme-btn{position:fixed;right:16px;bottom:16px;border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:999px;padding:8px 14px;font:inherit;font-size:13px;cursor:pointer;box-shadow:var(--shadow)}
+footer{color:var(--muted);font-size:13px;border-top:1px solid var(--line);padding-top:18px}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="eyebrow">Tài liệu kỹ thuật · Chợ online 3D</div>
+  <h1>Stack đề xuất &amp; lưu ý cho chợ 3D ~100 người cùng lúc</h1>
+  <p class="lede">Phong cách low‑poly đơn giản (sạp hàng, avatar chibi, chat gần). Mục tiêu: 100 người online đồng thời, ≥ 30 FPS trên laptop văn phòng và điện thoại tầm trung, nhân vật di chuyển mượt, không "nhảy cóc".</p>
+  <div class="meta">
+    <span class="chip">Cập nhật: 27/11/2026</span>
+    <span class="chip">Quy mô: ~100 CCU</span>
+    <span class="chip">Có phần research công nghệ mới</span>
+  </div>
+</header>
+
+<div class="wrap">
+  <nav class="toc" aria-label="Mục lục">
+    <strong>Mục lục</strong>
+    <a href="#tomtat">1. Stack đề xuất</a>
+    <a href="#lag">2. Ba nguồn gây lag</a>
+    <a href="#client">3. Render 3D phía client</a>
+    <a href="#network">4. Mạng realtime</a>
+    <a href="#arch">5. Kiến trúc</a>
+    <a href="#server">6. Server &amp; chi phí</a>
+    <a href="#truoc">7. Lưu ý TRƯỚC khi làm</a>
+    <a href="#trong">8. Lưu ý TRONG khi làm</a>
+    <a href="#moi">9. Công nghệ mới (research)</a>
+    <a href="#final">10. Stack cập nhật cuối</a>
+    <a href="#nguon">11. Nguồn tham khảo</a>
+  </nav>
+
+  <main>
+
+  <!-- 1 -->
+  <section id="tomtat">
+    <h2><span class="n">01</span>Stack đề xuất</h2>
+    <p class="sub">Gọn, phổ biến, nhiều tài liệu. Đủ cho 100 người trên một VPS.</p>
+    <div class="grid g3">
+      <div class="card stack-item"><div class="layer">Frontend / 3D</div><div class="tech">Next.js + React Three Fiber + drei</div><p>Three.js bọc trong React, nhiều helper sẵn (instancing, LOD, PerformanceMonitor, text).</p></div>
+      <div class="card stack-item"><div class="layer">Realtime</div><div class="tech">Colyseus (Node.js, WebSocket)</div><p>Room, đồng bộ state nhị phân, delta, reconnect. Một room 100 người là trường hợp nó làm tốt.</p></div>
+      <div class="card stack-item"><div class="layer">API nghiệp vụ</div><div class="tech">NestJS hoặc Next.js API</div><p>CRUD: sạp, món đang bán, tin nhắn, bản đồ, giờ mở chợ. Tách hẳn khỏi game server.</p></div>
+      <div class="card stack-item"><div class="layer">Dữ liệu</div><div class="tech">PostgreSQL + Redis</div><p>Postgres cho dữ liệu chính; Redis cho presence ("5 người đang dạo"), pub/sub, cache.</p></div>
+      <div class="card stack-item"><div class="layer">Asset / ảnh</div><div class="tech">Cloudflare R2 + CDN</div><p>GLB, texture, ảnh sản phẩm đi qua CDN, không qua server gốc.</p></div>
+      <div class="card stack-item"><div class="layer">Hạ tầng</div><div class="tech">1 VPS 4 vCPU / 8 GB (VN/SG)</div><p>Docker Compose; khoảng $40–80/tháng giai đoạn đầu.</p></div>
+    </div>
+  </section>
+
+  <!-- 2 -->
+  <section id="lag">
+    <h2><span class="n">02</span>Ba nguồn gây giật lag</h2>
+    <p class="sub">Với 100 người, server gần như không phải nút thắt. Hai nguồn đầu mới là chỗ tốn công.</p>
+    <div class="grid g3 lag3">
+      <div class="card"><h3><span class="num">1</span>Render client</h3><p>Trình duyệt vẽ không nổi: quá nhiều draw call, bóng đổ realtime, 100 nhân vật có xương cùng animate, 100 bảng tên HTML.</p></div>
+      <div class="card"><h3><span class="num">2</span>Mạng realtime</h3><p>Nhân vật người khác giật, nhảy cóc: gửi quá dày/quá to, không nội suy, không dự đoán chuyển động của chính mình.</p></div>
+      <div class="card"><h3><span class="num">3</span>Tải trang</h3><p>Lúc chợ mở, 100 người cùng tải 15 MB asset = 1.5 GB từ server gốc. Đây mới là thứ dễ làm "sập".</p></div>
+    </div>
+  </section>
+
+  <!-- 3 -->
+  <section id="client">
+    <h2><span class="n">03</span>Render 3D phía client</h2>
+    <p class="sub">Ngân sách mục tiêu: &lt; 150 draw call, &lt; 300k tam giác hiển thị, tổng asset &lt; 15 MB.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Vấn đề</th><th>Cách xử lý</th></tr></thead>
+      <tbody>
+        <tr><td>Sạp, cây, đèn lặp lại hàng trăm lần</td><td><b>InstancedMesh</b> (hoặc InstancedMesh2, xem mục 9) — mỗi loại vật thể 1 draw call.</td></tr>
+        <tr><td>Ánh sáng, bóng đổ</td><td><b>Bake lighting</b> trong Blender vào texture. Chỉ bóng realtime cho nhân vật mình, hoặc bóng giả (blob shadow).</td></tr>
+        <tr><td>100 nhân vật có xương</td><td>1 mesh + 1 material mỗi avatar. <b>Chỉ animate 20–30 người gần nhất</b>, người xa cập nhật thưa hơn (cách khung hình) hoặc LOD/ẩn.</td></tr>
+        <tr><td>Bảng tên bằng thẻ HTML</td><td>Dùng <code>troika-three-text</code> hoặc sprite từ canvas; chỉ hiện tên người ở gần.</td></tr>
+        <tr><td>Biển tên sạp</td><td>Vẽ chữ vào canvas → texture; gộp nhiều biển vào một <b>texture atlas</b>.</td></tr>
+        <tr><td>Tải lâu</td><td>GLB nén <b>Draco/Meshopt</b>, texture <b>KTX2</b> (dùng <code>gltf-transform</code>). Lazy‑load các dãy ở xa.</td></tr>
+        <tr><td>Máy yếu, điện thoại</td><td>Giới hạn <code>dpr</code> tối đa 1.5; <code>PerformanceMonitor</code> của drei tự hạ chất lượng khi FPS tụt.</td></tr>
+        <tr><td>Va chạm khi đi lại</td><td>Không cần physics engine đầy đủ: collider hình hộp đơn giản hoặc <code>three-mesh-bvh</code>; nếu cần thì <code>@react-three/rapier</code>.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <!-- 4 -->
+  <section id="network">
+    <h2><span class="n">04</span>Mạng realtime</h2>
+    <p class="sub">Server làm chủ (authoritative), client nội suy và dự đoán.</p>
+    <ul class="checklist">
+      <li><b>Tick 10–15 Hz</b> cho vị trí. Chợ không phải game bắn súng, không cần 60 Hz.</li>
+      <li><b>Interpolation</b>: hiển thị người khác trễ ~100 ms, nội suy giữa 2 gói tin → mượt dù mạng chập chờn.</li>
+      <li><b>Client‑side prediction</b>: nhân vật của mình đi ngay khi bấm phím, server chỉ sửa khi lệch.</li>
+      <li><b>Nén dữ liệu</b>: chỉ gửi <code>x, z, góc, trạng thái</code>, lượng tử hóa int16 → ~8–12 byte/người.</li>
+      <li><b>Interest management (AOI)</b>: chỉ gửi người trong bán kính ~30 m hoặc cùng "dãy". Chat "nói với người đứng gần" lọc khoảng cách trên server.</li>
+      <li><b>Rate limit</b> tin nhắn từ client, kiểm tra tốc độ di chuyển hợp lệ trên server (chống hack/teleport).</li>
+    </ul>
+    <div class="callout blue"><p><b>Ước tính băng thông.</b> Không lọc: 100 × 99 × 15 Hz × 12 B ≈ <b>18 KB/s mỗi người</b>, tổng chiều ra ~15 Mbps — vẫn chịu được. Có AOI (thấy ~20 người): còn <b>~4 KB/s mỗi người</b>, chạy được cả trên 4G yếu.</p></div>
+  </section>
+
+  <!-- 5 -->
+  <section id="arch">
+    <h2><span class="n">05</span>Kiến trúc</h2>
+    <p class="sub">Nguyên tắc: tách luồng realtime ra khỏi luồng nghiệp vụ; asset nặng luôn đi qua CDN.</p>
+<pre class="diagram">           ┌──────── CDN (Cloudflare R2) ──────────┐
+Browser ───┤  model GLB, texture KTX2, ảnh sản phẩm│  ← phần nặng nhất, KHÔNG qua server gốc
+           └───────────────────────────────────────┘
+   │  WebSocket: vị trí, chat gần, emote
+   ├──────────► Colyseus game server ───┐
+   │                                     ├──► Redis (presence, pub/sub, đếm người đang dạo)
+   │  HTTPS (REST)                       │
+   └──────────► API (NestJS/Next.js) ────┴──► PostgreSQL (user, sạp, sản phẩm, tin nhắn, giờ mở chợ)
+
+   (Giai đoạn 2)  Browser ⇄ LiveKit SFU : voice chat gần (proximity voice)</pre>
+  </section>
+
+  <!-- 6 -->
+  <section id="server">
+    <h2><span class="n">06</span>Server &amp; chi phí</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Thành phần</th><th>Cấu hình</th></tr></thead>
+      <tbody>
+        <tr><td>Game server (Colyseus)</td><td>2 vCPU, 2–4 GB RAM. 100 người thực tế chỉ dùng ~10–20% CPU.</td></tr>
+        <tr><td>API + PostgreSQL + Redis</td><td>2 vCPU, 4 GB RAM.</td></tr>
+        <tr><td><b>Gộp chung 1 VPS (giai đoạn đầu)</b></td><td><b>4 vCPU, 8 GB RAM, SSD 80 GB, băng thông ≥ 100 Mbps.</b></td></tr>
+        <tr><td>Vị trí</td><td>Việt Nam hoặc Singapore (ping &lt; 50 ms): Viettel IDC, VNG Cloud, BizFly, Vultr/DigitalOcean/AWS Singapore.</td></tr>
+        <tr><td>Chi phí</td><td>~$40–80/tháng + CDN gần như miễn phí với Cloudflare R2 (không tính phí egress).</td></tr>
+        <tr><td>Mở rộng 500–1000 người</td><td>Chia nhiều room (mỗi dãy hàng 1 room, hoặc "Chợ 1, Chợ 2"); Colyseus chạy nhiều process với Redis presence/driver.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <!-- 7 -->
+  <section id="truoc">
+    <h2><span class="n">07</span>Lưu ý TRƯỚC khi làm</h2>
+    <p class="sub">Những quyết định đắt nếu sửa muộn.</p>
+    <ul class="checklist">
+      <li><b>Chốt ngân sách hiệu năng</b> (draw call, số tam giác, dung lượng asset, FPS tối thiểu) và <b>thiết bị mục tiêu</b> (laptop GPU tích hợp, Android tầm trung, iPhone đời nào) ngay từ đầu.</li>
+      <li><b>Chốt phong cách &amp; pipeline art</b>: low‑poly, palette màu cố định, texture atlas dùng chung. Quy định poly budget cho từng loại asset (sạp, cây, avatar).</li>
+      <li><b>Không phụ thuộc dịch vụ avatar bên ngoài</b>: Ready Player Me đã đóng API ngày 31/01/2026. Ưu tiên avatar modular tự làm (thân + tóc + áo + màu) — nhẹ và đúng style như ảnh mẫu.</li>
+      <li><b>Thiết kế map theo "dãy/khu"</b> ngay từ đầu — vừa là UX (Dãy Laptop, Dãy Điện thoại), vừa là ranh giới AOI / chia room khi mở rộng.</li>
+      <li><b>Có bản 2D song song</b> cho danh sách sạp/sản phẩm: SEO (Google không đọc được cảnh 3D), người dùng máy yếu, và chia sẻ link sản phẩm.</li>
+      <li><b>Pháp lý TMĐT tại Việt Nam</b>: website có chức năng cho nhiều người bán thường thuộc diện sàn TMĐT — cần kiểm tra thủ tục đăng ký/thông báo với Bộ Công Thương, điều khoản sử dụng, chính sách bảo vệ dữ liệu cá nhân.</li>
+      <li><b>Kiểm duyệt nội dung</b>: chat gần, tên sạp, ảnh sản phẩm — cần filter từ cấm, báo cáo vi phạm, chặn người dùng.</li>
+      <li><b>Điều khiển trên mobile</b>: joystick ảo, chạm để đi tới, camera đơn giản — thiết kế sớm, không để cuối.</li>
+      <li><b>Tránh vendor lock‑in cho game server</b>: Hathora đã ngừng dịch vụ (05/05/2026). Viết game server có thể tự host bằng Docker.</li>
+    </ul>
+  </section>
+
+  <!-- 8 -->
+  <section id="trong">
+    <h2><span class="n">08</span>Lưu ý TRONG khi làm</h2>
+    <ul class="checklist">
+      <li><b>Đo hiệu năng liên tục</b>: bật <code>r3f-perf</code> / <code>stats-gl</code> trong bản dev; theo dõi draw call, FPS, bộ nhớ GPU sau mỗi tính năng mới.</li>
+      <li><b>Load test sớm với bot</b>: 100–150 bot đi lại ngẫu nhiên (<code>@colyseus/loadtest</code>), đo CPU, băng thông, thời gian mỗi tick.</li>
+      <li><b>Test trên thiết bị thật</b>: laptop GPU tích hợp + Android tầm trung + iPhone. Mục tiêu ≥ 30 FPS ở khu đông nhất.</li>
+      <li><b>Pipeline asset tự động</b>: script <code>gltf-transform</code> nén Draco/Meshopt + KTX2 trước khi upload; đặt tên file có hash để cache CDN lâu dài.</li>
+      <li><b>Server làm chủ</b>: client chỉ gửi input; server kiểm tra tốc độ, va chạm, rate limit chat.</li>
+      <li><b>Reconnect &amp; trạng thái</b>: rớt mạng 3–5 giây phải tự vào lại đúng chỗ, không mất giỏ/tin nhắn đang gõ.</li>
+      <li><b>Giám sát</b>: Sentry (lỗi client/server), Prometheus + Grafana hoặc tương đương (CPU, RAM, số CCU, tick time).</li>
+      <li><b>Hạ chất lượng có kiểm soát</b>: WebGPU → WebGL2 fallback; tắt bóng, giảm dpr, giảm bán kính hiển thị khi FPS thấp.</li>
+      <li><b>Backup DB hằng ngày</b> và có kịch bản rollback khi deploy.</li>
+    </ul>
+  </section>
+
+  <!-- 9 -->
+  <section id="moi">
+    <h2><span class="n">09</span>Công nghệ mới (research 11/2026)</h2>
+    <p class="sub">Những gì đã thay đổi so với stack "kinh điển", kèm ưu/nhược và đề xuất cụ thể cho dự án này.</p>
+    <div class="legend">
+      <span class="badge b-ok">Áp dụng ngay</span>
+      <span class="badge b-warn">Cân nhắc</span>
+      <span class="badge b-no">Chưa cần</span>
+      <span class="badge b-bad">Tránh / lưu ý</span>
+    </div>
+
+    <div class="grid g2">
+
+      <article class="card new-card">
+        <header><h3>Colyseus 0.18 (+ 0.17)</h3><span class="badge b-ok">Áp dụng ngay</span></header>
+        <p class="what">0.18 có sẵn client prediction + interpolation (<code>Predict.get(room, {mode:"lerp", delay:100})</code>), lag compensation, request/response, Schema 5.0, <code>@colyseus/database</code> (Drizzle ORM, Postgres/SQLite), <code>@colyseus/admin</code>. 0.17 thêm auto‑reconnect, <code>maxMessagesPerSecond</code> (rate limit), room inspector. Client đổi tên thành <code>@colyseus/sdk</code>.</p>
+        <div class="pc">
+          <div class="pro"><span class="lbl">Ưu</span><ul><li>Không phải tự viết prediction/interpolation</li><li>Rate limit, reconnect có sẵn</li><li>Bản cuối trước 1.0 → API khá ổn định</li></ul></div>
+          <div class="con"><span class="lbl">Nhược</span><ul><li>Tài liệu/ví dụ cộng đồng cho 0.18 còn ít</li><li>Nhiều tutorial cũ dùng <code>colyseus.js</code> không còn đúng</li></ul></div>
+        </div>
+        <div class="rec"><b>Đề xuất:</b> Bắt đầu thẳng với 0.18, dùng Predict API thay vì tự viết nội suy.</div>
+      </article>
+
+      <article class="card new-card">
+        <header><h3>Three.js WebGPURenderer + TSL</h3><span class="badge b-warn">Cân nhắc</span></header>
+        <p class="what">WebGPU đã có trên Chrome, Edge, Firefox và Safari 26+ (Baseline 01/2026). Three.js khuyên dùng WebGPURenderer từ r171, tự fallback về WebGL2.</p>
+        <div class="pc">
+          <div class="pro"><span class="lbl">Ưu</span><ul><li>Giảm chi phí CPU cho draw call → dư địa cho 100 avatar</li><li>Compute shader (ví dụ skinning/crowd trên GPU)</li><li>Fallback WebGL2 tự động</li></ul></div>
+          <div class="con"><span class="lbl">Nhược</span><ul><li>Post‑processing trong R3F còn vài edge case</li><li>Firefox Linux, iPhone đời cũ vẫn phải chạy WebGL2</li><li>Shader cũ (GLSL) phải viết lại bằng TSL</li></ul></div>
+        </div>
+        <div class="rec"><b>Đề xuất:</b> Cảnh low‑poly này WebGL2 là đủ. Dùng WebGPURenderer nếu không cần post‑processing phức tạp; luôn test cả nhánh fallback.</div>
+      </article>
+
+      <article class="card new-card">
+        <header><h3>InstancedMesh2 (@three.ez/instanced-mesh)</h3><span class="badge b-ok">Áp dụng ngay</span></header>
+        <p class="what">InstancedMesh nâng cao: frustum culling từng instance, LOD, BVH raycast, sắp xếp, ẩn/hiện, có hỗ trợ skinning.</p>
+        <div class="pc">
+          <div class="pro"><span class="lbl">Ưu</span><ul><li>Hàng trăm sạp/cây/đèn chỉ vài draw call mà vẫn cull được</li><li>Raycast nhanh khi click chọn sạp</li></ul></div>
+          <div class="con"><span class="lbl">Nhược</span><ul><li>Thư viện bên thứ ba, ít người duy trì</li><li>Skinning instanced vẫn phức tạp hơn SkinnedMesh thường</li></ul></div>
+        </div>
+        <div class="rec"><b>Đề xuất:</b> Dùng cho vật thể tĩnh lặp lại. Với avatar: bắt đầu bằng SkinnedMesh + giới hạn số người animate, cập nhật xen kẽ khung hình cho người xa (kỹ thuật "staggered update"); chỉ chuyển sang instanced skinning nếu profile cho thấy cần.</div>
+      </article>
+
+      <article class="card new-card">
+        <header><h3>AI tạo model 3D (Tripo, Meshy, Hunyuan3D, Sloyd)</h3><span class="badge b-warn">Cân nhắc</span></header>
+        <p class="what">Text/ảnh → model 3D trong vài giây–vài phút. Tripo mạnh về low‑poly sạch; Meshy có remesh/UV/rig/export; Hunyuan3D có thể tự host (kiểm tra giấy phép theo khu vực); Sloyd sinh prop low‑poly theo template.</p>
+        <div class="pc">
+          <div class="pro"><span class="lbl">Ưu</span><ul><li>Tạo nhanh prop phụ: đồ trên sạp, chậu cây, biển hiệu</li><li>Giảm chi phí thuê 3D artist giai đoạn MVP</li></ul></div>
+          <div class="con"><span class="lbl">Nhược</span><ul><li>Phong cách khó đồng nhất giữa các model</li><li>Topology/UV thường phải dọn lại trong Blender</li><li>Điều khoản thương mại khác nhau giữa các tool</li></ul></div>
+        </div>
+        <div class="rec"><b>Đề xuất:</b> Asset chính (sạp, avatar) làm tay hoặc mua pack low‑poly CC0 (Kenney, Quaternius); dùng AI cho prop phụ, rồi chạy qua <code>gltf-transform</code>.</div>
+      </article>
+
+      <article class="card new-card">
+        <header><h3>SpacetimeDB 2.x</h3><span class="badge b-warn">Cân nhắc</span></header>
+        <p class="what">Database kiêm server: logic nghiệp vụ chạy bên trong DB, client subscribe dữ liệu và nhận cập nhật realtime. Bản 2.0 (2026) mở rộng sang web app nói chung.</p>
+        <div class="pc">
+          <div class="pro"><span class="lbl">Ưu</span><ul><li>Gộp game server + DB + API thành một → ít hạ tầng</li><li>Dữ liệu sạp/tin nhắn/vị trí đồng bộ cùng một mô hình</li><li>Làm prototype multiplayer rất nhanh</li></ul></div>
+          <div class="con"><span class="lbl">Nhược</span><ul><li>Mô hình mới, ít người có kinh nghiệm, khó tuyển</li><li>Lock‑in cao, khó tách ra sau này</li><li>Hệ sinh thái tooling/BI kém PostgreSQL</li></ul></div>
+        </div>
+        <div class="rec"><b>Đề xuất:</b> Đáng thử khi team rất nhỏ muốn ra prototype nhanh. Với sản phẩm thương mại có thanh toán, báo cáo — giữ Colyseus + PostgreSQL.</div>
+      </article>
+
+      <article class="card new-card">
+        <header><h3>Cloudflare Durable Objects / PartyKit</h3><span class="badge b-warn">Cân nhắc</span></header>
+        <p class="what">Mỗi room là một Durable Object chạy trên edge Cloudflare, có WebSocket + SQLite riêng, ngủ đông khi trống. PartyKit (Cloudflare mua lại) là lớp tiện dụng phía trên.</p>
+        <div class="pc">
+          <div class="pro"><span class="lbl">Ưu</span><ul><li>Không quản lý server, tự scale theo room</li><li>Room trống gần như không tốn tiền (hibernation)</li><li>Cùng hệ với R2/CDN</li></ul></div>
+          <div class="con"><span class="lbl">Nhược</span><ul><li>Không có game loop/tick như Colyseus; tick liên tục làm mất lợi thế hibernation và tăng chi phí</li><li>Phải tự viết interpolation, schema, AOI</li><li>Phụ thuộc một nhà cung cấp</li></ul></div>
+        </div>
+        <div class="rec"><b>Đề xuất:</b> Hợp cho tin nhắn 1‑1, presence, thông báo. Đồng bộ vị trí 100 avatar vẫn nên dùng Colyseus.</div>
+      </article>
+
+      <article class="card new-card">
+        <header><h3>WebTransport</h3><span class="badge b-no">Chưa cần</span></header>
+        <p class="what">Truyền dữ liệu qua HTTP/3 (QUIC), có datagram không tin cậy kiểu UDP. Baseline 03/2026 (Safari 26.4).</p>
+        <div class="pc">
+          <div class="pro"><span class="lbl">Ưu</span><ul><li>Không bị head‑of‑line blocking → ít giật khi mất gói</li><li>Hợp với game cần độ trễ cực thấp</li></ul></div>
+          <div class="con"><span class="lbl">Nhược</span><ul><li>Thư viện server còn non, khác biệt giao thức giữa trình duyệt</li><li>Phụ thuộc phiên bản hệ điều hành (iOS cũ không có)</li><li>Hạ tầng proxy/CDN hỗ trợ chưa đều</li></ul></div>
+        </div>
+        <div class="rec"><b>Đề xuất:</b> Với tick 10–15 Hz và 100 người, WebSocket là đủ. Xem lại vào 2027.</div>
+      </article>
+
+      <article class="card new-card">
+        <header><h3>PlayCanvas (engine + editor)</h3><span class="badge b-no">Phương án thay thế</span></header>
+        <p class="what">Engine đầy đủ (MIT) với editor trực quan trên web, backend WebGL2/WebGPU.</p>
+        <div class="pc">
+          <div class="pro"><span class="lbl">Ưu</span><ul><li>Designer dựng cảnh bằng kéo thả, không cần code</li><li>Engine nhẹ, tối ưu tốt cho mobile</li></ul></div>
+          <div class="con"><span class="lbl">Nhược</span><ul><li>Editor cloud: dự án private cần gói trả phí</li><li>Không gắn với hệ sinh thái React/Next.js</li><li>Cộng đồng nhỏ hơn Three.js</li></ul></div>
+        </div>
+        <div class="rec"><b>Đề xuất:</b> Chỉ chọn nếu team có designer 3D muốn tự dựng chợ mà ít dev frontend. Mặc định vẫn R3F.</div>
+      </article>
+
+      <article class="card new-card">
+        <header><h3>LiveKit – voice chat gần (proximity voice)</h3><span class="badge b-warn">Giai đoạn 2</span></header>
+        <p class="what">SFU WebRTC mã nguồn mở. Mẫu kiến trúc đã có người làm: Colyseus giữ vị trí, LiveKit truyền âm thanh, âm lượng giảm theo khoảng cách (dự án mở PixelHub, Meetropolis).</p>
+        <div class="pc">
+          <div class="pro"><span class="lbl">Ưu</span><ul><li>Trả giá bằng giọng nói — rất "chợ"</li><li>Tự host được hoặc dùng LiveKit Cloud</li></ul></div>
+          <div class="con"><span class="lbl">Nhược</span><ul><li>Thêm một hạ tầng, băng thông audio đáng kể</li><li>Khó kiểm duyệt nội dung giọng nói</li><li>Không có SDK "proximity" chính thức — phải tự viết logic</li></ul></div>
+        </div>
+        <div class="rec"><b>Đề xuất:</b> Không đưa vào MVP. Thêm sau khi chat chữ ổn định, bắt đầu với gọi 1‑1 tại sạp.</div>
+      </article>
+
+      <article class="card new-card">
+        <header><h3>Thay đổi thị trường cần biết</h3><span class="badge b-bad">Lưu ý</span></header>
+        <p class="what">Một số dịch vụ phổ biến trong các tutorial cũ đã ngừng hoạt động.</p>
+        <div class="pc">
+          <div class="con" style="grid-column:1/-1"><span class="lbl">Đã ngừng</span><ul>
+            <li><b>Ready Player Me</b> — đóng API &amp; avatar creator ngày 31/01/2026 (sau khi Netflix mua lại). File GLB đã xuất vẫn dùng được. Thay thế: Avatar SDK (MetaPerson), VRoid/VRM, hoặc avatar tự làm.</li>
+            <li><b>Hathora</b> — ngừng hosting game server ngày 05/05/2026, khách hàng chuyển sang GameFabric (Nitrado). Thay thế: Edgegap, Colyseus Cloud, hoặc tự host.</li>
+            <li><b>Unity Multiplay</b> — ngừng 31/03/2026.</li>
+          </ul></div>
+        </div>
+        <div class="rec"><b>Đề xuất:</b> Mọi thành phần lõi phải tự host được bằng Docker; dịch vụ ngoài chỉ là tùy chọn.</div>
+      </article>
+
+    </div>
+  </section>
+
+  <!-- 10 -->
+  <section id="final">
+    <h2><span class="n">10</span>Stack cập nhật cuối cùng</h2>
+    <p class="sub">Sau khi đối chiếu với research ở mục 9.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Lớp</th><th>Lựa chọn</th><th>Thay đổi so với ban đầu</th></tr></thead>
+      <tbody>
+        <tr><td>3D client</td><td>Next.js + React Three Fiber + drei + Three.js</td><td>WebGL2 mặc định; WebGPURenderer là tùy chọn khi cần</td></tr>
+        <tr><td>Instancing</td><td><code>@three.ez/instanced-mesh</code> (InstancedMesh2)</td><td><b>Mới</b> — thay InstancedMesh thuần</td></tr>
+        <tr><td>Text 3D</td><td><code>troika-three-text</code></td><td>Giữ nguyên</td></tr>
+        <tr><td>Va chạm</td><td><code>three-mesh-bvh</code> (hoặc <code>@react-three/rapier</code> nếu cần vật lý)</td><td>Bổ sung</td></tr>
+        <tr><td>Realtime</td><td><b>Colyseus 0.18</b> + <code>@colyseus/sdk</code> (Predict API)</td><td><b>Nâng cấp</b> — bỏ tự viết interpolation</td></tr>
+        <tr><td>API nghiệp vụ</td><td>NestJS / Next.js API + Drizzle ORM</td><td>Drizzle dùng chung với <code>@colyseus/database</code></td></tr>
+        <tr><td>Dữ liệu</td><td>PostgreSQL + Redis</td><td>Giữ nguyên</td></tr>
+        <tr><td>Asset</td><td>Blender + gltf-transform (Draco/Meshopt, KTX2) + Cloudflare R2/CDN; prop phụ từ Tripo/Meshy</td><td>Bổ sung AI cho prop phụ</td></tr>
+        <tr><td>Avatar</td><td>Avatar modular low‑poly tự làm (base từ Quaternius/Kenney)</td><td><span class="diff-old">Ready Player Me</span> — đã đóng</td></tr>
+        <tr><td>Voice (GĐ2)</td><td>LiveKit</td><td><b>Mới</b> — tùy chọn</td></tr>
+        <tr><td>Giám sát</td><td>Sentry + Prometheus/Grafana</td><td>Bổ sung</td></tr>
+        <tr><td>Hạ tầng</td><td>1 VPS 4 vCPU / 8 GB ở VN/SG, Docker Compose</td><td>Giữ nguyên — tránh dịch vụ hosting game khóa vendor</td></tr>
+      </tbody>
+    </table></div>
+    <div class="callout"><p><b>Tóm lại:</b> Stack ban đầu vẫn đúng hướng. Hai nâng cấp có giá trị nhất là <b>Colyseus 0.18</b> (có sẵn prediction/interpolation) và <b>InstancedMesh2</b> (culling cho vật thể lặp). WebGPU, WebTransport, SpacetimeDB đáng theo dõi nhưng chưa cần cho quy mô 100 người.</p></div>
+  </section>
+
+  <!-- 11 -->
+  <section id="nguon">
+    <h2><span class="n">11</span>Nguồn tham khảo</h2>
+    <p class="sub">Phần lớn số liệu ở mục 9 lấy từ blog chính thức hoặc bài viết 2026; một số nguồn là của nhà cung cấp, nên kiểm chứng lại trước khi quyết định.</p>
+    <ul class="src">
+      <li><a href="https://colyseus.io/blog/colyseus-018-is-here/">Colyseus 0.18 is here</a></li>
+      <li><a href="https://colyseus.io/blog/colyseus-017-is-here/">Colyseus 0.17 is here</a></li>
+      <li><a href="https://docs.colyseus.io/netcode/client-prediction">Colyseus – Client Prediction</a></li>
+      <li><a href="https://docs.colyseus.io/migrating/0.18">Colyseus – Migrating to 0.18</a></li>
+      <li><a href="https://web.dev/blog/webgpu-supported-major-browsers">web.dev – WebGPU supported in major browsers</a></li>
+      <li><a href="https://www.utsubo.com/blog/threejs-2026-what-changed">What's New in Three.js (2026)</a></li>
+      <li><a href="https://www.utsubo.com/blog/webgpu-threejs-migration-guide">WebGPU + Three.js Migration Guide</a></li>
+      <li><a href="https://buttondown.com/wawasensei/archive/sensei-notes-01-webgpu-is-ready-for-production">Sensei Notes – WebGPU is ready for production</a></li>
+      <li><a href="https://discourse.threejs.org/t/three-ez-instancedmesh2-enhanced-instancedmesh-with-frustum-culling-fast-raycasting-bvh-sorting-visibility-management-lod-skinning-and-more/69344">InstancedMesh2 – three.js forum</a></li>
+      <li><a href="https://discourse.threejs.org/t/one-draw-call-massive-crowd-performance-engineering-in-three-js/89928">One Draw Call, Massive Crowd</a></li>
+      <li><a href="https://discourse.threejs.org/t/optimization-of-large-amounts-100-1000-of-skinned-meshes-cpu-bottlenecks/58196">Optimizing 100–1000 Skinned Meshes</a></li>
+      <li><a href="https://spacetimedb.com/blog">SpacetimeDB blog</a></li>
+      <li><a href="https://www.cloudflare.com/developer-platform/products/durable-objects/">Cloudflare Durable Objects</a></li>
+      <li><a href="https://blog.cloudflare.com/cloudflare-acquires-partykit">Cloudflare acquires PartyKit</a></li>
+      <li><a href="https://webrtc.ventures/2026/04/webtransport-is-now-baseline-what-it-means-for-real-time-media/">WebTransport is now Baseline</a></li>
+      <li><a href="https://caniuse.com/webtransport">caniuse – WebTransport</a></li>
+      <li><a href="https://app.cinevva.com/guides/playcanvas-vs-threejs">PlayCanvas vs Three.js (2026)</a></li>
+      <li><a href="https://playcanvas.com/products/engine">PlayCanvas Engine</a></li>
+      <li><a href="https://www.tripo3d.ai/compare/tripo-vs-hunyuan">Tripo vs Hunyuan 3D</a></li>
+      <li><a href="https://www.indiehackers.com/post/best-ai-3d-model-generator-in-2026-i-tested-9-of-the-best-and-here-is-what-i-found-70ecab1a0a">Best AI 3D model generator in 2026</a></li>
+      <li><a href="https://avatarsdk.com/blog/2026/08/31/avatar-platforms-2026-whos-alive-whos-gone/">Avatar platforms 2026: who's alive, who's gone</a></li>
+      <li><a href="https://learn.framevr.io/blog/rpm-closure">Ready Player Me closure (FrameVR)</a></li>
+      <li><a href="https://gamesbeat.com/hathora-acquired-will-exit-game-infrastructure-biz-and-hand-over-customers-to-nitrado/">Hathora exits game infrastructure (GamesBeat)</a></li>
+      <li><a href="https://gameye.com/blog/game-server-shake-up-2026/">Game server shake‑up 2026</a></li>
+      <li><a href="https://livekit.com/blog/tutorial-using-webrtc-react-webaudio-to-create-spatial-audio">LiveKit – spatial audio tutorial</a></li>
+      <li><a href="https://github.com/mateuseap/pixelhub">PixelHub (Colyseus + LiveKit)</a></li>
+      <li><a href="https://github.com/lass-machen/meetropolis">Meetropolis (LiveKit + Colyseus)</a></li>
+    </ul>
+  </section>
+
+  <footer>Tài liệu nội bộ dự án chợ 3D · tạo ngày 27/11/2026.</footer>
+  </main>
+</div>
+
+<button class="theme-btn" id="themeBtn" type="button" aria-label="Đổi giao diện sáng/tối">Sáng / Tối</button>
+<script>
+(function(){
+  var root=document.documentElement, KEY="cho3d-theme";
+  try{var s=localStorage.getItem(KEY); if(s) root.setAttribute("data-theme",s);}catch(e){}
+  document.getElementById("themeBtn").addEventListener("click",function(){
+    var cur=root.getAttribute("data-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");
+    var next=cur==="dark"?"light":"dark";
+    root.setAttribute("data-theme",next);
+    try{localStorage.setItem(KEY,next);}catch(e){}
+  });
+})();
+</script>
+</body>
+</html>

@@ -17,6 +17,12 @@ describe("vietQrPayload", () => {
     expect(p).toBe(body + crc16(body));
   });
 
+  it("mẫu cố định đã kiểm tra CRC độc lập (Python crc_hqx)", () => {
+    expect(vietQrPayload({ bin: "970436", account: "0011001234567", amount: 45000, content: "M3DABC234" })).toBe(
+      "00020101021238570010A00000072701270006970436011300110012345670208QRIBFTTA53037045405450005802VN62130809M3DABC2346304ECF4",
+    );
+  });
+
   it("không có số tiền → QR tĩnh (01=11), không có trường 54/62", () => {
     const p = vietQrPayload({ bin: "970422", account: "123456789" });
     expect(p.startsWith("000201010211")).toBe(true);

@@ -23,6 +23,7 @@ const posInt = (v: unknown, max: number): v is number => Number.isInteger(v) && 
 function cleanText(v: unknown, max: number, label: string): string {
   if (v === undefined || v === null) return "";
   if (typeof v !== "string") throw new ValidationError(`${label} không hợp lệ`);
+  if (v.includes("\u0000")) throw new ValidationError(`${label} không hợp lệ`);
   const t = v.replace(/\s+/g, " ").trim();
   if (t.length > max) throw new ValidationError(`${label} tối đa ${max} ký tự`);
   return t;
@@ -103,6 +104,7 @@ export function parseListQuery(q: Record<string, unknown>, allowStall: boolean):
   const f: OrderFilter = { statuses: STATUS_FILTERS[status as StatusFilter] };
   if (allowStall && q.stallId !== undefined && q.stallId !== "") f.stallId = parseId(String(q.stallId));
   if ((q.from !== undefined && q.from !== "") || (q.to !== undefined && q.to !== "")) f.range = parseRange(q);
+  if (typeof q.q === "string" && q.q.includes("\u0000")) throw new ValidationError("Từ khoá không hợp lệ");
   const text = typeof q.q === "string" ? q.q.trim().slice(0, 100) : "";
   if (text) f.q = text;
   return f;

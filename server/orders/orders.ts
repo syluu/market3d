@@ -179,6 +179,7 @@ export async function transition(
   const rule = RULES[action];
   const who: Who = "buyerId" in scope ? "buyer" : "stallId" in scope ? "seller" : "admin";
   if (!rule.who.includes(who)) throw new Error(`transition: ${who} không được ${action}`);
+  if (action === "reject" && !opts.reason) throw new Error("transition: reject cần lý do");
   const stamp = STAMP[rule.to]!;
   const ok = await sql.begin(async (tx) => {
     const rows = await tx`

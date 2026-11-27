@@ -58,6 +58,16 @@ describe("createOrder", () => {
     await expect(order(BUYER, [[m.tea, 1]])).resolves.toMatchObject({ status: "pending" });
   });
 
+  it("hai đơn song song cùng người mua khi đã có 2 đơn chờ → đúng một đơn thành công", async () => {
+    await order(BUYER, [[m.tea, 1]]);
+    await order(BUYER, [[m.tea, 1]]);
+    const r = await Promise.allSettled([order(BUYER, [[m.tea, 1]]), order(BUYER, [[m.tea, 1]])]);
+    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    const lost = r.find((x) => x.status === "rejected") as PromiseRejectedResult;
+    expect(lost.reason).toBeInstanceOf(ConflictError);
+    expect(await stockOf(m.tea)).toBe(2);
+  });
+
   it("món của sạp khác → 404; sạp chưa có tài khoản → 409; chủ sạp tự mua → 400", async () => {
     await expect(order(BUYER, [[m.coffee, 1]])).rejects.toBeInstanceOf(NotFoundError);
     await expect(order(BUYER, [[m.coffee, 1]], m.stall2)).rejects.toBeInstanceOf(ConflictError);
@@ -112,6 +122,47 @@ describe("transition", () => {
     const r = await transition(db.sql, { stallId: m.stall1 }, o.id, "reject", { actorId: SELLER, reason: "Đã hoàn tiền" });
     expect(r.status).toBe("cancelled");
     expect(await stockOf(m.bread)).toBe(1);
+  });
+
+  it("người bán từ chối đơn pending và claimed → trả kho", async () => {
+    const a = await order(BUYER, [[m.tea, 2]]);
+    const r1 = await transition(db.sql, { stallId: m.stall1 }, a.id, "reject", { actorId: SELLER, reason: "Hết hàng" });
+    expect(r1.status).toBe("cancelled");
+    expect(await stockOf(m.tea)).toBe(5);
+    const b = await order(BUYER, [[m.tea, 3]]);
+    await transition(db.sql, { buyerId: BUYER }, b.id, "claim", { actorId: BUYER });
+    expect(await stockOf(m.tea)).toBe(2);
+    const r2 = await transition(db.sql, { stallId: m.stall1 }, b.id, "reject", { actorId: SELLER, reason: "Không thấy tiền" });
+    expect(r2.status).toBe("cancelled");
+    expect(await stockOf(m.tea)).toBe(5);
+  });
+
+  it("reject không có lý do → lỗi lập trình", async () => {
+    const o = await order(BUYER, [[m.tea, 1]]);
+    await expect(transition(db.sql, { stallId: m.stall1 }, o.id, "reject", { actorId: SELLER })).rejects.toThrow(/cần lý do/);
+    expect(await stockOf(m.tea)).toBe(4);
+  });
+
+  it("xác nhận đơn đã hết hạn (sau expireOrders) → ConflictError, kho không đổi", async () => {
+    const o = await order(BUYER, [[m.tea, 2]]);
+    await expireNow(o.id);
+    expect(await expireOrders(db.sql)).toBe(1);
+    expect(await stockOf(m.tea)).toBe(5);
+    await expect(transition(db.sql, { stallId: m.stall1 }, o.id, "confirm", { actorId: SELLER })).rejects.toBeInstanceOf(ConflictError);
+    expect(await stockOf(m.tea)).toBe(5);
+  });
+
+  it("claim tranh với expireOrders trên đơn đã quá hạn → expired, trả kho đúng một lần", async () => {
+    const o = await order(BUYER, [[m.tea, 2]]);
+    await expireNow(o.id);
+    const [c] = await Promise.allSettled([
+      transition(db.sql, { buyerId: BUYER }, o.id, "claim", { actorId: BUYER }),
+      expireOrders(db.sql),
+    ]);
+    expect(c.status).toBe("rejected");
+    expect((c as PromiseRejectedResult).reason).toBeInstanceOf(ConflictError);
+    expect((await getOrder(db.sql, { buyerId: BUYER }, o.id)).status).toBe("expired");
+    expect(await stockOf(m.tea)).toBe(5);
   });
 
   it("người mua không được tự xác nhận (lỗi lập trình)", async () => {

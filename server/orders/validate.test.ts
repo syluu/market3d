@@ -60,6 +60,16 @@ describe("parseRange", () => {
   });
 });
 
+describe("ký tự NUL", () => {
+  it("ghi chú/lý do chứa NUL → ValidationError", () => {
+    expect(() => parseReason({ reason: "a\u0000b" })).toThrow(/Lý do không hợp lệ/);
+    expect(() => parseOrderInput({ stallId: 1, items: [{ productId: 1, qty: 1 }], note: "x\u0000" })).toThrow(/Ghi chú không hợp lệ/);
+  });
+  it("q chứa NUL → ValidationError", () => {
+    expect(() => parseListQuery({ q: "a\u0000" }, true)).toThrow(/Từ khoá không hợp lệ/);
+  });
+});
+
 describe("parseListQuery", () => {
   it("mặc định đơn đang mở; stallId chỉ khi được phép", () => {
     expect(parseListQuery({}, true)).toEqual({ statuses: ["pending", "claimed"] });

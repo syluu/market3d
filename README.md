@@ -173,7 +173,7 @@ Người bán đăng nhập Google bằng đúng email mà admin đã gán cho s
 ### Banner quảng cáo
 
 - **Gửi** (người bán, tab **Banner**): trình duyệt cắt giữa ảnh theo tỉ lệ 2:1 rồi nén thành WebP 1600×800 và 400×200. Ảnh nhỏ hơn 1600 px chiều ngang thì giữ nguyên cỡ; nhỏ hơn 400×200 sau khi cắt thì báo lỗi. Ảnh vào bucket riêng tư `pending` và chờ duyệt. Gửi bản mới khi đã có banner: banner cũ vẫn hiện cho tới khi bản mới được duyệt.
-- **Duyệt** (admin, tab **Duyệt banner**): server chép hai file sang `public-images` cùng đường dẫn, xóa bản chờ và banner cũ, rồi tăng `version` của sạp. Người đang ở trong chợ thấy banner mới sau khoảng 1 giây. Nếu người bán vừa gửi bản khác trong lúc admin đang xem, nút Duyệt/Từ chối báo lỗi 409 và danh sách tải lại.
+- **Duyệt** (admin, tab **Duyệt banner**): server chép hai file sang `public-images` cùng đường dẫn, xóa bản chờ và banner cũ, rồi tăng `version` của sạp. Người đang ở trong chợ thấy banner mới sau khoảng 1 giây. Mỗi lần người bán gửi (kể cả gửi lại đúng đường dẫn cũ sau khi hủy) có thời điểm gửi riêng (`banner_pending_at`, đủ micro giây); nút Duyệt/Từ chối gửi kèm đường dẫn và thời điểm này. Nếu người bán vừa gửi bản khác trong lúc admin đang xem, server báo 409 "Banner đã thay đổi, hãy tải lại danh sách" và danh sách tải lại, nên không thể duyệt nhầm ảnh admin chưa xem. Người bán hủy/gỡ/gửi banner đúng lúc admin đổi người bán của sạp thì nhận 409 "Sạp đã đổi người bán".
 - **Trong chợ:**
   - Banner là tấm bảng 2.8 × 1.4 m dựng ở vách sau sạp, nhô lên trên mép sau mái, quay ra lối đi, nên nhìn thấy từ xa.
   - Chỉ sạp cách ≤ 40 m mới được tải ảnh (bản 400 px), tối đa 8 banner gần nhất. Banner đang hiện được giữ tới 44 m để đi qua lại ở ranh giới không tải đi tải lại.

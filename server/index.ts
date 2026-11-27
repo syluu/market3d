@@ -10,7 +10,7 @@ import { env, imageBaseUrl } from "./env.ts";
 import { connect, migrate } from "./db/index.ts";
 import { CatalogStore, loadCatalog } from "./catalog.ts";
 import { Auth, remoteJwks } from "./auth.ts";
-import { publicRoutes } from "./api/public.ts";
+import { publicRoutes, apiFallbacks } from "./api/public.ts";
 import { setRows } from "./world.ts";
 
 /** Render (và đa số PaaS) truyền cổng qua biến môi trường PORT. */
@@ -25,18 +25,23 @@ async function ccu() {
 
 const sql = env.databaseUrl ? connect(env.databaseUrl) : null;
 if (!sql) console.warn("[db] Chưa đặt DATABASE_URL → chợ chạy không có sạp (tất cả ô 'Cho thuê')");
-if (sql) {
-  try {
-    const applied = await migrate(sql);
-    if (applied.length) console.log(`[db] Đã chạy migration: ${applied.join(", ")}`);
-  } catch (e) {
-    console.error("[db] Migration lỗi:", (e as Error).message);
-  }
-}
 const IMG_BASE = imageBaseUrl(env.supabaseUrl);
-const catalog = new CatalogStore(sql ? () => loadCatalog(sql, IMG_BASE) : null);
+// Migration chạy trong loader cho tới khi thành công một lần; CatalogStore tự thử lại mỗi 30s nếu lỗi.
+let migrated = false;
+const loader = sql
+  ? async () => {
+      if (!migrated) {
+        const applied = await migrate(sql);
+        if (applied.length) console.log(`[db] Đã chạy migration: ${applied.join(", ")}`);
+        migrated = true;
+      }
+      return loadCatalog(sql, IMG_BASE);
+    }
+  : null;
+const catalog = new CatalogStore(loader);
 catalog.onChange((c) => setRows(c.rows));
-await catalog.start();
+// Không chặn việc listen: catalog nạp nền, trong lúc đó phục vụ catalog rỗng.
+void catalog.start();
 
 const auth = sql && env.supabaseUrl
   ? new Auth({ sql, jwks: remoteJwks(env.supabaseUrl), issuer: `${env.supabaseUrl}/auth/v1`, adminEmails: env.adminEmails, onLinked: () => { void catalog.reload(); } })
@@ -72,6 +77,8 @@ const server = defineServer({
         },
       }));
     }
+    // Phải đăng ký cuối cùng: 404 JSON + bắt lỗi cho /api.
+    apiFallbacks(app);
   },
 });
 

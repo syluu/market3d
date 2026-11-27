@@ -9,7 +9,7 @@ const MIGRATIONS_DIR = fileURLToPath(new URL("./migrations", import.meta.url));
 
 export function connect(url: string, options: postgres.Options<{}> = {}): Sql {
   // prepare:false: an toàn với pooler của Supabase.
-  return postgres(url, { max: 5, idle_timeout: 20, prepare: false, onnotice: () => {}, ...options });
+  return postgres(url, { max: 5, idle_timeout: 20, connect_timeout: 10, prepare: false, onnotice: () => {}, ...options });
 }
 
 /** Chạy các file .sql chưa chạy, theo thứ tự tên. Mỗi file chạy trong một transaction. */

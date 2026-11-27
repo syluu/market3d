@@ -166,3 +166,7 @@ img.broken { visibility: hidden; }
   .sp-backdrop { padding: 0; place-items: end stretch; }
   .sp-card { width: 100%; max-height: 88vh; border-radius: 14px 14px 0 0; }
 }
+
+/* Nút ngồi vào / đứng dậy khỏi sạp (chỉ người bán, khi đứng gần quầy sạp mình hoặc đang ngồi) */
+.seat-btn { position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 6; padding: 10px 18px; border: 0; border-radius: 999px; background: #3aa0ff; color: #fff; font: 600 15px "Be Vietnam Pro", system-ui, sans-serif; box-shadow: 0 4px 14px rgba(0, 0, 0, .18); cursor: pointer; }
+body.customizing .seat-btn { display: none; }

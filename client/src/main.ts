@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import {
-  INTERP_DELAY_MS, JOIN_AUTH_REJECTED, LOOK_KEYS, NAME_MAX_LEN, POS_SCALE, ROOM_NAME, SEND_HZ, SERVER_PORT, WALK_SPEED,
+  INTERP_DELAY_MS, JOIN_AUTH_REJECTED, JOIN_REPLACED, LOOK_KEYS, MSG_REPLACED, NAME_MAX_LEN, NO_STALL, POSE_SIT, POSE_STAND,
+  POS_SCALE, ROOM_NAME, SEND_HZ, SERVER_PORT, WALK_SPEED,
   boundsForRows, clamp, type ChatMsg, type CorrectMsg, type Look,
 } from "../../shared/config.ts";
 import { buildMarket, disposeMarket, nearestStall } from "./scene.ts";
@@ -8,12 +9,14 @@ import { api, ApiError, getConfig, loadCatalog } from "./api.ts";
 import { accessToken, authEnabled, initAuth, onAuthChange, signInWithGoogle, signOut } from "./auth.ts";
 import type { MeView, StallDetail } from "../../shared/catalog.ts";
 import { AvatarSystem, type Avatar } from "./avatars.ts";
-import { ChatBubbles, NameLabels } from "./labels.ts";
+import { ChatBubbles, NameLabels, type LabelEntry } from "./labels.ts";
 import { loadLook, loadName, openCustomizer, saveLook, saveName } from "./customizer.ts";
 import { pickNearest, setHighlight, type Pickable } from "./picking.ts";
 import { openStallPopup, stallPopupOpen } from "./stallPopup.ts";
 import { StallDetailCache } from "./stallData.ts";
 import { onUiLockChange, uiLocked } from "./uiLock.ts";
+import { SIT_DROP, SIT_RANGE, counterFrontMid, seatYawForX } from "../../shared/seat.ts";
+import { SELLER_SUFFIX, SellerSeats, seatPlan } from "./sellerSeats.ts";
 
 /** Chép Look từ schema (đối tượng có getter) sang object thường. */
 function toLook(src: any): Look {
@@ -74,6 +77,7 @@ let market = await buildMarket(scene, catalog);
 const avatars = new AvatarSystem(scene);
 const labels = new NameLabels(scene);
 const bubbles = new ChatBubbles(scene);
+const sellerSeats = new SellerSeats(avatars);
 applyQuality();
 /** Chi tiết sạp cho popup: tải khi bấm lần đầu, giữ theo version của sạp trong catalog. */
 const stallCache = new StallDetailCache((id) => api<StallDetail>(`/api/stalls/${id}`, { auth: false }));
@@ -113,7 +117,11 @@ addEventListener("resize", () => {
 });
 
 // ---------- Trạng thái người chơi ----------
-interface Remote { key: string; name: string; state: any; avatar: Avatar }
+interface Remote {
+  key: string; name: string; state: any; avatar: Avatar;
+  /** Tới lúc này thì đặt thẳng vị trí (vừa ngồi/đứng: nhảy qua quầy, không được nội suy xuyên quầy). */
+  snapUntil: number;
+}
 const remotes = new Map<string, Remote>();
 let room: any = null;
 let predict: any = null;
@@ -123,6 +131,71 @@ let me: Avatar | null = null;
 const my = { x: 0, z: 0 };
 let lastSent = { x: NaN, z: NaN, t: 0 };
 let pingMs = NaN;
+
+// ---------- Người bán: ngồi trong sạp ----------
+/** Sạp của mình theo server (Player.stall); NO_STALL = không có sạp. */
+let myStall = NO_STALL;
+/** Đang ngồi: đổi khi nhận "correct" kèm pose (server quyết định). */
+let sitting = false;
+let lastSeatReq = 0;
+let lastCorrectT = 0;
+const MOVE_KEYS = ["w", "s", "a", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"];
+
+function setSitting(v: boolean) {
+  sitting = v;
+  if (me) avatars.setPose(me, v ? POSE_SIT : POSE_STAND, seatYawForX(my.x));
+  renderSeatBtn();
+}
+/** Gửi sit/stand, tối đa 1 lần mỗi 0.4 s (giữ phím đi thì không gửi dồn). */
+function requestSeat(kind: "sit" | "stand") {
+  const now = performance.now();
+  if (!room || now - lastSeatReq < 400) return;
+  lastSeatReq = now;
+  room.send(kind);
+}
+/** Đứng cách mép trước quầy sạp mình ≤ 3 m (server cho tới 3.5 m). */
+function canSitHere(): boolean {
+  if (sitting || myStall < 0 || !me) return false;
+  const slot = catalog.stalls.find((s) => s.id === myStall)?.slot;
+  if (slot === undefined) return false;
+  const c = counterFrontMid(slot);
+  return Math.hypot(my.x - c.x, my.z - c.z) <= SIT_RANGE;
+}
+let seatBtnState = "";
+function renderSeatBtn() {
+  const s = !me || customizing ? "" : sitting ? "stand" : canSitHere() ? "sit" : "";
+  if (s === seatBtnState) return;
+  seatBtnState = s;
+  $("seatBtn").classList.toggle("hidden", !s);
+  $("seatBtn").textContent = s === "stand" ? "Đứng dậy (E)" : "Ngồi vào sạp (E)";
+}
+$("seatBtn").addEventListener("click", () => requestSeat(sitting ? "stand" : "sit"));
+
+/**
+ * 4 lần/giây: theo dõi sạp của mình (admin có thể gán/gỡ lúc đang chơi), tự sửa tư thế nếu lỡ mất "correct",
+ * cập nhật người ngồi tĩnh theo presence và theo người bán thật đang thấy, cập nhật nút Ngồi.
+ */
+let lastSeatTick = 0;
+function seatTick(now: number) {
+  const st = room?.state.players.get(myKey);
+  if (st) {
+    if (st.stall !== myStall) {
+      myStall = st.stall;
+      if (meInfo) void loadMe().then(renderUserBox); // nút Quản lý sạp theo quyền mới
+    }
+    if ((st.pose === POSE_SIT) !== sitting && now - lastCorrectT > 1000) {
+      my.x = st.x / POS_SCALE; my.z = st.z / POS_SCALE;
+      setSitting(st.pose === POSE_SIT);
+    }
+  }
+  const seatedInView = new Set<number>();
+  for (const r of remotes.values()) if (r.state.pose === POSE_SIT && r.state.stall >= 0) seatedInView.add(r.state.stall);
+  if (sitting && myStall >= 0) seatedInView.add(myStall);
+  const presence = room?.state.presence;
+  sellerSeats.sync(seatPlan({ stalls: catalog.stalls, presence: (id) => presence?.get(String(id)) ?? 0, seatedInView }));
+  renderSeatBtn();
+}
+const sellerLabel = (name: string, stall: number) => (stall >= 0 ? name + SELLER_SUFFIX : name);
 
 // ---------- Trang phục ----------
 let customizing = false;
@@ -228,8 +301,9 @@ $("userName").addEventListener("click", async () => {
  * checking: đang kiểm tra đăng nhập · login: cần đăng nhập Google
  * blocked: tài khoản bị khóa / email trùng → chỉ cho đăng xuất
  * confirm: đã đăng nhập lần đầu → hỏi có đổi tên không · joining: đang vào phòng.
+ * replaced: tài khoản người bán vừa vào chợ ở tab khác → mời vào lại ở tab này.
  */
-type JoinView = "guest" | "checking" | "login" | "blocked" | "confirm" | "joining";
+type JoinView = "guest" | "checking" | "login" | "blocked" | "confirm" | "joining" | "replaced";
 let joinView: JoinView = "checking";
 
 function showJoin(view: JoinView, err = "") {
@@ -240,6 +314,7 @@ function showJoin(view: JoinView, err = "") {
     login: "Đăng nhập bằng Google để vào chợ",
     blocked: "Tài khoản này không vào được chợ",
     joining: "Đang vào chợ…",
+    replaced: MSG_REPLACED,
   };
   $("joinStatus").textContent = status[view] ?? "";
   $("joinStatus").classList.toggle("hidden", !status[view]);
@@ -248,8 +323,8 @@ function showJoin(view: JoinView, err = "") {
   $("nameLabel").classList.toggle("hidden", view !== "confirm");
   $("nameInput").classList.toggle("hidden", !askName);
   ($("nameInput") as HTMLInputElement).required = askName;
-  $("joinBtn").textContent = view === "confirm" ? "Vào chợ" : "Đi dạo";
-  $("joinBtn").classList.toggle("hidden", !askName);
+  $("joinBtn").textContent = view === "confirm" ? "Vào chợ" : view === "replaced" ? "Vào chợ ở tab này" : "Đi dạo";
+  $("joinBtn").classList.toggle("hidden", !askName && view !== "replaced");
   $("joinLoginBtn").classList.toggle("hidden", view !== "login");
   $("joinLogoutBtn").classList.toggle("hidden", view !== "blocked");
   $("joinErr").textContent = err;
@@ -303,6 +378,7 @@ function bootGuest() {
 
 $("joinForm").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (joinView === "replaced") { void startJoin(); return; } // vào lại ở tab này (tab kia sẽ bị ngắt)
   const name = ($("nameInput") as HTMLInputElement).value.replace(/\s+/g, " ").trim().slice(0, NAME_MAX_LEN);
   if (!name) return;
   if (joinView === "guest") { guestName = name; void startJoin(); return; }
@@ -342,6 +418,12 @@ async function join() {
     const token = await accessToken();
     if (token) opts.token = token;
   }
+  // Chỉ khi chạy Vite dev: ?devToken=… để thử người bán với server demo (npm run demo:presence).
+  // Bản build bỏ hẳn nhánh này; server thật vẫn kiểm tra token như JWT bình thường.
+  if (import.meta.env.DEV && !opts.token) {
+    const dt = new URLSearchParams(location.search).get("devToken");
+    if (dt) opts.token = dt;
+  }
   if (confirmedLook) opts.look = confirmedLook;
   if (joined) { opts.x = my.x; opts.z = my.z; }
   room = await client.joinOrCreate(ROOM_NAME, opts);
@@ -371,10 +453,12 @@ async function join() {
       my.z = p.z / POS_SCALE;
       // Tên do server quyết định (người đăng nhập: tên trong DB).
       myName = p.name || myName;
+      myStall = p.stall ?? NO_STALL;
+      sitting = false;
       // Lần đầu vào chợ (chưa lưu trang phục) → mở bảng chọn ngay.
       if (!confirmedLook) startCustomize(true);
     } else {
-      remotes.set(key, { key, name: p.name, state: p, avatar: a });
+      remotes.set(key, { key, name: p.name, state: p, avatar: a, snapUntil: 0 });
     }
     // Người khác đổi trang phục: chỉ các trường uint8 thay đổi được gửi tới.
     cb.onChange(p.look, () => {
@@ -390,7 +474,12 @@ async function join() {
   // Tổng số người trong chợ do server gửi (không phụ thuộc tầm nhìn).
   cb.listen("online", (n: number) => { $("ccu").textContent = String(n); });
 
-  room.onMessage("correct", (m: CorrectMsg) => { my.x = m.x; my.z = m.z; });
+  room.onMessage("correct", (m: CorrectMsg) => {
+    my.x = m.x; my.z = m.z;
+    lastCorrectT = performance.now();
+    if (m.pose !== undefined) setSitting(m.pose === POSE_SIT); // ngồi/đứng: vị trí và tư thế đổi cùng lúc
+  });
+  room.onMessage("sitDenied", (reason: string) => note(reason));
   room.onMessage("pong", (t: number) => { pingMs = performance.now() - t; });
   room.onMessage("catalog", () => scheduleCatalogReload());
   room.onMessage("chat", (m: ChatMsg) => {
@@ -408,9 +497,11 @@ async function join() {
   room.onReconnect(() => setConn("ok", "Đã kết nối"));
   // Mất phòng hẳn (server khởi động lại / Render ngủ dậy): dọn cảnh rồi vào lại phòng mới.
   const thisRoom = room;
-  room.onLeave(() => {
+  room.onLeave((code: number) => {
     if (room !== thisRoom) return;
     resetWorld();
+    // Cùng tài khoản người bán vừa vào chợ ở tab khác: không tự vào lại (sẽ giành qua giành lại).
+    if (code === JOIN_REPLACED) { setConn("bad", MSG_REPLACED); showJoin("replaced"); return; }
     void rejoin();
   });
 
@@ -424,6 +515,9 @@ function resetWorld() {
   remotes.clear();
   if (me) avatars.remove(me);
   me = null;
+  sitting = false;
+  myStall = NO_STALL;
+  renderSeatBtn();
   room = null;
   predict = null;
 }
@@ -473,7 +567,7 @@ async function startJoin() {
     }
   }
   // Hết lượt: cho người dùng bấm vào lại (khách: form tên; đăng nhập: thẻ xác nhận tên).
-  showJoin(view === "guest" ? "guest" : "confirm", "Không kết nối được server. Thử tải lại trang sau ít phút.");
+  showJoin(view === "guest" ? "guest" : view === "replaced" ? "replaced" : "confirm", "Không kết nối được server. Thử tải lại trang sau ít phút.");
   setConn("bad", "Lỗi kết nối");
 }
 void bootJoin();
@@ -484,6 +578,10 @@ const isTyping = () => document.activeElement?.tagName === "INPUT";
 addEventListener("keydown", (e) => {
   if (isTyping() || customizing || uiLocked()) return; // popup đang mở: không đi, không mở chat
   if (e.key === "Enter") { e.preventDefault(); $("chatInput").focus(); return; }
+  if (e.key.toLowerCase() === "e") {
+    if (!e.repeat) { if (sitting) requestSeat("stand"); else if (canSitHere()) requestSeat("sit"); }
+    return;
+  }
   keys.add(e.key.toLowerCase());
 });
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
@@ -620,6 +718,15 @@ const perf = { fps: 0, frameP95: 0, drawCalls: 0, triangles: 0, ping: NaN, playe
     if (v.z > 1) return null;
     return { x: Math.round(((v.x + 1) / 2) * innerWidth), y: Math.round(((1 - v.y) / 2) * innerHeight) };
   },
+  get sitting() { return sitting; },
+  get myStall() { return myStall; },
+  /** presence đã đồng bộ: { "id sạp": 1 | 2 } */
+  get presence() { return room ? Object.fromEntries(room.state.presence.entries()) : {}; },
+  /** Người ngồi tĩnh / bảng đang dạo: { id sạp: "doll" | "doll-away" | "sign" } */
+  get seats() { return sellerSeats.summary(); },
+  get seatButton() { return seatBtnState; },
+  sit: () => requestSeat("sit"),
+  stand: () => requestSeat("stand"),
 };
 
 function grade(el: HTMLElement, v: number, good: number, mid: number, higherIsBetter = true) {
@@ -673,6 +780,11 @@ function frame(now: number) {
   // 1) Di chuyển nhân vật của mình NGAY (client-side prediction); server chỉ sửa khi sai.
   if (me && customizing) {
     me.yaw = previewYaw;
+  } else if (me && sitting) {
+    // Ngồi: không tự đi, không gửi move. Bấm phím đi hoặc chạm mặt đất → xin đứng dậy;
+    // server đặt nhân vật ra mép lối đi rồi nhân vật đi tiếp (phím vẫn giữ / moveTarget vẫn còn).
+    if (moveTarget || MOVE_KEYS.some((k) => keys.has(k))) requestSeat("stand");
+    avatars.moveTo(me, my.x, my.z, dt); // tư thế ngồi: đặt thẳng vào ghế
   } else if (me) {
     let ix = 0, iz = 0;
     if (keys.has("w") || keys.has("arrowup")) iz += 1;
@@ -706,9 +818,18 @@ function frame(now: number) {
   // 2) Người khác: đọc vị trí đã nội suy (trễ INTERP_DELAY_MS) → chuyển động mượt.
   if (predict) predict.tick(now);
   for (const r of remotes.values()) {
-    const x = (predict ? predict.value(r.state, "x") : r.state.x) / POS_SCALE;
-    const z = (predict ? predict.value(r.state, "z") : r.state.z) / POS_SCALE;
-    avatars.moveTo(r.avatar, x, z, dt);
+    const pose = r.state.pose ?? POSE_STAND;
+    if (pose !== r.avatar.pose) {
+      avatars.setPose(r.avatar, pose, seatYawForX(r.state.x / POS_SCALE));
+      r.snapUntil = now + INTERP_DELAY_MS + 150;
+    }
+    // Ngồi hoặc vừa đổi tư thế: dùng vị trí thô và đặt thẳng (nội suy sẽ kéo nhân vật xuyên qua quầy).
+    const snap = pose === POSE_SIT || now < r.snapUntil;
+    const raw = snap || !predict;
+    const x = (raw ? r.state.x : predict.value(r.state, "x")) / POS_SCALE;
+    const z = (raw ? r.state.z : predict.value(r.state, "z")) / POS_SCALE;
+    if (snap) avatars.place(r.avatar, x, z);
+    else avatars.moveTo(r.avatar, x, z, dt);
   }
 
   // 3) Camera đi theo phía sau
@@ -723,6 +844,13 @@ function frame(now: number) {
     camera.position.lerp(camPos, 1 - Math.exp(-6 * dt));
     lookAt.set(my.x - fz * side, narrow ? 0.35 : 1.0, my.z + fx * side);
     camera.lookAt(lookAt);
+  } else if (sitting && me) {
+    // Ngồi: camera đứng ngoài lối đi nhìn vào người bán, thấp hơn biển tên sạp (biển treo ở 1.9–3.0 m).
+    const s = Math.sign(my.x) || 1;
+    camPos.set(my.x - s * 5, 2.0, my.z);
+    camera.position.lerp(camPos, 1 - Math.exp(-6 * dt));
+    lookAt.set(my.x, 1.2, my.z);
+    camera.lookAt(lookAt);
   } else {
     const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
     const target = camPos.set(my.x - fx * 7.5, 4.4, my.z - fz * 7.5);
@@ -734,9 +862,19 @@ function frame(now: number) {
   avatars.update(dt, my.x, my.z);
 
   // 4) Nhãn tên & bong bóng chat chỉ cho người gần
-  const people = [];
-  if (me && !customizing) people.push({ key: myKey, name: myName, x: me.x, z: me.z, dist: 0, self: true });
-  for (const r of remotes.values()) people.push({ key: r.key, name: r.name, x: r.avatar.x, z: r.avatar.z, dist: r.avatar.dist });
+  if (now - lastSeatTick > 250) { lastSeatTick = now; seatTick(now); }
+  const seatedY = 2.25 - SIT_DROP;
+  const people: LabelEntry[] = [];
+  if (me && !customizing) {
+    people.push({ key: myKey, name: sellerLabel(myName, myStall), x: me.x, z: me.z, dist: 0, self: true, y: sitting ? seatedY : undefined });
+  }
+  for (const r of remotes.values()) {
+    people.push({
+      key: r.key, name: sellerLabel(r.name, r.state.stall ?? NO_STALL), x: r.avatar.x, z: r.avatar.z, dist: r.avatar.dist,
+      y: r.avatar.pose === POSE_SIT ? seatedY : undefined,
+    });
+  }
+  people.push(...sellerSeats.labelEntries(my.x, my.z));
   labels.update(customizing ? [] : people);
   bubbles.update(now, (key) => (key === myKey ? me : remotes.get(key)?.avatar) ?? null);
 

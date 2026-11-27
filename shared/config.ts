@@ -38,6 +38,8 @@ export const AOI_HZ = 4;
 export const RECONNECT_SECONDS = 15;
 export const CHAT_RADIUS = 14; // m — "nói với người đứng gần"
 export const CHAT_MAX_LEN = 120;
+/** Độ dài tối đa tên hiển thị trên đầu nhân vật. */
+export const NAME_MAX_LEN = 24;
 
 // ---- Bố cục chợ: một dãy hàng dài, sạp hai bên lối đi ----
 export const STALLS_PER_SIDE = 12;

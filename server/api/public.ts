@@ -1,8 +1,10 @@
-import type { Application, NextFunction, Request, Response } from "express";
+import express, { type Application, type NextFunction, type Request, type Response } from "express";
 import type { AppConfig } from "../../shared/catalog.ts";
 import { toMeView, type Auth, type AuthedRequest } from "../auth.ts";
 import { etagOf, loadStallDetail, type CatalogStore } from "../catalog.ts";
 import type { Sql } from "../db/index.ts";
+import { updateMe } from "../me.ts";
+import { parseMePatch, ValidationError } from "../validate.ts";
 
 export interface PublicDeps {
   /** null khi chưa cấu hình Supabase/DB → /api/me trả 503 */
@@ -50,10 +52,24 @@ export function publicRoutes(app: Application, d: PublicDeps) {
     } catch (e) { next(e); }
   });
 
-  if (d.auth) {
+  if (d.auth && d.sql) {
+    const sql = d.sql;
     app.get("/api/me", d.auth.required, (req, res) => { res.json(toMeView((req as AuthedRequest).user)); });
+    // Người dùng tự đổi tên hiển thị / trang phục; { confirmName: true } = giữ tên Google, không hỏi lại.
+    app.patch("/api/me", d.auth.required, express.json({ limit: "4kb" }), async (req, res, next) => {
+      try {
+        const u = (req as AuthedRequest).user;
+        const { user, nameChanged } = await updateMe(sql, u, parseMePatch(req.body));
+        // Tên người bán hiện trong catalog → nạp lại để mọi người thấy tên mới.
+        if (nameChanged && user.stallId !== null) await d.catalog.reload();
+        res.json(toMeView(user));
+      } catch (e) {
+        if (e instanceof ValidationError) { res.status(400).json({ error: e.message }); return; }
+        next(e);
+      }
+    });
   } else {
-    app.get("/api/me", (_req, res) => { res.status(503).json({ error: "Đăng nhập chưa được cấu hình" }); });
+    app.use("/api/me", (_req, res) => { res.status(503).json({ error: "Đăng nhập chưa được cấu hình" }); });
   }
 }
 

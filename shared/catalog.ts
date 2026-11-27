@@ -89,6 +89,8 @@ export interface MeView {
   role: Role;
   stallId: number | null;
   look: Look | null;
+  /** false → lần đầu vào chợ, hỏi người dùng có muốn đổi tên Google không. */
+  nameConfirmed: boolean;
 }
 
 export interface AppConfig {

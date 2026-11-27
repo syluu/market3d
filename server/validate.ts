@@ -1,4 +1,4 @@
-import { AWNING_COLORS } from "../shared/config.ts";
+import { AWNING_COLORS, NAME_MAX_LEN, sanitizeLook, type Look } from "../shared/config.ts";
 import { MAX_SLOT, STALL_NAME_MAX } from "../shared/admin.ts";
 
 /** Lỗi dữ liệu đầu vào → HTTP 400 với message này. */
@@ -80,6 +80,38 @@ export function parseUserPatch(body: unknown): UserPatch {
   if (b.disabled !== undefined) {
     if (typeof b.disabled !== "boolean") throw new ValidationError("disabled phải là true/false");
     out.disabled = b.disabled;
+  }
+  if (Object.keys(out).length === 0) throw new ValidationError("Không có gì để cập nhật");
+  return out;
+}
+
+export interface MePatch {
+  displayName?: string;
+  look?: Look;
+  /** Giữ tên hiện tại, chỉ đánh dấu đã xác nhận. */
+  confirmName?: true;
+}
+
+/** Gom khoảng trắng, cắt hai đầu; 1–NAME_MAX_LEN ký tự. */
+export function parseDisplayName(v: unknown): string {
+  if (typeof v !== "string") throw new ValidationError("Tên hiển thị không hợp lệ");
+  const n = v.replace(/\s+/g, " ").trim();
+  if (!n || n.length > NAME_MAX_LEN) throw new ValidationError(`Tên hiển thị cần 1–${NAME_MAX_LEN} ký tự`);
+  return n;
+}
+
+export function parseMePatch(body: unknown): MePatch {
+  const b = asObject(body);
+  const out: MePatch = {};
+  if (b.displayName !== undefined) out.displayName = parseDisplayName(b.displayName);
+  if (b.look !== undefined) {
+    const look = sanitizeLook(b.look);
+    if (!look) throw new ValidationError("Trang phục không hợp lệ");
+    out.look = look;
+  }
+  if (b.confirmName !== undefined) {
+    if (b.confirmName !== true) throw new ValidationError("confirmName phải là true");
+    out.confirmName = true;
   }
   if (Object.keys(out).length === 0) throw new ValidationError("Không có gì để cập nhật");
   return out;

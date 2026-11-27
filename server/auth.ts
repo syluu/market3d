@@ -16,6 +16,7 @@ export interface AuthUser {
   disabled: boolean;
   look: Look | null;
   stallId: number | null;
+  nameConfirmed: boolean;
 }
 
 export interface AuthDeps {
@@ -76,11 +77,11 @@ export class Auth {
     let result: { user: AuthUser; linked: number[] };
     try {
       result = await this.d.sql.begin(async (tx) => {
-        const [u] = await tx<{ id: string; email: string; display_name: string; role: Role; disabled: boolean; look: unknown }[]>`
+        const [u] = await tx<{ id: string; email: string; display_name: string; role: Role; disabled: boolean; look: unknown; name_confirmed: boolean }[]>`
           insert into users (id, email, display_name, role)
           values (${c.sub}, ${c.email}, ${c.name}, ${isAdmin ? "admin" : "user"})
           on conflict (id) do update set email = excluded.email
-          returning id, email, display_name, role, disabled, look`;
+          returning id, email, display_name, role, disabled, look, name_confirmed`;
         let role = u.role;
         if (isAdmin && role !== "admin") role = "admin";
 
@@ -100,7 +101,7 @@ export class Auth {
         if (linked.length) console.log(`[auth] ${c.email} được nối với sạp ${linked.join(",")}`);
         const user: AuthUser = {
           id: u.id, email: u.email, displayName: u.display_name, role, disabled: u.disabled,
-          look: sanitizeLook(u.look), stallId: own?.id ?? null,
+          look: sanitizeLook(u.look), stallId: own?.id ?? null, nameConfirmed: u.name_confirmed,
         };
         return { user, linked: linked.map((s) => s.id) };
       });
@@ -138,7 +139,7 @@ export class Auth {
 export type AuthedRequest = Request & { user: AuthUser };
 
 export function toMeView(u: AuthUser): MeView {
-  return { id: u.id, email: u.email, displayName: u.displayName, role: u.role, stallId: u.stallId, look: u.look };
+  return { id: u.id, email: u.email, displayName: u.displayName, role: u.role, stallId: u.stallId, look: u.look, nameConfirmed: u.nameConfirmed };
 }
 
 /** Sau `auth.required`: chỉ cho qua khi vai trò thuộc danh sách. */

@@ -11,7 +11,7 @@ import { createTestDb, TEST_DATABASE_URL, type TestDb } from "../test/db.ts";
 
 const ISSUER = "https://t.supabase.co/auth/v1";
 const IMG = "https://t.supabase.co/storage/v1/object/public/public-images/";
-let db: TestDb, server: Server, base = "", key: CryptoKey, stallId = 0;
+let db: TestDb, server: Server, base = "", key: CryptoKey, stallId = 0, catalog: CatalogStore;
 
 beforeAll(async () => {
   db = await createTestDb();
@@ -22,7 +22,7 @@ beforeAll(async () => {
   key = kp.privateKey;
   const jwks = createLocalJWKSet({ keys: [{ ...(await exportJWK(kp.publicKey)), kid: "k", alg: "ES256" }] });
   const auth = new Auth({ sql: db.sql, jwks, issuer: ISSUER, adminEmails: new Set() });
-  const catalog = new CatalogStore(() => loadCatalog(db.sql, IMG));
+  catalog = new CatalogStore(() => loadCatalog(db.sql, IMG));
   await catalog.start();
   const app = express();
   publicRoutes(app, {
@@ -35,8 +35,16 @@ beforeAll(async () => {
 });
 afterAll(async () => { server.close(); await db.drop(); });
 
-const bearer = async () => "Bearer " + await new SignJWT({ sub: "00000000-0000-0000-0000-000000000009", email: "u@x.vn", app_metadata: { provider: "google", providers: ["google"] } })
-  .setProtectedHeader({ alg: "ES256", kid: "k" }).setIssuer(ISSUER).setAudience("authenticated").setExpirationTime("1h").sign(key);
+const bearerFor = async (sub: string, email: string, name?: string) => "Bearer " + await new SignJWT({
+  sub, email, app_metadata: { provider: "google", providers: ["google"] }, user_metadata: name ? { full_name: name } : {},
+}).setProtectedHeader({ alg: "ES256", kid: "k" }).setIssuer(ISSUER).setAudience("authenticated").setExpirationTime("1h").sign(key);
+const bearer = () => bearerFor("00000000-0000-0000-0000-000000000009", "u@x.vn");
+
+const LOOK = { hairStyle: 1, hairColor: 2, skin: 3, topType: 0, topColor: 4, pattern: 0, patternColor: 5, bottomType: 1, bottomColor: 6, shoeColor: 2 };
+const patchMe = async (body: unknown, auth?: string) => fetch(base + "/api/me", {
+  method: "PATCH", body: JSON.stringify(body),
+  headers: { "Content-Type": "application/json", ...(auth === "" ? {} : { Authorization: auth ?? await bearerFor("00000000-0000-0000-0000-000000000077", "me@x.vn", "Nguyễn Văn Mê") }) },
+});
 
 describe("public API", () => {
   it("GET /api/config", async () => {
@@ -77,6 +85,45 @@ describe("public API", () => {
     const r = await fetch(base + "/api/me", { headers: { Authorization: "Bearer " + await mk("00000000-0000-0000-0000-000000000042") } });
     expect(r.status).toBe(409);
     expect((await r.json()).error).toMatch(/tài khoản khác/);
+  });
+
+  it("PATCH /api/me: cần đăng nhập; dữ liệu sai → 400", async () => {
+    expect((await patchMe({ displayName: "A" }, "")).status).toBe(401);
+    for (const body of [{}, [], { displayName: "" }, { displayName: "   " }, { displayName: "x".repeat(25) }, { displayName: 5 },
+      { look: null }, { look: { ...LOOK, skin: 99 } }, { confirmName: false }]) {
+      const r = await patchMe(body);
+      expect(r.status, JSON.stringify(body)).toBe(400);
+      expect((await r.json()).error).toBeTruthy();
+    }
+  });
+
+  it("PATCH /api/me: tên Google mặc định chưa xác nhận; confirmName giữ tên", async () => {
+    const before = await (await fetch(base + "/api/me", { headers: { Authorization: await bearerFor("00000000-0000-0000-0000-000000000077", "me@x.vn", "Nguyễn Văn Mê") } })).json();
+    expect(before).toMatchObject({ displayName: "Nguyễn Văn Mê", nameConfirmed: false });
+    const r = await patchMe({ confirmName: true });
+    expect(await r.json()).toMatchObject({ displayName: "Nguyễn Văn Mê", nameConfirmed: true });
+  });
+
+  it("PATCH /api/me: đổi tên (gom khoảng trắng) → nameConfirmed; lưu trang phục", async () => {
+    const r = await patchMe({ displayName: "  Cô   Ba  ", look: LOOK });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ displayName: "Cô Ba", nameConfirmed: true, look: LOOK });
+    const [u] = await db.sql`select display_name, look, name_confirmed from users where email = 'me@x.vn'`;
+    expect(u).toEqual({ display_name: "Cô Ba", look: LOOK, name_confirmed: true });
+    // Đăng nhập lại: tên đã đổi không bị tên Google ghi đè.
+    const me = await (await fetch(base + "/api/me", { headers: { Authorization: await bearerFor("00000000-0000-0000-0000-000000000077", "me@x.vn", "Nguyễn Văn Mê") } })).json();
+    expect(me).toMatchObject({ displayName: "Cô Ba", look: LOOK, nameConfirmed: true });
+  });
+
+  it("PATCH /api/me: người bán đổi tên → catalog có tên mới", async () => {
+    await db.sql`insert into stalls (slot, name, seller_email) values (1, 'SẠP B', 'ban@x.vn')`;
+    const auth = await bearerFor("00000000-0000-0000-0000-000000000078", "ban@x.vn", "Người Bán");
+    expect((await (await fetch(base + "/api/me", { headers: { Authorization: auth } })).json()).role).toBe("seller");
+    await catalog.reload();
+    const r = await patchMe({ displayName: "Bà Tư" }, auth);
+    expect(r.status).toBe(200);
+    const stalls = (await (await fetch(base + "/api/stalls")).json()).stalls as { name: string; seller: { name: string } | null }[];
+    expect(stalls.find((s) => s.name === "SẠP B")?.seller?.name).toBe("Bà Tư");
   });
 
   it("/api không tồn tại → 404 JSON", async () => {

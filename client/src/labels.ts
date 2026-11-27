@@ -23,7 +23,24 @@ function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number,
   g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
 }
 
-interface Slot { s: ReturnType<typeof makeCanvasSprite>; key: string | null }
+/** self: chính mình · other: người khác · faded: người bán vắng (người ngồi tĩnh) · sign: bảng "Chủ sạp đang dạo chợ". */
+export type LabelStyle = "self" | "other" | "faded" | "sign";
+
+export interface LabelEntry {
+  key: string;
+  name: string;
+  x: number;
+  z: number;
+  dist: number;
+  self?: boolean;
+  /** Độ cao tâm nhãn (mặc định 2.25 m, trên đầu người đứng). */
+  y?: number;
+  style?: LabelStyle;
+}
+
+const LABEL_Y = 2.25;
+
+interface Slot { s: ReturnType<typeof makeCanvasSprite>; key: string | null; drawn: string }
 
 export class NameLabels {
   private slots: Slot[] = [];
@@ -32,12 +49,12 @@ export class NameLabels {
       const s = makeCanvasSprite(256, 56);
       s.sprite.scale.set(1.9, 0.42, 1);
       scene.add(s.sprite);
-      this.slots.push({ s, key: null });
+      this.slots.push({ s, key: null, drawn: "" });
     }
   }
 
   /** people: danh sách đã có khoảng cách; selfKey luôn được hiển thị. */
-  update(people: { key: string; name: string; x: number; z: number; dist: number; self?: boolean }[]) {
+  update(people: LabelEntry[]) {
     const near = people
       .filter((p) => p.self || p.dist < this.radius)
       .sort((a, b) => (a.self ? -1 : b.self ? 1 : a.dist - b.dist))
@@ -50,27 +67,31 @@ export class NameLabels {
     }
     for (const p of near) {
       let sl = this.slots.find((x) => x.key === p.key);
-      if (!sl) {
-        sl = this.slots.find((x) => x.key === null)!;
-        sl.key = p.key;
-        this.draw(sl, p.name, !!p.self);
-      }
+      if (!sl) { sl = this.slots.find((x) => x.key === null)!; sl.key = p.key; sl.drawn = ""; }
+      const style: LabelStyle = p.style ?? (p.self ? "self" : "other");
+      const sig = `${style}|${p.name}`;
+      if (sl.drawn !== sig) { this.draw(sl, p.name, style); sl.drawn = sig; } // chữ đổi (vd. thêm "· Chủ sạp") → vẽ lại
       sl.s.sprite.visible = true;
-      sl.s.sprite.position.set(p.x, 2.25, p.z);
+      // Nhãn người ngồi và bảng "đang dạo" nằm sau biển tên sạp (1.9–3.0 m) nhìn từ camera sau lưng:
+      // vẽ đè lên (bỏ depth test), nếu không sẽ bị biển che gần hết.
+      sl.s.sprite.material.depthTest = p.y === undefined;
+      sl.s.sprite.position.set(p.x, p.y ?? LABEL_Y, p.z);
     }
   }
 
-  private draw(sl: Slot, name: string, self: boolean) {
+  private draw(sl: Slot, name: string, style: LabelStyle) {
     const { ctx: g, canvas, tex } = sl.s;
     g.clearRect(0, 0, canvas.width, canvas.height);
-    g.font = `600 26px "Be Vietnam Pro", system-ui, sans-serif`;
+    g.font = `600 ${style === "sign" ? 22 : 26}px "Be Vietnam Pro", system-ui, sans-serif`;
     const w = Math.min(canvas.width - 8, g.measureText(name).width + 28);
     const x = (canvas.width - w) / 2;
-    roundRect(g, x, 8, w, 40, 20);
-    g.fillStyle = self ? "rgba(58,160,255,0.95)" : "rgba(28,52,96,0.88)";
+    roundRect(g, x, 8, w, 40, style === "sign" ? 8 : 20);
+    g.fillStyle = { self: "rgba(58,160,255,0.95)", other: "rgba(28,52,96,0.88)", faded: "rgba(70,78,92,0.55)", sign: "rgba(242,179,61,0.95)" }[style];
     g.fill();
-    g.strokeStyle = "rgba(140,200,255,0.9)"; g.lineWidth = 2; g.stroke();
-    g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.strokeStyle = style === "sign" ? "rgba(120,80,20,0.9)" : style === "faded" ? "rgba(200,210,225,0.5)" : "rgba(140,200,255,0.9)";
+    g.lineWidth = 2; g.stroke();
+    g.fillStyle = style === "sign" ? "#3a2a10" : style === "faded" ? "rgba(255,255,255,0.75)" : "#fff";
+    g.textAlign = "center"; g.textBaseline = "middle";
     g.fillText(name, canvas.width / 2, 29, canvas.width - 30);
     tex.needsUpdate = true;
   }

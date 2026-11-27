@@ -11,7 +11,13 @@ import {
 } from "../orders/validate.ts";
 import { handle } from "./handle.ts";
 
-export interface OrderDeps { auth: Auth; sql: Sql }
+export interface OrderDeps {
+  auth: Auth;
+  sql: Sql;
+  /** Router /api/seller của sellerApiRoutes (đã có auth.required + requireStall + giới hạn ghi + express.json).
+   *  Không truyền (test) → tự tạo router riêng. */
+  seller?: Router;
+}
 
 const userOf = (req: Request) => (req as AuthedRequest).user;
 const idOf = (req: Request) => parseId(String(req.params.id));
@@ -53,8 +59,7 @@ export function orderApiRoutes(app: Application, d: OrderDeps) {
   app.use("/api/orders", buyer);
 
   // ---- Người bán ----
-  const seller = express.Router();
-  seller.use(d.auth.required, requireStall, express.json({ limit: "16kb" }));
+  const seller = d.seller ?? express.Router().use(d.auth.required, requireStall, express.json({ limit: "16kb" }));
   const stallOf = (req: Request) => userOf(req).stallId!;
   seller.get("/orders", handle(async (req, res) => {
     res.json({ orders: await listOrders(d.sql, { ...parseListQuery(queryOf(req), false), stallId: stallOf(req) }) });
@@ -68,7 +73,7 @@ export function orderApiRoutes(app: Application, d: OrderDeps) {
     res.json(await setStock(d.sql, stallOf(req), idOf(req), parseStock(req.body)));
   }));
   seller.get("/stats", handle(async (req, res) => { res.json(await sellerStats(d.sql, stallOf(req), parseRange(queryOf(req)))); }));
-  app.use("/api/seller", seller);
+  if (!d.seller) app.use("/api/seller", seller);
 }
 
 /** Gắn vào router /api/admin (router đó đã có auth.required + requireRole("admin") + express.json). */

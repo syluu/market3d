@@ -1,0 +1,148 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "@colyseus/sdk";
+import { BOUNDS, JOIN_REPLACED, NO_STALL, POSE_SIT, POSE_STAND, POS_SCALE, ROOM_NAME } from "../shared/config.ts";
+import { seatPosition, standPosition } from "../shared/seat.ts";
+import { SIT_NOT_OWNER, SIT_NO_STALL, SIT_TOO_FAR } from "./presence.ts";
+import { startRoomServer } from "./test/roomServer.ts";
+import { catalogChanged, setStallOwners, type StallOwner } from "./world.ts";
+
+const PORT = 25681;
+// Sạp 1 ở ô 1 (B01: x = 8.6, z = 0); sạp 2 ở ô 20 (A11, z = 65).
+const OWNERS = (): Map<number, StallOwner> => new Map([[1, { slot: 1, userId: "u1" }], [2, { slot: 20, userId: "u2" }]]);
+const USERS = [
+  { token: "tok1", userId: "u1", name: "Chị Một", stallId: 1 },
+  { token: "tok2", userId: "u2", name: "Anh Hai", stallId: 2 },
+  { token: "tok3", userId: "u3", name: "Khách Ba", stallId: null },
+];
+
+let srv: Awaited<ReturnType<typeof startRoomServer>>;
+const open: any[] = [];
+
+beforeAll(async () => { srv = await startRoomServer({ port: PORT, users: USERS, owners: OWNERS() }); });
+afterEach(async () => {
+  for (const r of open.splice(0)) await r.leave().catch(() => {});
+  setStallOwners(OWNERS());
+});
+afterAll(async () => { await srv.stop(); });
+
+async function join(opts: Record<string, unknown> = {}) {
+  const room: any = await new Client(srv.url).joinOrCreate(ROOM_NAME, { name: "T", ...opts });
+  const msgs: { type: string; data: any }[] = [];
+  for (const type of ["correct", "sitDenied", "catalog", "pong", "chat"]) room.onMessage(type, (data: any) => msgs.push({ type, data }));
+  let leftCode: number | null = null;
+  room.onLeave((code: number) => { leftCode = code; });
+  open.push(room);
+  return { room, msgs, me: () => room.state?.players?.get(room.sessionId), left: () => leftCode };
+}
+async function until(cond: () => unknown, ms = 3000) {
+  const t0 = Date.now();
+  while (!cond()) {
+    if (Date.now() - t0 > ms) throw new Error("Hết giờ chờ điều kiện");
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const presence = (room: any, id: number) => room.state?.presence?.get(String(id));
+const last = (msgs: { type: string; data: any }[], type: string) => [...msgs].reverse().find((m) => m.type === type)?.data;
+
+describe("MarketRoom: người bán", () => {
+  it("người bán vào: stall = id sạp, presence 1; khách: stall −1", async () => {
+    const s = await join({ token: "tok1" });
+    await until(() => s.me()?.stall === 1 && presence(s.room, 1) === 1);
+    const g = await join();
+    await until(() => g.me());
+    expect(g.me().stall).toBe(NO_STALL);
+    expect(presence(g.room, 1)).toBe(1); // presence gửi cho mọi người, không lọc theo AOI
+  });
+
+  it("xa quầy: bị từ chối, vẫn đứng", async () => {
+    const s = await join({ token: "tok1", x: -6, z: 30 });
+    await until(() => s.me());
+    s.room.send("sit");
+    await until(() => last(s.msgs, "sitDenied"));
+    expect(last(s.msgs, "sitDenied")).toBe(SIT_TOO_FAR);
+    expect(s.me().pose).toBe(POSE_STAND);
+  });
+
+  it("gần quầy: ngồi vào ghế, move bị bỏ qua; đứng dậy ở mép lối đi", async () => {
+    const s = await join({ token: "tok1", x: 6, z: 0.5 });
+    await until(() => s.me());
+    s.room.send("sit");
+    await until(() => last(s.msgs, "correct")?.pose === POSE_SIT);
+    const seat = seatPosition(1);
+    expect(last(s.msgs, "correct")).toEqual({ x: seat.x, z: seat.z, pose: POSE_SIT });
+    await until(() => s.me().pose === POSE_SIT && presence(s.room, 1) === 2);
+    expect(s.me().x).toBe(Math.round(seat.x * POS_SCALE));
+
+    s.room.send("move", { x: 6, z: 0.5 });
+    await sleep(300);
+    expect(s.me().x).toBe(Math.round(seat.x * POS_SCALE));
+
+    s.room.send("stand");
+    await until(() => last(s.msgs, "correct")?.pose === POSE_STAND);
+    const st = standPosition(1, BOUNDS);
+    expect(last(s.msgs, "correct")).toEqual({ x: st.x, z: st.z, pose: POSE_STAND });
+    expect(st.x).toBeLessThanOrEqual(BOUNDS.maxX);
+    await until(() => s.me().pose === POSE_STAND && presence(s.room, 1) === 1);
+
+    // Đã trong BOUNDS: đi bình thường, không bị sửa vị trí.
+    const before = s.msgs.length;
+    s.room.send("move", { x: st.x - 0.3, z: st.z });
+    await sleep(300);
+    expect(s.msgs.slice(before).some((m) => m.type === "correct")).toBe(false);
+  });
+
+  it("khách và người không có sạp không ngồi được; sạp không còn của mình cũng không", async () => {
+    const g = await join({ x: 6, z: 0 });
+    const u = await join({ token: "tok3", x: 6, z: 0 });
+    await until(() => g.me() && u.me());
+    g.room.send("sit"); u.room.send("sit");
+    await until(() => last(g.msgs, "sitDenied") && last(u.msgs, "sitDenied"));
+    expect(last(g.msgs, "sitDenied")).toBe(SIT_NO_STALL);
+    expect(last(u.msgs, "sitDenied")).toBe(SIT_NO_STALL);
+
+    const s = await join({ token: "tok1", x: 6, z: 0 });
+    await until(() => s.me()?.stall === 1);
+    setStallOwners(new Map([[1, { slot: 1, userId: "u9" }]])); // chưa báo room: chỉ sit kiểm tra lại
+    s.room.send("sit");
+    await until(() => last(s.msgs, "sitDenied"));
+    expect(last(s.msgs, "sitDenied")).toBe(SIT_NOT_OWNER);
+  });
+
+  it("tab thứ hai của cùng người bán ngắt tab cũ (mã 4409), presence vẫn 1", async () => {
+    const a = await join({ token: "tok1", x: 6, z: 0 });
+    await until(() => a.me());
+    a.room.send("sit");
+    await until(() => a.me()?.pose === POSE_SIT);
+    const b = await join({ token: "tok1" });
+    await until(() => a.left() !== null);
+    expect(a.left()).toBe(JOIN_REPLACED);
+    await until(() => presence(b.room, 1) === 1); // tab cũ (đang ngồi) đã ra, tab mới đang đứng
+    expect(b.room.state.online).toBe(1);
+  });
+
+  it("rời phòng → presence của sạp bị xóa", async () => {
+    const g = await join();
+    const s = await join({ token: "tok2" });
+    await until(() => presence(g.room, 2) === 1);
+    await s.room.leave();
+    await until(() => presence(g.room, 2) === undefined);
+  });
+
+  it("catalog đổi: người bị gỡ sạp đang ngồi thì đứng dậy, mất sạp; gán lại thì có sạp ngay", async () => {
+    const s = await join({ token: "tok1", x: 6, z: 0 });
+    await until(() => s.me());
+    s.room.send("sit");
+    await until(() => s.me()?.pose === POSE_SIT);
+
+    setStallOwners(new Map([[2, { slot: 20, userId: "u2" }]]));
+    catalogChanged();
+    await until(() => last(s.msgs, "correct")?.pose === POSE_STAND);
+    await until(() => s.me().stall === NO_STALL && presence(s.room, 1) === undefined);
+    expect(last(s.msgs, "catalog")).toBe(1);
+
+    setStallOwners(OWNERS());
+    catalogChanged();
+    await until(() => s.me().stall === 1 && presence(s.room, 1) === 1);
+  });
+});

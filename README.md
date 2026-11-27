@@ -17,7 +17,7 @@ Khi đã cấu hình Supabase (`SUPABASE_URL` + `DATABASE_URL`), **phải đăng
 
 **Test:** `npm run test:db` (một lần, cần Docker — Postgres 16 ở cổng 54329) rồi `npm test`. Dev với DB local: `DATABASE_URL=postgres://postgres:test@localhost:54329/postgres npm run db:seed` để có 24 sạp mẫu.
 
-- **WASD / phím mũi tên**: đi · **chạm/nhấp mặt đất**: đi tới đó · **kéo**: xoay camera · **Enter**: chat với người đứng gần (≤ 14 m)
+- **WASD / phím mũi tên**: đi · **chạm/nhấp mặt đất**: đi tới đó · **kéo**: xoay camera · **Enter**: chat với người đứng gần (≤ 14 m) · **bấm bảng MENU / món trên quầy**: xem hàng (≤ 8 m)
 - Bảng **Độ mượt** góc phải: FPS, frame time p95, draw calls, tam giác, ping, số người, băng thông vào. Nút **Chất lượng** đổi Cao/Thấp (tự hạ khi FPS < 40 trong 3 giây).
 - `window.__perf` chứa các số đo này cho test tự động; `window.__game` cho biết trang phục server đang thấy.
 
@@ -80,7 +80,7 @@ Bản cũ (15 Hz, không AOI) với 200 bot: 200/200 vào được, RTT p95 ~37 
 
 ## Deploy lên Render (Free)
 
-Cần Supabase cho sạp và đăng nhập: xem [`docs/supabase-setup.md`](docs/supabase-setup.md). Render sẽ hỏi `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `ADMIN_EMAILS` khi tạo service từ Blueprint.
+Cần Supabase cho sạp và đăng nhập: xem [`docs/supabase-setup.md`](docs/supabase-setup.md). Render sẽ hỏi `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `ADMIN_EMAILS` khi tạo service từ Blueprint.
 
 Repo có sẵn `render.yaml`. Chỉ cần **một** web service: server Node vừa phục vụ client (file tĩnh trong `client/dist`) vừa nhận WebSocket trên cùng domain.
 
@@ -105,6 +105,7 @@ Repo có sẵn `render.yaml`. Chỉ cần **một** web service: server Node v�
 
 - **Sạp:** tạo sạp ở ô trống hoặc ô mới (dãy tự dài ra, tối đa 64 hàng); đặt tên, màu mái và email Google của người bán. Có thể sửa hoặc gỡ sạp. Người đang ở trong chợ thấy thay đổi sau khoảng 1 giây mà không phải tải lại trang.
 - **Người dùng:** tìm theo email hoặc tên; cấp hoặc bỏ quyền admin; khóa tài khoản.
+- **Duyệt banner:** banner người bán gửi lên. Mỗi banner hiện bản lớn, bản 400 px (đúng ảnh sẽ hiện trong chợ) và banner đang hiện của sạp (nếu có). Bấm **Duyệt**, hoặc **Từ chối** kèm lý do (≤ 200 ký tự, người bán sẽ thấy). Link xem trước hết hạn sau 10 phút; bấm **Tải lại** để lấy link mới.
 - **Cài đặt:** bật hoặc tắt AOI, chỉnh số người tối đa và bán kính tầm nhìn. Có hiệu lực ngay nhưng chỉ lưu trong RAM; giá trị mặc định lúc khởi động lấy từ `AOI_ENABLED`, `AOI_MAX`, `AOI_RADIUS`.
 
 **Tắt AOI tốn bao nhiêu?** Mỗi người nhận dữ liệu của tất cả người còn lại, nên tổng băng thông tăng theo **số người²**. Đo với 60 bot: bật AOI thì mỗi người thấy khoảng 29 người, nhận 1.8 KB/s; tắt AOI thì thấy 59 người, nhận khoảng 3.0 KB/s. Với 100 người, ước tính khoảng 5–6 KB/s mỗi người, tức 2–2.5 GB/giờ. Cách ở giữa: giữ AOI bật nhưng tăng số người (ví dụ 60) và bán kính (ví dụ 45 m).
@@ -117,6 +118,69 @@ Repo có sẵn `render.yaml`. Chỉ cần **một** web service: server Node v�
 - **Băng thông 5 GB/tháng** (vượt thì $0.15/GB; nếu chưa gắn thẻ thanh toán thì service bị tạm khóa đến hết tháng). Với cấu hình hiện tại, 100 người dùng ~0.8 GB/giờ, tức 5 GB đủ ~6 giờ chợ đông. 30 người dùng khoảng 0.15 GB/giờ. Tải trang lần đầu khoảng 0.3–0.8 MB mỗi người.
 - **0.1 CPU:** mượt với ~50 người cùng lúc (xem bảng trên). Đông hơn thì nên lên gói Starter ($7, 0.5 CPU) hoặc VPS.
 - Ổ đĩa không lưu lại: mọi thứ cần giữ (tài khoản, sạp…) phải để ở database ngoài.
+
+### Trang quản lý sạp `/seller/`
+
+Người bán đăng nhập Google bằng đúng email mà admin đã gán cho sạp. Thanh trên cùng của chợ có nút **Quản lý sạp**, chỉ hiện với tài khoản đang có sạp. Trang gồm:
+
+- **Sạp của tôi:** tên sạp, mã ô, số sản phẩm, nút Vào chợ. Tên sạp, ô và màu mái do admin đặt.
+- **Sản phẩm:** thêm, sửa, xóa; nút ↑ ↓ để sắp xếp. Mỗi sản phẩm gồm:
+  - tên (≤ 80 ký tự), giá (đồng), mô tả (≤ 2000 ký tự), loại;
+  - tối đa 10 ảnh, ảnh đầu tiên là ảnh chính;
+  - ô **Bày trên quầy** (tối đa 5 món mỗi sạp).
+- **Menu:** tối đa 5 ảnh. Người mua xem khi bấm vào bảng menu ở sạp.
+- **Banner:** một ảnh quảng cáo, cắt giữa theo tỉ lệ 2:1. Admin duyệt rồi mới hiện trong chợ. Trang hiện banner đang hiện, bản chờ duyệt và lý do nếu bị từ chối; có nút **Hủy yêu cầu**, **Gỡ banner** và **Đã hiểu**.
+
+Ảnh được nén ngay trên trình duyệt thành WebP (1600 px và 400 px), rồi upload thẳng lên Supabase Storage qua signed URL. Server chỉ kiểm tra file rồi ghi vào DB. Server cần `SUPABASE_SERVICE_ROLE_KEY` (xem [`docs/supabase-setup.md`](docs/supabase-setup.md) mục 4); thiếu khóa thì vẫn sửa được sản phẩm nhưng không upload được ảnh. Mỗi 24 giờ server xóa ảnh đã upload mà không gắn với sản phẩm, menu hay banner nào; đặt `IMAGE_CLEANUP=0` để tắt.
+
+### Người mua: xem hàng trong chợ
+
+- **Đồ trên quầy:** mỗi sạp có người thuê bày tối đa 5 món mà người bán đã chọn "Bày trên quầy" ở `/seller/`, theo thứ tự người bán sắp xếp. Mỗi loại có một mô hình riêng: điện thoại, tai nghe, laptop, bánh burger trên đĩa, ly trà sữa trân châu, gấu bông, áo thun trên giá, và hộp quà cho loại Khác.
+- **Bảng menu:** bảng đen chữ **MENU** ở góc quầy phía lối đi. Ô "Cho thuê" không có bảng.
+- **Chọn:** đứng cách quầy ≤ 8 m, rê chuột lên bảng menu hoặc một món: con trỏ thành bàn tay và vật đó sáng lên. Bấm (trên điện thoại thì chạm) để mở popup. Bấm vào vật thì nhân vật không đi tới đó. Kéo để xoay camera vẫn như cũ và không mở popup.
+- **Popup menu:** ảnh menu (vuốt ngang, bấm để phóng to) và danh sách sản phẩm theo loại (ảnh nhỏ, tên, giá). Bấm một sản phẩm để xem chi tiết.
+- **Popup sản phẩm:**
+  - ảnh (bản 400 px, bấm để xem bản 1600 px);
+  - giá, mô tả;
+  - nút ‹ › hoặc phím ← → để xem sản phẩm khác của sạp; nút **‹ Menu** để quay lại menu;
+  - "Còn N" và hai nút **Thêm vào giỏ**, **Mua ngay** (xem mục Mua hàng và thanh toán).
+- **Đóng:** Esc hoặc bấm ra ngoài popup. Khi popup mở, phím di chuyển và Enter (chat) bị khóa.
+- **Dữ liệu:** `GET /api/stalls/:id` chỉ được tải khi bấm vào sạp lần đầu, rồi giữ lại cho tới khi `version` của sạp trong catalog đổi (người bán sửa gì thì version tăng). Tải lỗi thì popup hiện "Không tải được, thử lại" kèm nút Thử lại.
+- **Chi phí đồ họa:**
+  - Mỗi loại đang có hàng là một InstancedMesh (≤ 150 tam giác mỗi món), cộng một InstancedMesh cho mọi bảng menu.
+  - Ở chất lượng Cao, thêm tối đa 7 draw call so với trước; ở chất lượng Thấp, thêm tối đa 9, vì đồ trên quầy và bảng menu không bị ẩn. Số này không tăng theo số sạp.
+  - Tô sáng chỉ đổi màu một instance.
+  - Chọn vật chỉ thử tia với hộp của các sạp gần, không raycast vào mesh.
+
+### Người bán trong chợ
+
+- **Ngồi vào sạp:** người bán đứng cách mép trước quầy sạp mình ≤ 3 m thì thấy nút **Ngồi vào sạp (E)**. Bấm nút hoặc phím E: nhân vật ngồi lên ghế sau quầy, quay mặt ra lối đi, camera chuyển ra lối đi nhìn vào. Bấm phím di chuyển, chạm mặt đất hoặc E lần nữa để đứng dậy ở mép lối đi trước sạp. Đang ngồi vẫn chat và bấm món trên quầy được.
+- **Server quyết định vị trí:** client chỉ gửi `sit`/`stand`. Server kiểm tra sạp có đúng của người gửi không (theo catalog mới nhất) và khoảng cách ≤ 3.5 m, rồi tự đặt ghế (ngoài vùng đi được) và gửi `correct` kèm tư thế. Khi đang ngồi, server bỏ qua `move`.
+- **Người khác thấy gì** (`presence`, gửi cho mọi người, vài byte mỗi lần đổi):
+
+  | Trạng thái người bán | Người khác thấy |
+  |---|---|
+  | Không trong chợ | Người ngồi tĩnh trong sạp (trang phục của người bán), nhãn mờ "Tên · Chủ sạp (vắng)" |
+  | Trong chợ, không ngồi | Ghế trống và bảng "Chủ sạp đang dạo chợ" |
+  | Đang ngồi | Nhân vật thật đang ngồi; nếu ở ngoài tầm nhìn AOI thì người ngồi tĩnh, không có "(vắng)" |
+
+- Nhãn tên người bán có thêm "· Chủ sạp".
+- **Mở tab thứ hai:** tab cũ bị ngắt, hiện "Bạn đã vào chợ ở tab khác" và nút **Vào chợ ở tab này**.
+- **Admin đổi người bán của sạp:** người bán cũ đang trong chợ trở thành người thường ngay (đang ngồi thì đứng dậy), không bị ngắt kết nối. Người được gán sạp trong lúc đang ở chợ có sạp ngay, không cần vào lại.
+- **Chi phí:** người ngồi tĩnh dùng chung các InstancedMesh của nhân vật (không thêm draw call). Ghế đẩu thêm 1 draw call. Bảng "đang dạo" dùng chung pool nhãn tên.
+- **Thử không cần Google:** `npm run demo:presence` (server demo, cổng 2567, không DB) và `npm run client`. Mở `http://localhost:5173/?name=Khach` để xem ba trạng thái (bot sạp B01 ngồi/đứng/rời theo chu kỳ 15 giây), hoặc `?name=A&devToken=demo-a` để làm người bán sạp A01. `devToken` chỉ có tác dụng khi chạy Vite dev.
+
+### Banner quảng cáo
+
+- **Gửi** (người bán, tab **Banner**): trình duyệt cắt giữa ảnh theo tỉ lệ 2:1 rồi nén thành WebP 1600×800 và 400×200. Ảnh nhỏ hơn 1600 px chiều ngang thì giữ nguyên cỡ; nhỏ hơn 400×200 sau khi cắt thì báo lỗi. Ảnh vào bucket riêng tư `pending` và chờ duyệt. Gửi bản mới khi đã có banner: banner cũ vẫn hiện cho tới khi bản mới được duyệt.
+- **Duyệt** (admin, tab **Duyệt banner**): server chép hai file sang `public-images` cùng đường dẫn, xóa bản chờ và banner cũ, rồi tăng `version` của sạp. Người đang ở trong chợ thấy banner mới sau khoảng 1 giây. Mỗi lần người bán gửi (kể cả gửi lại đúng đường dẫn cũ sau khi hủy) có thời điểm gửi riêng (`banner_pending_at`, đủ micro giây); nút Duyệt/Từ chối gửi kèm đường dẫn và thời điểm này. Nếu người bán vừa gửi bản khác trong lúc admin đang xem, server báo 409 "Banner đã thay đổi, hãy tải lại danh sách" và danh sách tải lại, nên không thể duyệt nhầm ảnh admin chưa xem. Người bán hủy/gỡ/gửi banner đúng lúc admin đổi người bán của sạp thì nhận 409 "Sạp đã đổi người bán".
+- **Trong chợ:**
+  - Banner là tấm bảng 2.8 × 1.4 m dựng ở vách sau sạp, nhô lên trên mép sau mái, quay ra lối đi, nên nhìn thấy từ xa.
+  - Chỉ sạp cách ≤ 40 m mới được tải ảnh (bản 400 px), tối đa 8 banner gần nhất. Banner đang hiện được giữ tới 44 m để đi qua lại ở ranh giới không tải đi tải lại.
+  - Banner ra khỏi tầm, bị thay hoặc bị gỡ thì texture được giải phóng ngay. Ảnh lỗi thì bỏ qua, thử lại sau 60 giây.
+  - Mỗi banner là một mesh, nên thêm tối đa 8 draw call ở cả hai mức chất lượng. 8 texture 400×200 tốn khoảng 3 MB bộ nhớ GPU.
+- **Đổi người bán / gỡ sạp:** banner thuộc về người bán, không thuộc về ô. Admin gán email người bán khác (kể cả bỏ trống) hoặc gỡ sạp thì banner đang hiện, bản chờ duyệt và lý do từ chối đều bị xóa, file trong Storage cũng bị xóa. Gán lại đúng người bán đang có, hoặc chỉ đổi tên/màu/ô, thì giữ banner.
+- **Dọn file:** mỗi 24 giờ server cũng xóa file trong `pending/stalls/` cũ hơn 24 giờ mà không còn là bản chờ duyệt của sạp nào.
 
 ### Mua hàng và thanh toán (VietQR)
 
@@ -133,6 +197,7 @@ shared/config.ts       hằng số dùng chung: tick rate, tốc độ đi, bố
 shared/catalog.ts      kiểu dữ liệu API, loại sản phẩm, công thức ô → vị trí (A01, B01…)
 shared/orders.ts       kiểu đơn hàng, trạng thái và giới hạn dùng chung
 shared/vietqr.ts       tạo nội dung và mã VietQR (số tiền, mã đơn M3D…)
+shared/seat.ts         vị trí ghế người bán, chỗ đứng dậy, khoảng cách ngồi
 server/
   env.ts               biến môi trường (DATABASE_URL, SUPABASE_URL, ADMIN_EMAILS…)
   db/                  kết nối Postgres, migration SQL, seed sạp mẫu
@@ -140,25 +205,43 @@ server/
   auth.ts              kiểm tra JWT Supabase (chỉ Google), tạo user, vai trò, nối người bán
   api/public.ts        /api/config, /api/me, /api/stalls, /api/stalls/:id
   world.ts             vùng đi theo số hàng sạp
-  schema.ts            state: players (lọc theo StateView), online; Player { name, x, z: int16, look }
-  MarketRoom.ts        vị trí + kiểm tra tốc độ/biên, AOI, chat theo bán kính, trang phục, reconnect
+  schema.ts            state: players (lọc theo StateView), online, presence; Player { name, x, z: int16, look, stall, pose }
+  MarketRoom.ts        vị trí + kiểm tra tốc độ/biên, AOI, chat theo bán kính, trang phục, reconnect, người bán ngồi/đứng
+  presence.ts          presence người bán, kiểm tra ngồi (hàm thuần)
   aoiSettings.ts       cấu hình AOI đổi được lúc chạy (tab Cài đặt của /admin)
   admin/               hàm DB cho trang quản trị (stalls.ts, users.ts)
   orders/              đơn hàng: giữ kho, chuyển trạng thái, thanh toán VietQR, số liệu doanh thu, kiểm tra đầu vào
-  api/admin.ts         /api/admin/* — sạp, người dùng, AOI (chỉ admin)
+  api/admin.ts         /api/admin/* — sạp, người dùng, duyệt banner, AOI (chỉ admin)
+  api/banners.ts       route banner: người bán (hủy, gỡ) và admin (danh sách, duyệt, từ chối)
+  seller/              hàm DB cho người bán (products, stall, uploads, banner, cleanup)
+  api/seller.ts        /api/seller/* và /api/uploads/* (người bán có sạp)
+  imageStore.ts        Supabase Storage (signed upload, xem trước bucket riêng tư, chép, xóa ảnh)
+  rateLimit.ts         giới hạn tốc độ theo người dùng (429)
   validate.ts          kiểm tra dữ liệu đầu vào
   index.ts             defineServer + phục vụ client/dist + /healthz + log hiệu năng
+  dev/presenceDemo.ts  server demo người bán (đăng nhập giả), chỉ để thử trên máy dev
 render.yaml            Blueprint deploy Render Free
 client/
   index.html, src/style.css
   src/scene.ts         dựng chợ từ catalog bằng InstancedMesh + biển tên dùng texture atlas
+  src/counterLayout.ts vị trí 5 món trên quầy, bảng menu (hàm thuần)
+  src/counterModels.ts mô hình low-poly 8 loại sản phẩm (màu đỉnh)
+  src/picking.ts       hộp va chạm, chọn vật tia–hộp trong 8 m, tô sáng
+  src/stallData.ts     nhóm sản phẩm, thứ tự ‹ ›, cache chi tiết sạp theo version
+  src/stallPopup.ts    popup menu / sản phẩm (DOM thuần)
+  src/bannerLayout.ts  vị trí banner sau mái sạp, chọn 8 banner gần nhất (hàm thuần)
+  src/banners.ts       tải/giải phóng texture banner theo khoảng cách
+  src/uiLock.ts        khóa phím di chuyển khi có popup/modal
   src/avatars.ts       mọi nhân vật = ~17 InstancedMesh cố định (kể cả trang phục), hoa văn bằng shader
   src/customizer.ts    bảng chọn trang phục + lưu localStorage
   src/labels.ts        bảng tên / bong bóng chat dạng sprite, chỉ cho người gần
+  src/sellerSeats.ts   người ngồi tĩnh ở sạp vắng, bảng "đang dạo"
   src/main.ts          kết nối, nội suy (Predict), điều khiển, camera, bảng đo, nút đăng nhập
   src/api.ts           gọi /api kèm token, tải catalog (dự phòng localStorage)
   src/auth.ts          supabase-js: đăng nhập/đăng xuất Google
-client/admin/ + src/admin/  trang /admin (Preact + htm): tab Sạp, Người dùng, Cài đặt
+  src/ui/              nén ảnh và upload (dùng cho trang người bán)
+client/admin/ + src/admin/  trang /admin (Preact + htm): tab Sạp, Người dùng, Duyệt banner, Cài đặt
+client/seller/ + src/seller/  trang /seller (Preact + htm)
 bots/loadtest.ts       N bot + đo RTT / độ đều patch / băng thông
 docs/                  report stack & lưu ý
 ```

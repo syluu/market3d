@@ -5,7 +5,7 @@
 **Goal:** Người mua đặt hàng ở một sạp (trừ kho ngay, giữ 15 phút), quét VietQR của người bán để chuyển khoản, người bán bấm "Đã nhận tiền" để xác nhận. Người bán và admin xem đơn, doanh thu, số lượng bán, tồn kho.
 
 **Architecture:**
-- Migration `005_orders.sql` thêm `products.stock`, tài khoản nhận tiền trên `stalls`, và hai bảng `orders` / `order_items`.
+- Migration `007_orders.sql` thêm `products.stock`, tài khoản nhận tiền trên `stalls`, và hai bảng `orders` / `order_items`.
 - Logic nằm trong `server/orders/*.ts`, gồm các hàm thuần trên `Sql` và được test bằng Postgres thật. Mỗi chuyển trạng thái là một câu `UPDATE … WHERE status = any(…)` có điều kiện, kèm trả kho trong cùng transaction.
 - Router `server/api/orders.ts` phục vụ người mua (`/api/orders`), người bán (`/api/seller/...`), admin (gắn vào router `/api/admin` có sẵn), và API tồn kho công khai.
 - Payload VietQR (EMVCo/NAPAS) tạo bằng `shared/vietqr.ts`, rồi vẽ ra canvas ở trình duyệt bằng thư viện `qrcode`.
@@ -26,7 +26,7 @@
 
 | File | Tạo/Sửa | Trách nhiệm |
 |---|---|---|
-| `server/db/migrations/005_orders.sql` | Tạo | `stock`, `pay_*`, `orders`, `order_items` |
+| `server/db/migrations/007_orders.sql` | Tạo | `stock`, `pay_*`, `orders`, `order_items` |
 | `server/db/migrate.test.ts` | Sửa | Danh sách bảng mới |
 | `shared/orders.ts` (+ test) | Tạo | Kiểu dữ liệu, giới hạn, nhãn trạng thái, ngân hàng, ngày giờ VN |
 | `shared/vietqr.ts` (+ test) | Tạo | Payload VietQR + CRC16 |
@@ -61,7 +61,7 @@ Mọi lệnh chạy từ thư mục gốc repo. Postgres test (`market3d-pg`, c�
 
 ### Task 1: Migration và kiểu dữ liệu dùng chung
 
-**Files:** Tạo `server/db/migrations/005_orders.sql`, `shared/orders.ts`, `shared/orders.test.ts`. Sửa `server/db/migrate.test.ts`.
+**Files:** Tạo `server/db/migrations/007_orders.sql`, `shared/orders.ts`, `shared/orders.test.ts`. Sửa `server/db/migrate.test.ts`.
 
 - [ ] **Step 1: Sửa test migration cho danh sách bảng mới (test sẽ fail)**
 
@@ -88,7 +88,7 @@ Thêm test cuối `describe("migrate")`:
 Run: `npx vitest run server/db/migrate.test.ts`
 Expected: FAIL. Danh sách bảng thiếu `order_items`, `orders`.
 
-- [ ] **Step 3: Tạo `server/db/migrations/005_orders.sql`**
+- [ ] **Step 3: Tạo `server/db/migrations/007_orders.sql`**
 
 ```sql
 -- Bước 7: mua hàng. Tồn kho, tài khoản nhận tiền của sạp, đơn hàng.
@@ -293,7 +293,7 @@ Expected: PASS, typecheck không lỗi
 - [ ] **Step 9: Commit**
 
 ```bash
-git add server/db/migrations/005_orders.sql server/db/migrate.test.ts shared/orders.ts shared/orders.test.ts
+git add server/db/migrations/007_orders.sql server/db/migrate.test.ts shared/orders.ts shared/orders.test.ts
 git commit -m "DB: tồn kho, tài khoản nhận tiền của sạp, bảng orders/order_items; kiểu dữ liệu đơn hàng"
 ```
 
@@ -1760,7 +1760,7 @@ Run: `npm test && npm run typecheck`
 Expected: tất cả PASS, typecheck không lỗi
 
 Run (nếu có `.env` với `DATABASE_URL`): `npm run server`, rồi ở terminal khác chạy `curl -s localhost:2567/api/orders`
-Expected: `{"error":"Chưa đăng nhập"}`. Log server có dòng `Đã chạy migration: 005_orders.sql` ở lần chạy đầu.
+Expected: `{"error":"Chưa đăng nhập"}`. Log server có dòng `Đã chạy migration: 007_orders.sql` ở lần chạy đầu.
 
 - [ ] **Step 9: Commit**
 

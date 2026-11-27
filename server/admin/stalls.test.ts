@@ -125,3 +125,53 @@ describe("deleteStall + listStalls", () => {
     expect((await listStalls(db.sql)).map((s) => s.code)).toEqual(["B01", "B03"]);
   });
 });
+
+describe("banner khi đổi người bán / gỡ sạp", () => {
+  const A = "stalls/x/banner/a.webp", P = "stalls/x/banner/p.webp";
+  const banner = async (id: number) => (await db.sql`
+    select banner_path, banner_pending_path, banner_status, banner_reject_reason, banner_pending_at is not null as has_at
+    from stalls where id = ${id}`)[0];
+  const withBanner = async (sellerEmail?: string) => {
+    const s = await createStall(db.sql, { name: "A", sellerEmail });
+    await db.sql`update stalls set banner_path = ${A}, banner_pending_path = ${P}, banner_status = 'pending',
+      banner_reject_reason = 'cũ', banner_pending_at = now() where id = ${s.id}`;
+    return s;
+  };
+  const CLEARED = { banner_path: null, banner_pending_path: null, banner_status: "none", banner_reject_reason: null, has_at: false };
+  const KEPT = { banner_path: A, banner_pending_path: P, banner_status: "pending", banner_reject_reason: "cũ", has_at: true };
+
+  it("đổi sang người bán khác: xóa banner (đã duyệt + chờ duyệt) và báo các đường dẫn để xóa file", async () => {
+    const s = await withBanner("mot@x.vn");
+    const got: unknown[] = [];
+    await updateStall(db.sql, s.id, { sellerEmail: "hai@x.vn" }, { onBannerCleared: (b) => got.push(b) });
+    expect(await banner(s.id)).toEqual(CLEARED);
+    expect(got).toEqual([{ approved: A, pending: P }]);
+  });
+
+  it("bỏ gán người bán (null) hoặc gán người bán cho sạp chưa có ai: cũng xóa banner", async () => {
+    const s = await withBanner("mot@x.vn");
+    await updateStall(db.sql, s.id, { sellerEmail: null });
+    expect(await banner(s.id)).toEqual(CLEARED);
+    const t = await withBanner();
+    await updateStall(db.sql, t.id, { sellerEmail: "hai@x.vn" });
+    expect(await banner(t.id)).toEqual(CLEARED);
+  });
+
+  it("gán lại đúng người bán hiện tại, hoặc chỉ đổi tên/màu/ô: giữ banner, không báo gì", async () => {
+    const s = await withBanner("mot@x.vn");
+    const got: unknown[] = [];
+    const cb = { onBannerCleared: (b: unknown) => got.push(b) };
+    await updateStall(db.sql, s.id, { sellerEmail: "mot@x.vn" }, cb);
+    await updateStall(db.sql, s.id, { name: "B", awningColor: 2, slot: 11 }, cb);
+    expect(await banner(s.id)).toEqual(KEPT);
+    expect(got).toEqual([]);
+  });
+
+  it("gỡ sạp: xóa banner và trả đường dẫn để xóa file", async () => {
+    const s = await withBanner("mot@x.vn");
+    expect(await deleteStall(db.sql, s.id)).toEqual({ approved: A, pending: P });
+    expect(await banner(s.id)).toEqual(CLEARED);
+    const t = await createStall(db.sql, { name: "Z" });
+    expect(await deleteStall(db.sql, t.id)).toEqual({ approved: null, pending: null });
+  });
+});

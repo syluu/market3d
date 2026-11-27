@@ -8,6 +8,26 @@ import { ConflictError, NotFoundError } from "./errors.ts";
 
 type Tx = postgres.TransactionSql<{}>;
 
+
+/** Banner bị xóa khỏi sạp (đổi người bán / gỡ sạp): route xóa file trong Storage sau khi DB đã ghi. */
+export interface ClearedBanner {
+  /** Banner đã duyệt (bucket public-images) */
+  approved: string | null;
+  /** Bản chờ duyệt (bucket pending) */
+  pending: string | null;
+}
+
+/**
+ * Banner thuộc về người bán, không thuộc về ô: đổi người bán hoặc gỡ sạp thì xóa mọi trạng thái banner
+ * (gọi trong transaction đã khóa dòng sạp).
+ */
+async function clearBanner(tx: Tx, stallId: number): Promise<ClearedBanner> {
+  const [b] = await tx<{ banner_path: string | null; banner_pending_path: string | null }[]>`
+    select banner_path, banner_pending_path from stalls where id = ${stallId}`;
+  await tx`update stalls set banner_path = null, banner_pending_path = null, banner_pending_at = null,
+    banner_status = 'none', banner_reject_reason = null where id = ${stallId}`;
+  return { approved: b.banner_path, pending: b.banner_pending_path };
+}
 interface Row {
   id: number; slot: number; name: string; awning_color: number;
   seller_email: string | null; seller_name: string | null;
@@ -91,10 +111,18 @@ export async function createStall(sql: Sql, input: StallInput & { name: string }
   } catch (e) { return mapUnique(e); }
 }
 
-export async function updateStall(sql: Sql, id: number, input: StallInput): Promise<AdminStall> {
+/**
+ * Sửa sạp. Đổi sang người bán khác (kể cả bỏ gán) thì xóa banner của sạp: `onBannerCleared` được gọi
+ * sau khi transaction xong với các đường dẫn cần xóa file. Gán lại đúng người bán hiện tại thì giữ banner.
+ */
+export async function updateStall(
+  sql: Sql, id: number, input: StallInput,
+  opts: { onBannerCleared?: (b: ClearedBanner) => void } = {},
+): Promise<AdminStall> {
   try {
-    await sql.begin(async (tx) => {
-      const [row] = await tx`select id from stalls where id = ${id} and deleted_at is null for update`;
+    const cleared = await sql.begin(async (tx) => {
+      const [row] = await tx<{ seller_email: string | null }[]>`
+        select seller_email from stalls where id = ${id} and deleted_at is null for update`;
       if (!row) throw new NotFoundError("Không có sạp");
       const fields: Record<string, unknown> = {};
       if (input.name !== undefined) fields.name = input.name;
@@ -103,9 +131,15 @@ export async function updateStall(sql: Sql, id: number, input: StallInput): Prom
       if (Object.keys(fields).length) {
         await tx`update stalls set ${tx(fields, ...Object.keys(fields))} where id = ${id}`;
       }
-      if (input.sellerEmail !== undefined) await setSeller(tx, id, input.sellerEmail);
+      let cleared: ClearedBanner | null = null;
+      if (input.sellerEmail !== undefined) {
+        if (input.sellerEmail !== row.seller_email) cleared = await clearBanner(tx, id);
+        await setSeller(tx, id, input.sellerEmail);
+      }
       await tx`update stalls set version = version + 1 where id = ${id}`;
+      return cleared;
     });
+    if (cleared) opts.onBannerCleared?.(cleared);
     return (await getStall(sql, id))!;
   } catch (e) {
     if (e instanceof NotFoundError) throw e;
@@ -113,14 +147,16 @@ export async function updateStall(sql: Sql, id: number, input: StallInput): Prom
   }
 }
 
-/** Gỡ sạp (xóa mềm): ô trở lại "Cho thuê", người bán về 'user'. */
-export async function deleteStall(sql: Sql, id: number): Promise<void> {
-  await sql.begin(async (tx) => {
+/** Gỡ sạp (xóa mềm): ô trở lại "Cho thuê", người bán về 'user', banner bị xóa (trả đường dẫn để xóa file). */
+export async function deleteStall(sql: Sql, id: number): Promise<ClearedBanner> {
+  return sql.begin(async (tx) => {
     const [row] = await tx<{ seller_id: string | null }[]>`
       select seller_id from stalls where id = ${id} and deleted_at is null for update`;
     if (!row) throw new NotFoundError("Không có sạp");
     await lockUsers(tx, [row.seller_id]);
+    const cleared = await clearBanner(tx, id);
     await tx`update stalls set deleted_at = now(), version = version + 1 where id = ${id}`;
     if (row.seller_id) await demote(tx, row.seller_id);
+    return cleared;
   });
 }

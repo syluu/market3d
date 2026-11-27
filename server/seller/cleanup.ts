@@ -1,0 +1,85 @@
+import type { Sql } from "../db/index.ts";
+import { PENDING_BUCKET, PUBLIC_BUCKET, type Bucket, type ImageStore } from "../imageStore.ts";
+import { withThumbs } from "./paths.ts";
+
+const DAY = 24 * 60 * 60 * 1000;
+
+export interface BucketSweep {
+  scanned: number;
+  removed: string[];
+  /** Có giá trị khi job tự bỏ qua để an toàn. */
+  skipped?: string;
+}
+
+/** Kết quả cho public-images (giữ hình dạng cũ) + bucket pending (bước 6). */
+export interface CleanupResult extends BucketSweep {
+  pending: BucketSweep;
+}
+
+/** Mọi ảnh DB còn dùng (kèm bản _s): sản phẩm chưa xóa của sạp chưa gỡ, ảnh menu, banner đã duyệt. */
+export async function referencedImages(sql: Sql): Promise<Set<string>> {
+  const rows = await sql<{ path: string }[]>`
+    select unnest(p.image_paths) as path from products p join stalls s on s.id = p.stall_id
+      where p.deleted_at is null and s.deleted_at is null
+    union all
+    select unnest(menu_paths) from stalls where deleted_at is null
+    union all
+    select banner_path from stalls where deleted_at is null and banner_path is not null`;
+  return new Set(withThumbs(rows.map((r) => r.path)));
+}
+
+/** Banner đang chờ duyệt (kèm bản _s) của sạp chưa gỡ: file duy nhất được phép nằm lâu trong bucket pending. */
+export async function referencedPending(sql: Sql): Promise<Set<string>> {
+  const rows = await sql<{ path: string }[]>`
+    select banner_pending_path as path from stalls where deleted_at is null and banner_pending_path is not null`;
+  return new Set(withThumbs(rows.map((r) => r.path)));
+}
+
+/**
+ * Xóa file trong bucket/stalls/ cũ hơn minAgeMs mà DB không tham chiếu.
+ * Liệt kê Storage TRƯỚC rồi mới đọc DB: ảnh confirm trong lúc chạy vẫn được tính là đang dùng.
+ * An toàn: định xóa > 20 file và > một nửa số file thì dừng (thường do DB và Storage khác project).
+ */
+async function sweep(
+  store: ImageStore, bucket: Bucket, used: () => Promise<Set<string>>, now: number, minAgeMs: number,
+): Promise<BucketSweep> {
+  const files = await store.list(bucket, "stalls/");
+  const keep = await used();
+  const orphans = files
+    .filter((f) => now - f.createdAt.getTime() > minAgeMs && !keep.has(f.path))
+    .map((f) => f.path);
+  if (orphans.length > 20 && orphans.length > files.length / 2) {
+    return { scanned: files.length, removed: [], skipped: `${bucket}: định xóa ${orphans.length}/${files.length} file, quá nhiều nên bỏ qua để an toàn` };
+  }
+  if (orphans.length) await store.remove(bucket, orphans);
+  return { scanned: files.length, removed: orphans };
+}
+
+export async function cleanupOrphans(sql: Sql, store: ImageStore, now = Date.now(), minAgeMs = DAY): Promise<CleanupResult> {
+  const pub = await sweep(store, PUBLIC_BUCKET, () => referencedImages(sql), now, minAgeMs);
+  const pending = await sweep(store, PENDING_BUCKET, () => referencedPending(sql), now, minAgeMs);
+  return { ...pub, pending };
+}
+
+/** Chạy lần đầu sau delayMs (mặc định 5 phút sau khi khởi động), rồi cứ 24 giờ một lần. Lỗi chỉ ghi log. */
+export function startOrphanCleanup(sql: Sql, store: ImageStore, delayMs = 5 * 60_000): () => void {
+  const run = async () => {
+    try {
+      const r = await cleanupOrphans(sql, store);
+      for (const [name, s] of [[PUBLIC_BUCKET, r], [PENDING_BUCKET, r.pending]] as const) {
+        if (s.skipped) console.warn(`[cleanup] ${s.skipped}`);
+        else if (s.removed.length) console.log(`[cleanup] ${name}: đã xóa ${s.removed.length}/${s.scanned} file mồ côi`);
+      }
+    } catch (e) {
+      console.warn("[cleanup] Lỗi khi dọn ảnh:", (e as Error).message);
+    }
+  };
+  let interval: ReturnType<typeof setInterval> | null = null;
+  const first = setTimeout(() => {
+    void run();
+    interval = setInterval(() => { void run(); }, DAY);
+    interval.unref();
+  }, delayMs);
+  first.unref();
+  return () => { clearTimeout(first); if (interval) clearInterval(interval); };
+}

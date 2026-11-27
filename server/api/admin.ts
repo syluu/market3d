@@ -9,11 +9,19 @@ import { listUsers, updateUser } from "../admin/users.ts";
 import { parseId, parseStallInput, parseUserPatch, parseUuid, ValidationError } from "../validate.ts";
 import { handle } from "./handle.ts";
 import { adminOrderRoutes } from "./orders.ts";
+import { PENDING_BUCKET, PUBLIC_BUCKET, type ImageStore } from "../imageStore.ts";
+import { adminBannerRoutes } from "./banners.ts";
+import { dropBannerFiles } from "../seller/banner.ts";
+import type { ClearedBanner } from "../admin/stalls.ts";
 
 export interface AdminDeps {
   auth: Auth;
   sql: Sql;
   catalog: CatalogStore;
+  /** Storage để duyệt banner. Không có (null/undefined) → /api/admin/banners* trả 503. */
+  images?: ImageStore | null;
+  /** URL gốc của bucket public-images (để admin xem banner đang hiện). */
+  imageBase?: string;
   /** Số người online và số người mỗi người thấy trung bình (từ room) */
   stats: () => Promise<{ online: number; visibleAvg: number }>;
 }
@@ -24,6 +32,16 @@ export function adminApiRoutes(app: Application, d: AdminDeps) {
 
   /** Ghi xong thì nạp lại catalog trước khi trả lời → client tải /api/stalls thấy ngay. */
   const changed = () => d.catalog.reload();
+
+  /**
+   * Đổi người bán / gỡ sạp đã xóa banner trong DB: xóa file sau khi đã nạp lại catalog (không để người
+   * trong chợ tải file vừa bị xóa). Không có Storage hoặc xóa lỗi thì chỉ ghi log; job dọn ảnh mồ côi xóa sau.
+   */
+  const dropBanner = async (b: ClearedBanner | null) => {
+    if (!b) return;
+    await dropBannerFiles(d.images ?? null, PUBLIC_BUCKET, [b.approved]);
+    await dropBannerFiles(d.images ?? null, PENDING_BUCKET, [b.pending]);
+  };
 
   const aoiStatus = async (): Promise<AoiStatus> => {
     const s = await d.stats();
@@ -38,13 +56,18 @@ export function adminApiRoutes(app: Application, d: AdminDeps) {
     res.status(201).json(s);
   }));
   r.patch("/stalls/:id", handle(async (req, res) => {
-    const s = await updateStall(d.sql, parseId(String(req.params.id)), parseStallInput(req.body, "update"));
+    let cleared: ClearedBanner | null = null;
+    const s = await updateStall(d.sql, parseId(String(req.params.id)), parseStallInput(req.body, "update"), {
+      onBannerCleared: (b) => { cleared = b; },
+    });
     await changed();
+    await dropBanner(cleared);
     res.json(s);
   }));
   r.delete("/stalls/:id", handle(async (req, res) => {
-    await deleteStall(d.sql, parseId(String(req.params.id)));
+    const cleared = await deleteStall(d.sql, parseId(String(req.params.id)));
     await changed();
+    await dropBanner(cleared);
     res.status(204).end();
   }));
 
@@ -64,6 +87,7 @@ export function adminApiRoutes(app: Application, d: AdminDeps) {
     res.json(await aoiStatus());
   }));
 
+  adminBannerRoutes(r, { sql: d.sql, catalog: d.catalog, images: d.images ?? null, imageBase: d.imageBase ?? "" });
   adminOrderRoutes(r, d.sql);
   app.use("/api/admin", r);
 }

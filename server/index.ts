@@ -7,13 +7,17 @@ import { MarketRoom, roomStats } from "./MarketRoom.ts";
 import { ROOM_NAME, SERVER_PORT } from "../shared/config.ts";
 import { env, imageBaseUrl } from "./env.ts";
 import { connect, migrate } from "./db/index.ts";
-import { CatalogStore, loadCatalog } from "./catalog.ts";
+import { CatalogStore, loadCatalogAndOwners } from "./catalog.ts";
 import { Auth, remoteJwks } from "./auth.ts";
 import { publicRoutes, apiFallbacks } from "./api/public.ts";
 import { adminApiRoutes } from "./api/admin.ts";
 import { orderApiRoutes } from "./api/orders.ts";
 import { expireOrders } from "./orders/orders.ts";
-import { catalogChanged, setRows, world } from "./world.ts";
+import { SupabaseImageStore } from "./imageStore.ts";
+import { sellerApiRoutes } from "./api/seller.ts";
+import { startOrphanCleanup } from "./seller/cleanup.ts";
+import { catalogChanged, setRows, setStallOwners, world } from "./world.ts";
+import type { StallOwner } from "./world.ts";
 
 /** Render (và đa số PaaS) truyền cổng qua biến môi trường PORT. */
 const port = Number(process.env.PORT ?? SERVER_PORT);
@@ -30,6 +34,8 @@ if (!sql) console.warn("[db] Chưa đặt DATABASE_URL → chợ chạy không c
 const IMG_BASE = imageBaseUrl(env.supabaseUrl);
 // Migration chạy trong loader cho tới khi thành công một lần; CatalogStore tự thử lại mỗi 30s nếu lỗi.
 let migrated = false;
+/** Chủ sạp của lần nạp gần nhất; áp vào world trong onChange (cùng lúc với catalog). */
+let loadedOwners = new Map<number, StallOwner>();
 const loader = sql
   ? async () => {
       if (!migrated) {
@@ -37,15 +43,19 @@ const loader = sql
         if (applied.length) console.log(`[db] Đã chạy migration: ${applied.join(", ")}`);
         migrated = true;
       }
-      return loadCatalog(sql, IMG_BASE);
+      const r = await loadCatalogAndOwners(sql, IMG_BASE);
+      loadedOwners = r.owners;
+      return r.catalog;
     }
   : null;
 const catalog = new CatalogStore(loader);
-// Chỉ báo room khi nội dung thật sự đổi (reload sau lỗi hoặc sau khi admin ghi không gây tải lại hàng loạt).
 let lastEtag = catalog.current.etag;
+// Chỉ báo room khi nội dung thật sự đổi (reload sau lỗi hoặc sau khi admin ghi không gây tải lại hàng loạt).
+// Chủ sạp đổi mà catalog công khai không đổi (vd. người bán mới trùng tên và trang phục) vẫn phải báo.
 catalog.onChange((c) => {
   setRows(c.rows);
-  if (catalog.current.etag !== lastEtag) { lastEtag = catalog.current.etag; catalogChanged(); }
+  const ownersChanged = setStallOwners(loadedOwners);
+  if (catalog.current.etag !== lastEtag || ownersChanged) { lastEtag = catalog.current.etag; catalogChanged(); }
 });
 // Không chặn việc listen: catalog nạp nền, trong lúc đó phục vụ catalog rỗng.
 void catalog.start();
@@ -58,6 +68,26 @@ if (!auth) console.warn("[auth] Chưa đặt SUPABASE_URL/DATABASE_URL → tắt
 world.auth = auth;
 world.allowGuests = env.allowGuests;
 if (auth && env.allowGuests) console.warn("[auth] ALLOW_GUESTS=1 → khách không đăng nhập vẫn vào được chợ (chỉ dùng cho load test)");
+
+// Ảnh sản phẩm/menu: cần khóa service role (chỉ ở server). Thiếu khóa → /api/uploads trả 503, sản phẩm vẫn sửa được.
+let images: SupabaseImageStore | null = null;
+if (env.supabaseUrl && env.supabaseServiceRoleKey) {
+  const store = new SupabaseImageStore(env.supabaseUrl, env.supabaseServiceRoleKey);
+  images = store;
+  const ensure = (): void => {
+    store.ensureBuckets().then(
+      () => console.log("[storage] Bucket public-images và pending đã sẵn sàng"),
+      (e) => {
+        console.warn(`[storage] Chưa tạo/cập nhật được bucket (${(e as Error).message}), thử lại sau 60s`);
+        setTimeout(ensure, 60_000).unref();
+      },
+    );
+  };
+  ensure();
+  if (sql && env.imageCleanup) startOrphanCleanup(sql, store);
+} else {
+  console.warn("[storage] Chưa đặt SUPABASE_SERVICE_ROLE_KEY → tắt upload ảnh (sản phẩm vẫn sửa được)");
+}
 
 const server = defineServer({
   rooms: {
@@ -80,12 +110,13 @@ const server = defineServer({
     });
     if (auth && sql) {
       adminApiRoutes(app, {
-        auth, sql, catalog,
+        auth, sql, catalog, images, imageBase: IMG_BASE,
         stats: async () => ({ online: await ccu(), visibleAvg: roomStats.aoiVisibleAvg }),
       });
-      orderApiRoutes(app, { auth, sql });
+      const seller = sellerApiRoutes(app, { auth, sql, catalog, images });
+      orderApiRoutes(app, { auth, sql, seller });
     } else {
-      app.use(["/api/admin", "/api/orders", "/api/seller"], (_req, res) => {
+      app.use(["/api/admin", "/api/seller", "/api/uploads", "/api/orders"], (_req, res) => {
         res.status(503).json({ error: "Cần DATABASE_URL và SUPABASE_URL" });
       });
     }

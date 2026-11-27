@@ -1,17 +1,25 @@
 import * as THREE from "three";
 import {
-  INTERP_DELAY_MS, JOIN_AUTH_REJECTED, LOOK_KEYS, NAME_MAX_LEN, POS_SCALE, ROOM_NAME, SEND_HZ, SERVER_PORT, WALK_SPEED,
+  INTERP_DELAY_MS, JOIN_AUTH_REJECTED, JOIN_REPLACED, LOOK_KEYS, MSG_REPLACED, NAME_MAX_LEN, NO_STALL, POSE_SIT, POSE_STAND,
+  POS_SCALE, ROOM_NAME, SEND_HZ, SERVER_PORT, WALK_SPEED,
   boundsForRows, clamp, type ChatMsg, type CorrectMsg, type Look,
 } from "../../shared/config.ts";
 import { buildMarket, disposeMarket, nearestStall } from "./scene.ts";
-import { api, getConfig, loadCatalog } from "./api.ts";
+import { api, ApiError, getConfig, loadCatalog } from "./api.ts";
 import { accessToken, authEnabled, initAuth, onAuthChange, signInWithGoogle, signOut } from "./auth.ts";
-import type { MeView } from "../../shared/catalog.ts";
+import type { MeView, StallDetail } from "../../shared/catalog.ts";
 import { AvatarSystem, type Avatar } from "./avatars.ts";
-import { ChatBubbles, NameLabels } from "./labels.ts";
+import { ChatBubbles, NameLabels, type LabelEntry } from "./labels.ts";
 import { loadLook, loadName, openCustomizer, saveLook, saveName } from "./customizer.ts";
+import { pickNearest, setHighlight, type Pickable } from "./picking.ts";
+import { openStallPopup, setProductActions, stallPopupOpen } from "./stallPopup.ts";
+import { StallDetailCache } from "./stallData.ts";
+import { BannerManager } from "./banners.ts";
 import { onUiLockChange, uiLocked } from "./uiLock.ts";
-import { addToCart, cartCount, clearCart, onCartChange } from "./cart.ts";
+import { SIT_DROP, SIT_RANGE, counterFrontMid, seatYawForX } from "../../shared/seat.ts";
+import { SELLER_SUFFIX, SellerSeats, seatPlan } from "./sellerSeats.ts";
+import { cartCount, clearCart, onCartChange } from "./cart.ts";
+import { buyButton } from "./buyButton.ts";
 import { openCheckout } from "./checkout.ts";
 import { openMyOrders } from "./myOrders.ts";
 
@@ -74,7 +82,21 @@ let market = await buildMarket(scene, catalog);
 const avatars = new AvatarSystem(scene);
 const labels = new NameLabels(scene);
 const bubbles = new ChatBubbles(scene);
+const sellerSeats = new SellerSeats(avatars);
 applyQuality();
+/** Chi tiết sạp cho popup: tải khi bấm lần đầu, giữ theo version của sạp trong catalog. */
+const stallCache = new StallDetailCache((id) => api<StallDetail>(`/api/stalls/${id}`, { auth: false }));
+/**
+ * Banner quảng cáo trên vách sau sạp: chỉ tải ở sạp gần (≤ 40 m), tối đa 8 cái.
+ * Mesh không nằm trong market.root nên disposeMarket không gỡ; setSlots sau mỗi lần dựng chợ.
+ */
+const banners = new BannerManager(scene, { anisotropy: Math.min(4, renderer.capabilities.getMaxAnisotropy()) });
+banners.setSlots(market.slots);
+// Cho test tự động: số banner đang hiện/đang tải và số texture đang ở trên GPU.
+(window as any).__banners = {
+  get stats() { return banners.stats; },
+  get textures() { return renderer.info.memory.textures; },
+};
 
 // ---------- Catalog đổi (admin sửa sạp) → dựng lại chợ ----------
 let catalogTimer = 0;
@@ -94,9 +116,12 @@ async function reloadCatalog() {
   if (json === catalogJson) return;
   const old = market;
   market = await buildMarket(scene, next);
+  banners.setSlots(market.slots); // banner đổi ảnh / bị gỡ → gỡ ngay; banner không đổi → giữ nguyên
   disposeMarket(scene, old);
   catalog = next;
   catalogJson = json;
+  stallCache.prune(next.stalls); // sạp đổi version hoặc bị gỡ → lần bấm sau tải lại
+  forgetHover();
   bounds = boundsForRows(next.rows);
   applyQuality();
   lastWhere = "";
@@ -109,7 +134,11 @@ addEventListener("resize", () => {
 });
 
 // ---------- Trạng thái người chơi ----------
-interface Remote { key: string; name: string; state: any; avatar: Avatar }
+interface Remote {
+  key: string; name: string; state: any; avatar: Avatar;
+  /** Tới lúc này thì đặt thẳng vị trí (vừa ngồi/đứng: nhảy qua quầy, không được nội suy xuyên quầy). */
+  snapUntil: number;
+}
 const remotes = new Map<string, Remote>();
 let room: any = null;
 let predict: any = null;
@@ -119,6 +148,73 @@ let me: Avatar | null = null;
 const my = { x: 0, z: 0 };
 let lastSent = { x: NaN, z: NaN, t: 0 };
 let pingMs = NaN;
+
+// ---------- Người bán: ngồi trong sạp ----------
+/** Sạp của mình theo server (Player.stall); NO_STALL = không có sạp. */
+let myStall = NO_STALL;
+/** Đang ngồi: đổi khi nhận "correct" kèm pose (server quyết định). */
+let sitting = false;
+let lastSeatReq = 0;
+let lastCorrectT = 0;
+const MOVE_KEYS = ["w", "s", "a", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"];
+
+function setSitting(v: boolean) {
+  sitting = v;
+  if (me) avatars.setPose(me, v ? POSE_SIT : POSE_STAND, seatYawForX(my.x));
+  renderSeatBtn();
+}
+/** Gửi sit/stand, tối đa 1 lần mỗi 0.4 s (giữ phím đi thì không gửi dồn). */
+function requestSeat(kind: "sit" | "stand") {
+  const now = performance.now();
+  if (!room || now - lastSeatReq < 400) return;
+  lastSeatReq = now;
+  // Đang đi tới điểm vừa chạm mà bấm "Ngồi": bỏ điểm đến, nếu không frame sau sẽ gửi "stand" ngay.
+  if (kind === "sit") moveTarget = null;
+  room.send(kind);
+}
+/** Đứng cách mép trước quầy sạp mình ≤ 3 m (server cho tới 3.5 m). */
+function canSitHere(): boolean {
+  if (sitting || myStall < 0 || !me) return false;
+  const slot = catalog.stalls.find((s) => s.id === myStall)?.slot;
+  if (slot === undefined) return false;
+  const c = counterFrontMid(slot);
+  return Math.hypot(my.x - c.x, my.z - c.z) <= SIT_RANGE;
+}
+let seatBtnState = "";
+function renderSeatBtn() {
+  const s = !me || customizing ? "" : sitting ? "stand" : canSitHere() ? "sit" : "";
+  if (s === seatBtnState) return;
+  seatBtnState = s;
+  $("seatBtn").classList.toggle("hidden", !s);
+  $("seatBtn").textContent = s === "stand" ? "Đứng dậy (E)" : "Ngồi vào sạp (E)";
+}
+$("seatBtn").addEventListener("click", () => requestSeat(sitting ? "stand" : "sit"));
+
+/**
+ * 4 lần/giây: theo dõi sạp của mình (admin có thể gán/gỡ lúc đang chơi), tự sửa tư thế nếu lỡ mất "correct",
+ * cập nhật người ngồi tĩnh theo presence và theo người bán thật đang thấy, cập nhật nút Ngồi.
+ */
+let lastSeatTick = 0;
+function seatTick(now: number) {
+  const st = room?.state.players.get(myKey);
+  if (st) {
+    if (st.stall !== myStall) {
+      myStall = st.stall;
+      if (meInfo) void loadMe().then(renderUserBox); // nút Quản lý sạp theo quyền mới
+    }
+    if ((st.pose === POSE_SIT) !== sitting && now - lastCorrectT > 1000) {
+      my.x = st.x / POS_SCALE; my.z = st.z / POS_SCALE;
+      setSitting(st.pose === POSE_SIT);
+    }
+  }
+  const seatedInView = new Set<number>();
+  for (const r of remotes.values()) if (r.state.pose === POSE_SIT && r.state.stall >= 0) seatedInView.add(r.state.stall);
+  if (sitting && myStall >= 0) seatedInView.add(myStall);
+  const presence = room?.state.presence;
+  sellerSeats.sync(seatPlan({ stalls: catalog.stalls, presence: (id) => presence?.get(String(id)) ?? 0, seatedInView }));
+  renderSeatBtn();
+}
+const sellerLabel = (name: string, stall: number) => (stall >= 0 ? name + SELLER_SUFFIX : name);
 
 // ---------- Trang phục ----------
 let customizing = false;
@@ -157,17 +253,27 @@ $("outfitBtn").addEventListener("click", () => startCustomize(false));
 let meInfo: MeView | null = null;
 /** Lỗi khi hỏi /api/me (tài khoản bị khóa, email trùng, server lỗi…) → hiện trên thẻ vào chợ. */
 let meError = "";
+/** /api/me trả 403 (bị khóa) hoặc 409 (email gắn với tài khoản khác): đăng nhập lại cũng không vào được → mời đăng xuất. */
+let meBlocked = false;
 
 async function loadMe() {
   meError = "";
+  meBlocked = false;
   if (!(await accessToken())) { meInfo = null; return; }
-  try { meInfo = await api<MeView>("/api/me"); } catch (e) { meInfo = null; meError = (e as Error).message; }
+  try {
+    meInfo = await api<MeView>("/api/me");
+  } catch (e) {
+    meInfo = null;
+    meError = (e as Error).message;
+    meBlocked = e instanceof ApiError && (e.status === 403 || e.status === 409);
+  }
 }
 
 function renderUserBox() {
-  $("loginBtn").classList.toggle("hidden", !authEnabled() || meInfo !== null);
+  $("loginBtn").classList.toggle("hidden", !authEnabled() || meInfo !== null || meBlocked);
   $("userBox").classList.toggle("hidden", meInfo === null);
   $("userName").textContent = meInfo?.displayName ?? "";
+  $("sellerLink").classList.toggle("hidden", meInfo?.stallId == null);
   $("adminLink").classList.toggle("hidden", meInfo?.role !== "admin");
 }
 
@@ -191,6 +297,7 @@ $("loginBtn").addEventListener("click", () => { void signInWithGoogle(); });
 $("joinLoginBtn").addEventListener("click", () => { void signInWithGoogle(); });
 // Đăng xuất: tải lại trang → về màn hình đăng nhập (cách đơn giản và chắc chắn đúng nhất).
 $("logoutBtn").addEventListener("click", async () => { clearCart(); await signOut(); location.reload(); });
+$("joinLogoutBtn").addEventListener("click", async () => { clearCart(); await signOut(); location.reload(); });
 // Bấm vào tên trên thanh trên cùng để đổi tên hiển thị.
 $("userName").addEventListener("click", async () => {
   if (!meInfo) return;
@@ -217,16 +324,19 @@ onCartChange(renderCartBtn);
 renderCartBtn();
 $("cartBtn").addEventListener("click", () => openCheckout());
 $("ordersBtn").addEventListener("click", () => { void openMyOrders(); });
-// Thử mua trước khi có popup sản phẩm (bước 4): cho3d.addToCart({id, name}, {id, name, price}) trong console.
-if (import.meta.env.DEV) (window as unknown as { cho3d: unknown }).cho3d = { addToCart, openCheckout };
+// Chân popup sản phẩm: "Còn N" + Thêm vào giỏ + Mua ngay (thay nút "Mua – Sắp có" của bước 4).
+setProductActions((stall, product) => buyButton({ id: stall.id, name: stall.name },
+  { id: product.id, name: product.name, price: product.price }));
 
 // ---------- Thẻ "Vào chợ" ----------
 /**
  * guest: chưa cấu hình Supabase → tự nhập tên như trước.
  * checking: đang kiểm tra đăng nhập · login: cần đăng nhập Google
+ * blocked: tài khoản bị khóa / email trùng → chỉ cho đăng xuất
  * confirm: đã đăng nhập lần đầu → hỏi có đổi tên không · joining: đang vào phòng.
+ * replaced: tài khoản người bán vừa vào chợ ở tab khác → mời vào lại ở tab này.
  */
-type JoinView = "guest" | "checking" | "login" | "confirm" | "joining";
+type JoinView = "guest" | "checking" | "login" | "blocked" | "confirm" | "joining" | "replaced";
 let joinView: JoinView = "checking";
 
 function showJoin(view: JoinView, err = "") {
@@ -235,7 +345,9 @@ function showJoin(view: JoinView, err = "") {
   const status: Partial<Record<JoinView, string>> = {
     checking: "Đang kiểm tra đăng nhập…",
     login: "Đăng nhập bằng Google để vào chợ",
+    blocked: "Tài khoản này không vào được chợ",
     joining: "Đang vào chợ…",
+    replaced: MSG_REPLACED,
   };
   $("joinStatus").textContent = status[view] ?? "";
   $("joinStatus").classList.toggle("hidden", !status[view]);
@@ -244,9 +356,10 @@ function showJoin(view: JoinView, err = "") {
   $("nameLabel").classList.toggle("hidden", view !== "confirm");
   $("nameInput").classList.toggle("hidden", !askName);
   ($("nameInput") as HTMLInputElement).required = askName;
-  $("joinBtn").textContent = view === "confirm" ? "Vào chợ" : "Đi dạo";
-  $("joinBtn").classList.toggle("hidden", !askName);
+  $("joinBtn").textContent = view === "confirm" ? "Vào chợ" : view === "replaced" ? "Vào chợ ở tab này" : "Đi dạo";
+  $("joinBtn").classList.toggle("hidden", !askName && view !== "replaced");
   $("joinLoginBtn").classList.toggle("hidden", view !== "login");
+  $("joinLogoutBtn").classList.toggle("hidden", view !== "blocked");
   $("joinErr").textContent = err;
   if (askName) $("nameInput").focus();
 }
@@ -254,7 +367,7 @@ function showJoin(view: JoinView, err = "") {
 /** Đã biết trạng thái đăng nhập → chưa đăng nhập: nút Google; lần đầu: hỏi tên; còn lại: vào luôn. */
 function proceedLoggedIn() {
   if (joined || joinView === "joining") return;
-  if (!meInfo) { showJoin("login", meError); return; }
+  if (!meInfo) { showJoin(meBlocked ? "blocked" : "login", meError); return; }
   if (meInfo.look) confirmedLook = meInfo.look;
   else if (confirmedLook) saveLookToAccount(confirmedLook); // trang phục chọn trước khi có tài khoản
   if (!meInfo.nameConfirmed) {
@@ -298,6 +411,7 @@ function bootGuest() {
 
 $("joinForm").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (joinView === "replaced") { void startJoin(); return; } // vào lại ở tab này (tab kia sẽ bị ngắt)
   const name = ($("nameInput") as HTMLInputElement).value.replace(/\s+/g, " ").trim().slice(0, NAME_MAX_LEN);
   if (!name) return;
   if (joinView === "guest") { guestName = name; void startJoin(); return; }
@@ -337,6 +451,12 @@ async function join() {
     const token = await accessToken();
     if (token) opts.token = token;
   }
+  // Chỉ khi chạy Vite dev: ?devToken=… để thử người bán với server demo (npm run demo:presence).
+  // Bản build bỏ hẳn nhánh này; server thật vẫn kiểm tra token như JWT bình thường.
+  if (import.meta.env.DEV && !opts.token) {
+    const dt = new URLSearchParams(location.search).get("devToken");
+    if (dt) opts.token = dt;
+  }
   if (confirmedLook) opts.look = confirmedLook;
   if (joined) { opts.x = my.x; opts.z = my.z; }
   room = await client.joinOrCreate(ROOM_NAME, opts);
@@ -366,10 +486,12 @@ async function join() {
       my.z = p.z / POS_SCALE;
       // Tên do server quyết định (người đăng nhập: tên trong DB).
       myName = p.name || myName;
+      myStall = p.stall ?? NO_STALL;
+      sitting = false;
       // Lần đầu vào chợ (chưa lưu trang phục) → mở bảng chọn ngay.
       if (!confirmedLook) startCustomize(true);
     } else {
-      remotes.set(key, { key, name: p.name, state: p, avatar: a });
+      remotes.set(key, { key, name: p.name, state: p, avatar: a, snapUntil: 0 });
     }
     // Người khác đổi trang phục: chỉ các trường uint8 thay đổi được gửi tới.
     cb.onChange(p.look, () => {
@@ -385,7 +507,12 @@ async function join() {
   // Tổng số người trong chợ do server gửi (không phụ thuộc tầm nhìn).
   cb.listen("online", (n: number) => { $("ccu").textContent = String(n); });
 
-  room.onMessage("correct", (m: CorrectMsg) => { my.x = m.x; my.z = m.z; });
+  room.onMessage("correct", (m: CorrectMsg) => {
+    my.x = m.x; my.z = m.z;
+    lastCorrectT = performance.now();
+    if (m.pose !== undefined) setSitting(m.pose === POSE_SIT); // ngồi/đứng: vị trí và tư thế đổi cùng lúc
+  });
+  room.onMessage("sitDenied", (reason: string) => note(reason));
   room.onMessage("pong", (t: number) => { pingMs = performance.now() - t; });
   room.onMessage("catalog", () => scheduleCatalogReload());
   room.onMessage("chat", (m: ChatMsg) => {
@@ -403,9 +530,11 @@ async function join() {
   room.onReconnect(() => setConn("ok", "Đã kết nối"));
   // Mất phòng hẳn (server khởi động lại / Render ngủ dậy): dọn cảnh rồi vào lại phòng mới.
   const thisRoom = room;
-  room.onLeave(() => {
+  room.onLeave((code: number) => {
     if (room !== thisRoom) return;
     resetWorld();
+    // Cùng tài khoản người bán vừa vào chợ ở tab khác: không tự vào lại (sẽ giành qua giành lại).
+    if (code === JOIN_REPLACED) { setConn("bad", MSG_REPLACED); showJoin("replaced"); return; }
     void rejoin();
   });
 
@@ -419,6 +548,9 @@ function resetWorld() {
   remotes.clear();
   if (me) avatars.remove(me);
   me = null;
+  sitting = false;
+  myStall = NO_STALL;
+  renderSeatBtn();
   room = null;
   predict = null;
 }
@@ -468,7 +600,7 @@ async function startJoin() {
     }
   }
   // Hết lượt: cho người dùng bấm vào lại (khách: form tên; đăng nhập: thẻ xác nhận tên).
-  showJoin(view === "guest" ? "guest" : "confirm", "Không kết nối được server. Thử tải lại trang sau ít phút.");
+  showJoin(view === "guest" ? "guest" : view === "replaced" ? "replaced" : "confirm", "Không kết nối được server. Thử tải lại trang sau ít phút.");
   setConn("bad", "Lỗi kết nối");
 }
 void bootJoin();
@@ -477,13 +609,18 @@ void bootJoin();
 const keys = new Set<string>();
 const isTyping = () => document.activeElement?.tagName === "INPUT";
 addEventListener("keydown", (e) => {
-  if (isTyping() || customizing || uiLocked()) return;
+  if (isTyping() || customizing || uiLocked()) return; // popup đang mở: không đi, không mở chat
   if (e.key === "Enter") { e.preventDefault(); $("chatInput").focus(); return; }
+  if (e.key.toLowerCase() === "e") {
+    if (!e.repeat) { if (sitting) requestSeat("stand"); else if (canSitHere()) requestSeat("sit"); }
+    return;
+  }
   keys.add(e.key.toLowerCase());
 });
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 addEventListener("blur", () => keys.clear());
-onUiLockChange((locked) => { if (locked) keys.clear(); }); // mở modal giữa lúc đang giữ phím → dừng đi
+// Mở popup giữa lúc đang giữ phím hoặc đang đi tới điểm đã chạm → dừng lại.
+onUiLockChange((locked) => { if (locked) { keys.clear(); moveTarget = null; } });
 
 $("chatForm").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -514,13 +651,69 @@ canvas.addEventListener("pointermove", (e) => {
 });
 canvas.addEventListener("pointerup", (e) => {
   if (drag && drag.moved <= 6 && !customizing) {
-    const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
-    raycaster.setFromCamera(ndc, camera);
-    const hit = raycaster.ray.intersectPlane(groundPlane, new THREE.Vector3());
-    if (hit) moveTarget = { x: clamp(hit.x, bounds.minX, bounds.maxX), z: clamp(hit.z, bounds.minZ, bounds.maxZ) };
+    // Bấm/chạm (không kéo) vào bảng menu hoặc món trên quầy: mở popup, không đi tới đó.
+    const pick = pickAt(e.clientX, e.clientY);
+    if (pick) openPick(pick);
+    else {
+      const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+      raycaster.setFromCamera(ndc, camera);
+      const hit = raycaster.ray.intersectPlane(groundPlane, new THREE.Vector3());
+      if (hit) moveTarget = { x: clamp(hit.x, bounds.minX, bounds.maxX), z: clamp(hit.z, bounds.minZ, bounds.maxZ) };
+    }
   }
   drag = null;
 });
+
+// ---------- Chọn bảng menu / món trên quầy (bước 4) ----------
+/** Vị trí chuột trên canvas. Chỉ chuột mới có hover; với cảm ứng thì chạm là chọn. */
+const pointer = { x: 0, y: 0, hover: false };
+canvas.addEventListener("pointermove", (e) => {
+  pointer.x = e.clientX;
+  pointer.y = e.clientY;
+  pointer.hover = e.pointerType === "mouse";
+});
+canvas.addEventListener("pointerleave", () => { pointer.hover = false; });
+
+const pickNdc = new THREE.Vector2();
+/** Vật dưới điểm (clientX, clientY): chỉ thử hộp của các sạp có giữa quầy cách người chơi ≤ 8 m. */
+function pickAt(clientX: number, clientY: number): Pickable | null {
+  if (!me || customizing || uiLocked()) return null;
+  pickNdc.set((clientX / innerWidth) * 2 - 1, -(clientY / innerHeight) * 2 + 1);
+  raycaster.setFromCamera(pickNdc, camera);
+  return pickNearest(raycaster.ray, market.pickables, my.x, my.z);
+}
+
+let hovered: Pickable | null = null;
+function setHovered(p: Pickable | null) {
+  if (p === hovered) return;
+  if (hovered) setHighlight(hovered, false);
+  hovered = p;
+  if (p) setHighlight(p, true);
+  canvas.style.cursor = p ? "pointer" : "";
+}
+/**
+ * Gọi mỗi khung hình: camera và người chơi di chuyển nên vật dưới chuột có thể đổi dù chuột đứng yên.
+ * Mỗi lần chỉ vài chục phép thử tia–hộp. Đang kéo xoay camera thì không tô sáng.
+ */
+function updateHover() {
+  setHovered(pointer.hover && !(drag && drag.moved > 6) ? pickAt(pointer.x, pointer.y) : null);
+}
+/** Chợ vừa dựng lại: vật đang sáng thuộc cảnh cũ (đã giải phóng), chỉ cần quên nó đi, không đổi màu. */
+function forgetHover() {
+  hovered = null;
+  canvas.style.cursor = "";
+}
+
+const catalogStall = (id: number) => catalog.stalls.find((s) => s.id === id);
+function openPick(p: Pickable) {
+  setHovered(null);
+  openStallPopup({
+    stallId: p.stallId,
+    productId: p.productId ?? undefined,
+    title: catalogStall(p.stallId)?.name,
+    load: (id) => stallCache.get(id, catalogStall(id)?.version ?? 0),
+  });
+}
 
 $("perfToggle").addEventListener("click", () => $("perf").classList.toggle("collapsed"));
 $("qBtn").addEventListener("click", () => { quality = quality === "high" ? "low" : "high"; autoLowered = true; applyQuality(); });
@@ -539,6 +732,34 @@ const perf = { fps: 0, frameP95: 0, drawCalls: 0, triangles: 0, ping: NaN, playe
     for (const r of remotes.values()) if (r.name === name) return toLook(r.state.look);
     return null;
   },
+  get popupOpen() { return stallPopupOpen(); },
+  get myPos() { return { x: my.x, z: my.z }; },
+  /** Số vật chọn được trong cảnh (bảng menu + món trên quầy). */
+  get pickables() { return market.pickables.reduce((n, s) => n + s.items.length, 0); },
+  stallIdAt: (code: string) => market.slots.find((s) => s.code === code)?.stall?.id ?? null,
+  /** Đi tới điểm (x, z) như khi chạm mặt đất. */
+  goTo: (x: number, z: number) => {
+    moveTarget = { x: clamp(x, bounds.minX, bounds.maxX), z: clamp(z, bounds.minZ, bounds.maxZ) };
+  },
+  /** Quay camera nhìn về điểm (x, z). */
+  faceTo: (x: number, z: number) => { camYaw = Math.atan2(x - my.x, z - my.z); },
+  /** Toạ độ màn hình (px) của bảng menu (productId = null) hoặc món trên quầy; null nếu không có hoặc ở sau camera. */
+  pickPoint: (stallId: number, productId: number | null = null) => {
+    const it = market.pickables.find((s) => s.stallId === stallId)?.items.find((i) => i.productId === productId);
+    if (!it) return null;
+    const v = it.box.getCenter(new THREE.Vector3()).project(camera);
+    if (v.z > 1) return null;
+    return { x: Math.round(((v.x + 1) / 2) * innerWidth), y: Math.round(((1 - v.y) / 2) * innerHeight) };
+  },
+  get sitting() { return sitting; },
+  get myStall() { return myStall; },
+  /** presence đã đồng bộ: { "id sạp": 1 | 2 } */
+  get presence() { return room ? Object.fromEntries(room.state.presence.entries()) : {}; },
+  /** Người ngồi tĩnh / bảng đang dạo: { id sạp: "doll" | "doll-away" | "sign" } */
+  get seats() { return sellerSeats.summary(); },
+  get seatButton() { return seatBtnState; },
+  sit: () => requestSeat("sit"),
+  stand: () => requestSeat("stand"),
 };
 
 function grade(el: HTMLElement, v: number, good: number, mid: number, higherIsBetter = true) {
@@ -592,6 +813,11 @@ function frame(now: number) {
   // 1) Di chuyển nhân vật của mình NGAY (client-side prediction); server chỉ sửa khi sai.
   if (me && customizing) {
     me.yaw = previewYaw;
+  } else if (me && sitting) {
+    // Ngồi: không tự đi, không gửi move. Bấm phím đi hoặc chạm mặt đất → xin đứng dậy;
+    // server đặt nhân vật ra mép lối đi rồi nhân vật đi tiếp (phím vẫn giữ / moveTarget vẫn còn).
+    if (moveTarget || MOVE_KEYS.some((k) => keys.has(k))) requestSeat("stand");
+    avatars.moveTo(me, my.x, my.z, dt); // tư thế ngồi: đặt thẳng vào ghế
   } else if (me) {
     let ix = 0, iz = 0;
     if (keys.has("w") || keys.has("arrowup")) iz += 1;
@@ -625,9 +851,18 @@ function frame(now: number) {
   // 2) Người khác: đọc vị trí đã nội suy (trễ INTERP_DELAY_MS) → chuyển động mượt.
   if (predict) predict.tick(now);
   for (const r of remotes.values()) {
-    const x = (predict ? predict.value(r.state, "x") : r.state.x) / POS_SCALE;
-    const z = (predict ? predict.value(r.state, "z") : r.state.z) / POS_SCALE;
-    avatars.moveTo(r.avatar, x, z, dt);
+    const pose = r.state.pose ?? POSE_STAND;
+    if (pose !== r.avatar.pose) {
+      avatars.setPose(r.avatar, pose, seatYawForX(r.state.x / POS_SCALE));
+      r.snapUntil = now + INTERP_DELAY_MS + 150;
+    }
+    // Ngồi hoặc vừa đổi tư thế: dùng vị trí thô và đặt thẳng (nội suy sẽ kéo nhân vật xuyên qua quầy).
+    const snap = pose === POSE_SIT || now < r.snapUntil;
+    const raw = snap || !predict;
+    const x = (raw ? r.state.x : predict.value(r.state, "x")) / POS_SCALE;
+    const z = (raw ? r.state.z : predict.value(r.state, "z")) / POS_SCALE;
+    if (snap) avatars.place(r.avatar, x, z);
+    else avatars.moveTo(r.avatar, x, z, dt);
   }
 
   // 3) Camera đi theo phía sau
@@ -642,6 +877,13 @@ function frame(now: number) {
     camera.position.lerp(camPos, 1 - Math.exp(-6 * dt));
     lookAt.set(my.x - fz * side, narrow ? 0.35 : 1.0, my.z + fx * side);
     camera.lookAt(lookAt);
+  } else if (sitting && me) {
+    // Ngồi: camera đứng ngoài lối đi nhìn vào người bán, thấp hơn biển tên sạp (biển treo ở 1.9–3.0 m).
+    const s = Math.sign(my.x) || 1;
+    camPos.set(my.x - s * 5, 2.0, my.z);
+    camera.position.lerp(camPos, 1 - Math.exp(-6 * dt));
+    lookAt.set(my.x, 1.2, my.z);
+    camera.lookAt(lookAt);
   } else {
     const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
     const target = camPos.set(my.x - fx * 7.5, 4.4, my.z - fz * 7.5);
@@ -653,9 +895,19 @@ function frame(now: number) {
   avatars.update(dt, my.x, my.z);
 
   // 4) Nhãn tên & bong bóng chat chỉ cho người gần
-  const people = [];
-  if (me && !customizing) people.push({ key: myKey, name: myName, x: me.x, z: me.z, dist: 0, self: true });
-  for (const r of remotes.values()) people.push({ key: r.key, name: r.name, x: r.avatar.x, z: r.avatar.z, dist: r.avatar.dist });
+  if (now - lastSeatTick > 250) { lastSeatTick = now; seatTick(now); }
+  const seatedY = 2.25 - SIT_DROP;
+  const people: LabelEntry[] = [];
+  if (me && !customizing) {
+    people.push({ key: myKey, name: sellerLabel(myName, myStall), x: me.x, z: me.z, dist: 0, self: true, y: sitting ? seatedY : undefined });
+  }
+  for (const r of remotes.values()) {
+    people.push({
+      key: r.key, name: sellerLabel(r.name, r.state.stall ?? NO_STALL), x: r.avatar.x, z: r.avatar.z, dist: r.avatar.dist,
+      y: r.avatar.pose === POSE_SIT ? seatedY : undefined,
+    });
+  }
+  people.push(...sellerSeats.labelEntries(my.x, my.z));
   labels.update(customizing ? [] : people);
   bubbles.update(now, (key) => (key === myKey ? me : remotes.get(key)?.avatar) ?? null);
 
@@ -663,6 +915,8 @@ function frame(now: number) {
   const where = `Gần ${st.name.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase())} (${st.code})`;
   if (where !== lastWhere) { $("where").textContent = where; lastWhere = where; }
 
+  banners.update(my.x, my.z);
+  updateHover();
   renderer.render(scene, camera);
   updateHud(now);
   requestAnimationFrame(frame);

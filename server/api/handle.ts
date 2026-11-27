@@ -1,10 +1,10 @@
 import type { NextFunction, Request, Response } from "express";
-import { ValidationError } from "../validate.ts";
 import { ConflictError, NotFoundError } from "../admin/errors.ts";
+import { ValidationError } from "../validate.ts";
 
 type Handler = (req: Request, res: Response) => Promise<void>;
 
-/** Bọc handler: lỗi nghiệp vụ → 400/404/409, còn lại → apiFallbacks (500). */
+/** Bọc handler async: lỗi nghiệp vụ → 400/404/409, lỗi khác → apiFallbacks (500). */
 export const handle = (fn: Handler) => async (req: Request, res: Response, next: NextFunction) => {
   try { await fn(req, res); } catch (e) {
     if (e instanceof ValidationError) res.status(400).json({ error: e.message });

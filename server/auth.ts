@@ -151,9 +151,12 @@ export function requireRole(...roles: Role[]) {
   };
 }
 
-/** Sau `auth.required`: chỉ cho qua khi người dùng đang là chủ một sạp. */
+/** Sau `auth.required`: chỉ cho qua người bán (hoặc admin) đang có sạp. */
 export function requireStall(req: Request, res: Response, next: NextFunction) {
   const u = (req as Partial<AuthedRequest>).user;
-  if (!u?.stallId) { res.status(403).json({ error: "Bạn chưa có sạp" }); return; }
+  if (!u || u.stallId === null || (u.role !== "seller" && u.role !== "admin")) {
+    res.status(403).json({ error: "Bạn chưa có sạp" });
+    return;
+  }
   next();
 }

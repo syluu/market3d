@@ -2,12 +2,15 @@ import { Room, ServerError, type Client } from "colyseus";
 import { StateView } from "@colyseus/schema";
 import { Look, MarketState, Player } from "./schema.ts";
 import {
-  AOI_HZ, CHAT_MAX_LEN, CHAT_RADIUS, JOIN_AUTH_REJECTED, JOIN_AUTH_UNAVAILABLE, MAX_CLIENTS, MAX_SPEED,
-  NAME_MAX_LEN, POS_SCALE, RECONNECT_SECONDS, TICK_HZ, clamp, randomLook, randomSpawn, sanitizeLook, type MoveMsg,
+  AOI_HZ, CHAT_MAX_LEN, CHAT_RADIUS, JOIN_AUTH_REJECTED, JOIN_AUTH_UNAVAILABLE, JOIN_REPLACED, MAX_CLIENTS, MAX_SPEED,
+  NAME_MAX_LEN, NO_STALL, POSE_SIT, POSE_STAND, POS_SCALE, RECONNECT_SECONDS, TICK_HZ, clamp, randomLook, randomSpawn,
+  sanitizeLook, type CorrectMsg, type MoveMsg,
 } from "../shared/config.ts";
+import { standPosition } from "../shared/seat.ts";
 import { AOI_HYSTERESIS, aoiSettings } from "./aoiSettings.ts";
 import { onCatalogChanged, world } from "./world.ts";
 import { authorizeJoin, JoinRejectedError, type JoinIdentity } from "./joinAuth.ts";
+import { applyPresence, checkSit, computePresence, ownedStall } from "./presence.ts";
 
 /** client.auth của người đã đăng nhập (khách thì client.auth = true). */
 function isIdentity(v: unknown): v is JoinIdentity {
@@ -17,7 +20,13 @@ function isIdentity(v: unknown): v is JoinIdentity {
 /** Bộ đếm dùng cho log hiệu năng ở server/index.ts */
 export const roomStats = { msgsIn: 0, corrections: 0, chats: 0, aoiVisibleAvg: 0 };
 
-interface Track { x: number; z: number; t: number }
+interface Track {
+  x: number; z: number; t: number;
+  /** null = khách */
+  userId: string | null;
+  /** Ô của ghế đang ngồi (−1 = không ngồi). Giữ lại để đứng dậy đúng chỗ kể cả khi sạp vừa bị gỡ. */
+  seatSlot: number;
+}
 
 export class MarketRoom extends Room<{ state: MarketState }> {
   maxClients = MAX_CLIENTS;
@@ -31,12 +40,19 @@ export class MarketRoom extends Room<{ state: MarketState }> {
   private visible = new Map<string, Set<string>>();
   /** Hủy đăng ký sự kiện catalog khi room đóng. */
   private offCatalog: (() => void) | null = null;
+  /** Phiên bị thay bởi tab mới của cùng người bán: không giữ chỗ kết nối lại. */
+  private replaced = new Set<string>();
+  /** Phiên đang chờ kết nối lại (để hủy khi bị tab mới thay). */
+  private reconnecting = new Map<string, ReturnType<Room["allowReconnection"]>>();
 
   onCreate() {
     this.setPatchRate(1000 / TICK_HZ);
     this.clock.setInterval(() => this.aoiTick(), 1000 / AOI_HZ);
     // Admin sửa sạp → báo mọi người tải lại /api/stalls (message nhỏ, không đưa sạp vào schema).
-    this.offCatalog = onCatalogChanged(() => this.broadcast("catalog", 1));
+    this.offCatalog = onCatalogChanged(() => {
+      this.broadcast("catalog", 1);
+      this.syncSellers();
+    });
 
     this.onMessage("move", (client, msg: MoveMsg) => {
       roomStats.msgsIn++;
@@ -44,6 +60,8 @@ export class MarketRoom extends Room<{ state: MarketState }> {
       const tr = this.tracks.get(client.sessionId);
       const p = this.state.players.get(client.sessionId);
       if (!tr || !p) return;
+      // Đang ngồi (ghế ngoài BOUNDS): chỉ "stand" mới đưa nhân vật ra; move đến muộn bị bỏ qua.
+      if (p.pose === POSE_SIT) return;
 
       const now = performance.now();
       // Dung sai: tối thiểu 1 tick để không phạt gói tin đến dồn do jitter.
@@ -98,6 +116,26 @@ export class MarketRoom extends Room<{ state: MarketState }> {
       if (look && p) Object.assign(p.look, look);
     });
 
+    // Người bán ngồi vào ghế sạp mình. Server tự tính ghế; chỉ bước chuyển này được bỏ qua kiểm tra biên/tốc độ.
+    this.onMessage("sit", (client) => {
+      roomStats.msgsIn++;
+      const p = this.state.players.get(client.sessionId);
+      const tr = this.tracks.get(client.sessionId);
+      if (!p || !tr) return;
+      const r = checkSit({ stall: p.stall, pose: p.pose, userId: tr.userId, x: tr.x, z: tr.z }, world.stallOwners.get(p.stall));
+      if (!r.ok) { client.send("sitDenied", r.reason); return; }
+      tr.seatSlot = r.slot;
+      this.teleport(client.sessionId, p, tr, r.seat.x, r.seat.z, POSE_SIT);
+      this.refreshPresence();
+    });
+
+    this.onMessage("stand", (client) => {
+      roomStats.msgsIn++;
+      const p = this.state.players.get(client.sessionId);
+      const tr = this.tracks.get(client.sessionId);
+      if (p && tr && p.pose === POSE_SIT) { this.standUp(client.sessionId, p, tr); this.refreshPresence(); }
+    });
+
     // Đo RTT: client gửi timestamp, server trả lại nguyên vẹn.
     this.onMessage("ping", (client, t: number) => {
       roomStats.msgsIn++;
@@ -137,14 +175,24 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     // Trang phục: theo tài khoản → bản client gửi (đã lưu ở máy) → ngẫu nhiên (người mới, bot).
     p.look = Object.assign(new Look(), id?.look ?? sanitizeLook(options.look) ?? randomLook());
     this.state.players.set(client.sessionId, p);
-    this.tracks.set(client.sessionId, { x: spawn.x, z: spawn.z, t: performance.now() });
+    // Sạp theo DB lúc vào phòng (mới hơn catalog trong RAM nếu sạp vừa được nối khi đăng nhập lần đầu).
+    p.stall = id?.stallId ?? NO_STALL;
+    p.pose = POSE_STAND;
+    this.tracks.set(client.sessionId, { x: spawn.x, z: spawn.z, t: performance.now(), userId: id?.userId ?? null, seatSlot: -1 });
+    // Người bán vào lần nữa (tab khác): ngắt các phiên cũ của cùng tài khoản.
+    if (id && p.stall >= 0) this.replaceOlderSessions(client.sessionId, id.userId);
     this.state.online = this.state.players.size;
+    this.refreshPresence();
     this.initView(client);
   }
 
   /** Rớt mạng (không chủ động thoát): giữ nhân vật thêm RECONNECT_SECONDS giây để client vào lại. */
   async onDrop(client: Client) {
-    await this.allowReconnection(client, RECONNECT_SECONDS);
+    // Bị tab mới thay: không giữ chỗ. Trả về luôn thì Colyseus gọi onLeave ngay.
+    if (this.replaced.has(client.sessionId)) return;
+    const r = this.allowReconnection(client, RECONNECT_SECONDS);
+    this.reconnecting.set(client.sessionId, r);
+    try { await r; } finally { this.reconnecting.delete(client.sessionId); }
   }
 
   onReconnect(client: Client) {
@@ -154,13 +202,71 @@ export class MarketRoom extends Room<{ state: MarketState }> {
   onLeave(client: Client) {
     this.state.players.delete(client.sessionId);
     this.tracks.delete(client.sessionId);
+    this.replaced.delete(client.sessionId);
     this.visible.delete(client.sessionId);
     for (const set of this.visible.values()) set.delete(client.sessionId);
     this.state.online = this.state.players.size;
+    this.refreshPresence();
   }
 
   onDispose() {
     this.offCatalog?.();
+  }
+
+  // ---------- Người bán ----------
+
+  /** Đặt vị trí do server quyết định (ghế / chỗ đứng dậy) và báo client kèm tư thế. */
+  private teleport(sessionId: string, p: Player, tr: Track, x: number, z: number, pose: number) {
+    tr.x = x; tr.z = z; tr.t = performance.now(); // mốc mới cho kiểm tra tốc độ
+    p.x = Math.round(x * POS_SCALE);
+    p.z = Math.round(z * POS_SCALE);
+    p.pose = pose;
+    const msg: CorrectMsg = { x, z, pose };
+    this.clients.getById(sessionId)?.send("correct", msg);
+  }
+
+  /** Đứng dậy ở mép lối đi trước ghế (trong BOUNDS). Người gọi tự refreshPresence. */
+  private standUp(sessionId: string, p: Player, tr: Track) {
+    const pos = standPosition(Math.max(tr.seatSlot, 0), world.bounds);
+    tr.seatSlot = -1;
+    this.teleport(sessionId, p, tr, pos.x, pos.z, POSE_STAND);
+  }
+
+  private refreshPresence() {
+    applyPresence(this.state.presence, computePresence(this.state.players.values()));
+  }
+
+  /**
+   * Catalog đổi: đặt lại sạp của mọi người đã đăng nhập theo chủ sạp mới nhất, ngay tại chỗ (không ngắt kết nối).
+   * Người không còn sạp mà đang ngồi thì đứng dậy; người vừa được gán sạp thì có sạp luôn.
+   */
+  private syncSellers() {
+    for (const [sid, tr] of this.tracks) {
+      if (!tr.userId) continue;
+      const p = this.state.players.get(sid);
+      if (!p) continue;
+      const next = ownedStall(tr.userId, world.stallOwners);
+      // Cùng sạp nhưng admin đã chuyển sạp sang ô khác khi đang ngồi → đứng dậy (ghế cũ không còn là của mình).
+      if (next === p.stall && p.pose === POSE_SIT && world.stallOwners.get(next)?.slot !== tr.seatSlot) {
+        this.standUp(sid, p, tr);
+        continue;
+      }
+      if (next === p.stall) continue;
+      if (p.pose === POSE_SIT) this.standUp(sid, p, tr);
+      p.stall = next;
+    }
+    this.refreshPresence();
+  }
+
+  /** Ngắt các phiên khác của cùng user: đang kết nối → đóng với JOIN_REPLACED; đang chờ kết nối lại → hủy chỗ. */
+  private replaceOlderSessions(sessionId: string, userId: string) {
+    for (const [sid, tr] of this.tracks) {
+      if (sid === sessionId || tr.userId !== userId) continue;
+      this.replaced.add(sid);
+      const c = this.clients.getById(sid);
+      if (c) c.leave(JOIN_REPLACED);
+      else this.reconnecting.get(sid)?.reject(false); // như khi hết giờ chờ: Colyseus gọi onLeave
+    }
   }
 
   // ---------- AOI ----------

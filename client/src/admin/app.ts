@@ -8,10 +8,12 @@ import { UsersTab } from "./users.ts";
 import { SettingsTab } from "./settings.ts";
 import { OrdersTab } from "./orders.ts";
 import { RevenueTab } from "./revenue.ts";
+import { BannersTab } from "./banners.ts";
 
-type Tab = "stalls" | "orders" | "revenue" | "users" | "settings";
+type Tab = "stalls" | "orders" | "revenue" | "users" | "banners" | "settings";
 const TABS: [Tab, string][] = [
-  ["stalls", "Sạp"], ["orders", "Đơn hàng"], ["revenue", "Doanh thu"], ["users", "Người dùng"], ["settings", "Cài đặt"],
+  ["stalls", "Sạp"], ["orders", "Đơn hàng"], ["revenue", "Doanh thu"], ["users", "Người dùng"],
+  ["banners", "Duyệt banner"], ["settings", "Cài đặt"],
 ];
 
 export function App() {
@@ -63,6 +65,7 @@ function view(tab: Tab, meId: string) {
     case "orders": return html`<${OrdersTab} />`;
     case "revenue": return html`<${RevenueTab} />`;
     case "users": return html`<${UsersTab} meId=${meId} />`;
+    case "banners": return html`<${BannersTab} />`;
     case "settings": return html`<${SettingsTab} />`;
   }
 }

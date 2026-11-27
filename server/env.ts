@@ -7,6 +7,10 @@ export const env = {
   databaseUrl: process.env.DATABASE_URL ?? "",
   supabaseUrl: (process.env.SUPABASE_URL ?? "").replace(/\/+$/, ""),
   supabaseAnonKey: process.env.SUPABASE_ANON_KEY ?? "",
+  /** Khóa service role / Secret key của Supabase. CHỈ dùng ở server cho Storage, không bao giờ gửi xuống client. */
+  supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY ?? "",
+  /** IMAGE_CLEANUP=0 tắt job dọn ảnh mồ côi mỗi 24 giờ. */
+  imageCleanup: process.env.IMAGE_CLEANUP !== "0",
   adminEmails: parseEmails(process.env.ADMIN_EMAILS),
   /** Cho khách (không token) vào chợ dù đã cấu hình Supabase — CHỈ dùng khi chạy bot load test. */
   allowGuests: process.env.ALLOW_GUESTS === "1",

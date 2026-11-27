@@ -1,0 +1,301 @@
+import type { ProductView, StallDetail } from "../../shared/catalog.ts";
+import { formatVnd, thumbPath } from "../../shared/seller.ts";
+import { browseOrder, groupProducts, productThumb, stepProduct } from "./stallData.ts";
+import { lockUi } from "./uiLock.ts";
+
+/**
+ * Popup trong chợ: menu của sạp và chi tiết sản phẩm, viết bằng DOM thuần. Mọi chữ do người bán nhập
+ * (tên sạp, tên, mô tả) đều đặt bằng textContent, không bao giờ chèn HTML thô.
+ * Mỗi lúc chỉ có một popup. Khi popup mở, chợ không nhận phím di chuyển và Enter (lockUi).
+ */
+
+/** Phần nút ở chân popup sản phẩm. Mặc định: nút "Mua – Sắp có" bị khóa. */
+export type ProductActions = (stall: StallDetail, product: ProductView) => HTMLElement;
+
+export function comingSoonActions(): HTMLElement {
+  const b = el("button", "sp-buy", "Mua – Sắp có");
+  b.type = "button";
+  b.disabled = true;
+  b.title = "Tính năng mua hàng sắp có";
+  return b;
+}
+
+let productActions: ProductActions = comingSoonActions;
+
+/**
+ * Thay phần nút ở chân popup sản phẩm. Hàm này được gọi lại mỗi lần đổi sản phẩm (‹ ›).
+ * Bước 7 (mua hàng) gọi trong main.ts:
+ *   setProductActions((stall, product) => buyButton({ id: stall.id, name: stall.name },
+ *     { id: product.id, name: product.name, price: product.price }));
+ */
+export function setProductActions(fn: ProductActions): void { productActions = fn; }
+
+export interface OpenStallPopup {
+  stallId: number;
+  /** Có: mở thẳng sản phẩm (bấm món trên quầy). Không: mở menu (bấm bảng menu). */
+  productId?: number;
+  /** Tên sạp lấy từ catalog, hiện trong lúc tải. */
+  title?: string;
+  /** Tải chi tiết sạp. main.ts truyền hàm có cache theo version. */
+  load: (stallId: number) => Promise<StallDetail>;
+}
+
+interface Popup {
+  root: HTMLElement;
+  card: HTMLElement;
+  unlock: () => void;
+  zoom: HTMLElement | null;
+  /** Chuyển sản phẩm bằng phím ← → (chỉ khi đang xem sản phẩm). */
+  nav: ((dir: 1 | -1) => void) | null;
+}
+
+let cur: Popup | null = null;
+
+export const stallPopupOpen = () => cur !== null;
+
+export function openStallPopup(o: OpenStallPopup): void {
+  closeStallPopup();
+  const root = el("div", "sp-backdrop");
+  const card = el("div", "sp-card");
+  card.setAttribute("role", "dialog");
+  card.setAttribute("aria-modal", "true");
+  card.tabIndex = -1;
+  root.append(card);
+  // Chỉ bấm đúng nền tối mới đóng; bấm trong thẻ thì không.
+  root.addEventListener("click", (e) => { if (e.target === root) closeStallPopup(); });
+  document.body.append(root);
+  const p: Popup = { root, card, unlock: lockUi(), zoom: null, nav: null };
+  cur = p;
+  addEventListener("keydown", onKey, true);
+  void load(p, o);
+}
+
+export function closeStallPopup(): void {
+  const p = cur;
+  if (!p) return;
+  cur = null;
+  removeEventListener("keydown", onKey, true);
+  p.root.remove();
+  p.unlock();
+}
+
+function onKey(e: KeyboardEvent) {
+  const p = cur;
+  if (!p) return;
+  if (e.key === "Escape") {
+    e.preventDefault();
+    if (p.zoom) closeZoom(p); else closeStallPopup(); // Esc lần đầu đóng ảnh lớn, lần sau đóng popup
+  } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && p.nav && !p.zoom) {
+    e.preventDefault();
+    p.nav(e.key === "ArrowLeft" ? -1 : 1);
+  }
+}
+
+async function load(p: Popup, o: OpenStallPopup) {
+  p.nav = null;
+  const { body } = frame(p, o.title ?? "Sạp hàng", null);
+  body.append(el("p", "sp-status", "Đang tải…"));
+  let stall: StallDetail;
+  try {
+    stall = await o.load(o.stallId);
+  } catch {
+    if (cur !== p) return; // đã đóng, hoặc đã mở popup khác trong lúc tải
+    const retry = el("button", "sp-retry", "Thử lại");
+    retry.type = "button";
+    retry.addEventListener("click", () => void load(p, o));
+    const box = el("div", "sp-status");
+    box.append(el("p", "", "Không tải được, thử lại"), retry);
+    body.replaceChildren(box);
+    return;
+  }
+  if (cur !== p) return;
+  if (o.productId === undefined) renderMenu(p, stall);
+  else renderProduct(p, stall, o.productId);
+}
+
+/** Khung popup: đầu (‹ Menu, tiêu đề, ×), thân cuộn được, chân (nút). Vẽ lại mỗi lần đổi nội dung. */
+function frame(p: Popup, title: string, back: (() => void) | null) {
+  closeZoom(p);
+  const head = el("header", "sp-head");
+  if (back) {
+    const b = el("button", "sp-back", "‹ Menu");
+    b.type = "button";
+    b.addEventListener("click", back);
+    head.append(b);
+  }
+  const h = el("h2", "sp-title", title);
+  h.id = "spTitle";
+  const x = el("button", "sp-close", "×");
+  x.type = "button";
+  x.setAttribute("aria-label", "Đóng");
+  x.addEventListener("click", () => closeStallPopup());
+  head.append(h, x);
+  const body = el("div", "sp-body");
+  const footer = el("footer", "sp-footer");
+  p.card.setAttribute("aria-labelledby", "spTitle");
+  p.card.replaceChildren(head, body, footer);
+  p.card.focus({ preventScroll: true });
+  return { body, footer };
+}
+
+function renderMenu(p: Popup, stall: StallDetail) {
+  p.nav = null;
+  const { body } = frame(p, stall.name, null);
+  // Ảnh menu: dải ảnh vuốt ngang (bản 400 px), bấm để phóng to (bản 1600 px).
+  if (stall.menu.length) {
+    const strip = el("div", "sp-strip");
+    stall.menu.forEach((url, i) => {
+      const b = el("button", "sp-strip-item");
+      b.type = "button";
+      b.setAttribute("aria-label", `Phóng to ảnh menu ${i + 1}`);
+      b.append(img(thumbPath(url), `Ảnh menu ${i + 1}`));
+      b.addEventListener("click", () => openZoom(p, stall.menu, i));
+      strip.append(b);
+    });
+    body.append(strip);
+  }
+  const groups = groupProducts(stall.products);
+  if (!groups.length) body.append(el("p", "sp-status", "Sạp chưa có sản phẩm."));
+  for (const g of groups) {
+    const list = el("ul", "sp-list");
+    for (const prod of g.products) {
+      const row = el("button", "sp-row");
+      row.type = "button";
+      const th = productThumb(prod);
+      row.append(
+        th ? img(th, "") : el("span", "sp-noimg", "Chưa có ảnh"),
+        el("span", "sp-name", prod.name),
+        el("span", "sp-price", formatVnd(prod.price)),
+      );
+      row.addEventListener("click", () => renderProduct(p, stall, prod.id));
+      const li = el("li");
+      li.append(row);
+      list.append(li);
+    }
+    body.append(el("h3", "sp-cat", g.label), list);
+  }
+}
+
+function renderProduct(p: Popup, stall: StallDetail, productId: number) {
+  const order = browseOrder(stall.products);
+  const prod = order.find((x) => x.id === productId);
+  const { body, footer } = frame(p, prod?.name ?? stall.name, () => renderMenu(p, stall));
+  p.nav = null;
+  if (!prod) { body.append(el("p", "sp-status", "Sản phẩm này không còn bán.")); return; }
+  const go = (dir: 1 | -1) => { const q = stepProduct(order, prod.id, dir); if (q) renderProduct(p, stall, q.id); };
+  if (order.length > 1) p.nav = go;
+
+  // Ảnh: bản 400 px (_s) trong popup, bấm ảnh lớn để xem bản 1600 px.
+  if (prod.images.length) {
+    let shown = 0;
+    const main = el("button", "sp-main");
+    main.type = "button";
+    main.setAttribute("aria-label", "Phóng to ảnh");
+    const mainImg = img(thumbPath(prod.images[0]), prod.name);
+    main.append(mainImg);
+    main.addEventListener("click", () => openZoom(p, prod.images, shown));
+    body.append(main);
+    if (prod.images.length > 1) {
+      const thumbs = el("div", "sp-thumbs");
+      prod.images.forEach((url, i) => {
+        const t = el("button", i === 0 ? "sp-thumb on" : "sp-thumb");
+        t.type = "button";
+        t.setAttribute("aria-label", `Ảnh ${i + 1}`);
+        t.append(img(thumbPath(url), ""));
+        t.addEventListener("click", () => {
+          shown = i;
+          mainImg.src = thumbPath(url);
+          [...thumbs.children].forEach((c, j) => c.classList.toggle("on", j === i));
+        });
+        thumbs.append(t);
+      });
+      body.append(thumbs);
+    }
+  } else {
+    body.append(el("div", "sp-noimg big", "Chưa có ảnh"));
+  }
+  body.append(el("p", "sp-price big", formatVnd(prod.price)));
+  if (prod.description) body.append(el("p", "sp-desc", prod.description)); // chỉ text; CSS giữ xuống dòng
+
+  if (order.length > 1) {
+    const nav = el("div", "sp-nav");
+    const prev = el("button", "", "‹");
+    prev.type = "button";
+    prev.setAttribute("aria-label", "Sản phẩm trước");
+    prev.addEventListener("click", () => go(-1));
+    const next = el("button", "", "›");
+    next.type = "button";
+    next.setAttribute("aria-label", "Sản phẩm sau");
+    next.addEventListener("click", () => go(1));
+    nav.append(prev, el("span", "sp-count", `${order.indexOf(prod) + 1}/${order.length}`), next);
+    footer.append(nav);
+  }
+  footer.append(productActions(stall, prod));
+}
+
+/** Xem ảnh lớn: hiện bản 400 px ngay, đổi sang bản 1600 px khi tải xong. */
+function openZoom(p: Popup, urls: string[], start: number) {
+  closeZoom(p);
+  let i = start;
+  const z = el("div", "sp-zoom");
+  z.setAttribute("role", "dialog");
+  z.setAttribute("aria-label", "Ảnh phóng to");
+  const im = el("img");
+  im.alt = "";
+  im.decoding = "async";
+  im.referrerPolicy = "no-referrer";
+  const count = el("span", "sp-count");
+  const show = () => {
+    const full = urls[i];
+    im.src = thumbPath(full);
+    count.textContent = `${i + 1}/${urls.length}`;
+    const pre = new Image();
+    pre.referrerPolicy = "no-referrer";
+    pre.onload = () => { if (urls[i] === full && p.zoom === z) im.src = full; };
+    pre.src = full;
+  };
+  const close = el("button", "sp-close sp-zoom-close", "×");
+  close.type = "button";
+  close.setAttribute("aria-label", "Đóng ảnh");
+  close.addEventListener("click", () => closeZoom(p));
+  z.append(im, close);
+  if (urls.length > 1) {
+    const prev = el("button", "sp-zoom-prev", "‹");
+    prev.type = "button";
+    prev.setAttribute("aria-label", "Ảnh trước");
+    prev.addEventListener("click", () => { i = (i - 1 + urls.length) % urls.length; show(); });
+    const next = el("button", "sp-zoom-next", "›");
+    next.type = "button";
+    next.setAttribute("aria-label", "Ảnh sau");
+    next.addEventListener("click", () => { i = (i + 1) % urls.length; show(); });
+    z.append(prev, next, count);
+  }
+  // Bấm vào ảnh hoặc nền tối thì đóng ảnh, quay lại popup.
+  z.addEventListener("click", (e) => { if (e.target === z || e.target === im) closeZoom(p); });
+  p.root.append(z);
+  p.zoom = z;
+  show();
+}
+
+function closeZoom(p: Popup) {
+  p.zoom?.remove();
+  p.zoom = null;
+}
+
+function img(src: string, alt: string): HTMLImageElement {
+  const i = el("img");
+  i.alt = alt;
+  i.loading = "lazy";
+  i.decoding = "async";
+  i.referrerPolicy = "no-referrer";
+  i.addEventListener("error", () => i.classList.add("broken"), { once: true });
+  i.src = src;
+  return i;
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text?: string): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}

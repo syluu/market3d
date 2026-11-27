@@ -21,6 +21,7 @@
       <span class="user-box hidden" id="userBox">
         <button type="button" class="user-name" id="userName" title="Đổi tên hiển thị"></button>
         <button type="button" class="outfit-btn" id="ordersBtn">Đơn của tôi</button>
+        <a class="outfit-btn hidden" id="sellerLink" href="/seller/">Quản lý sạp</a>
         <a class="outfit-btn hidden" id="adminLink" href="/admin/">Admin</a>
         <button type="button" class="outfit-btn" id="logoutBtn">Đăng xuất</button>
       </span>
@@ -32,6 +33,7 @@
   <div class="cz hidden" id="customizer"></div>
 
   <div class="where"><small>Bạn đang ở</small><b id="where">Đầu dãy</b></div>
+  <button type="button" class="seat-btn hidden" id="seatBtn">Ngồi vào sạp (E)</button>
 
   <aside class="perf" id="perf">
     <div class="perf-head">Độ mượt <button id="perfToggle" type="button" aria-label="Thu gọn">–</button></div>
@@ -52,7 +54,7 @@
   </form>
   <div class="chatlog" id="chatLog"></div>
 
-  <div class="hint" id="hint">WASD / phím mũi tên để đi · Chạm/nhấp vào mặt đất để đi tới · Kéo để xoay camera</div>
+  <div class="hint" id="hint">WASD / phím mũi tên để đi · Chạm/nhấp mặt đất để đi tới · Kéo để xoay camera · Bấm bảng MENU hoặc món trên quầy để xem hàng · E: ngồi/đứng ở sạp của bạn</div>
 
   <div class="join" id="join">
     <form id="joinForm" class="join-card" autocomplete="off">
@@ -63,6 +65,7 @@
       <input id="nameInput" class="hidden" maxlength="24" placeholder="Tên của bạn" />
       <button type="submit" id="joinBtn" class="hidden">Đi dạo</button>
       <button type="button" id="joinLoginBtn" class="hidden">Đăng nhập Google</button>
+      <button type="button" id="joinLogoutBtn" class="hidden">Đăng xuất</button>
       <p class="err" id="joinErr"></p>
     </form>
   </div>

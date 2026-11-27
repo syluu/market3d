@@ -60,7 +60,7 @@ Chợ dùng nội bộ công ty: người mua và người bán đều là nhân
 - **Chuyển khoản sau khi đơn hết hạn:** đơn đã `expired` và hàng đã về kho, nên hệ thống không cho xác nhận. Người bán hoàn tiền, hoặc bảo người mua đặt lại. Đồng hồ đếm ngược và lời nhắc "Chuyển xong nhớ bấm *Tôi đã chuyển khoản*" giúp hạn chế trường hợp này.
 - Mỗi chuyển trạng thái là **một câu `UPDATE … WHERE status = any(<từ>)`** có điều kiện, kèm trả kho (nếu có) trong cùng transaction. Hai thao tác đồng thời (ví dụ người mua bấm "đã chuyển" đúng lúc đơn hết hạn) thì chỉ một thao tác thắng; thao tác thua nhận `409`.
 
-## 4. Dữ liệu (migration `005_orders.sql`)
+## 4. Dữ liệu (migration `007_orders.sql`)
 
 ```sql
 alter table products add column stock int not null default 0 check (stock >= 0);

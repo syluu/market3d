@@ -13,7 +13,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:db": "docker run -d --rm --name market3d-pg -e POSTGRES_PASSWORD=test -p 54329:5432 postgres:16",
-    "db:seed": "tsx server/db/seed.ts"
+    "db:seed": "tsx server/db/seed.ts",
+    "demo:presence": "tsx server/dev/presenceDemo.ts"
   },
   "dependencies": {
     "@colyseus/schema": "^5.0.52",

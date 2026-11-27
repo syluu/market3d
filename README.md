@@ -105,6 +105,7 @@ Repo có sẵn `render.yaml`. Chỉ cần **một** web service: server Node v�
 
 - **Sạp:** tạo sạp ở ô trống hoặc ô mới (dãy tự dài ra, tối đa 64 hàng); đặt tên, màu mái và email Google của người bán. Có thể sửa hoặc gỡ sạp. Người đang ở trong chợ thấy thay đổi sau khoảng 1 giây mà không phải tải lại trang.
 - **Người dùng:** tìm theo email hoặc tên; cấp hoặc bỏ quyền admin; khóa tài khoản.
+- **Duyệt banner:** banner người bán gửi lên. Mỗi banner hiện bản lớn, bản 400 px (đúng ảnh sẽ hiện trong chợ) và banner đang hiện của sạp (nếu có). Bấm **Duyệt**, hoặc **Từ chối** kèm lý do (≤ 200 ký tự, người bán sẽ thấy). Link xem trước hết hạn sau 10 phút; bấm **Tải lại** để lấy link mới.
 - **Cài đặt:** bật hoặc tắt AOI, chỉnh số người tối đa và bán kính tầm nhìn. Có hiệu lực ngay nhưng chỉ lưu trong RAM; giá trị mặc định lúc khởi động lấy từ `AOI_ENABLED`, `AOI_MAX`, `AOI_RADIUS`.
 
 **Tắt AOI tốn bao nhiêu?** Mỗi người nhận dữ liệu của tất cả người còn lại, nên tổng băng thông tăng theo **số người²**. Đo với 60 bot: bật AOI thì mỗi người thấy khoảng 29 người, nhận 1.8 KB/s; tắt AOI thì thấy 59 người, nhận khoảng 3.0 KB/s. Với 100 người, ước tính khoảng 5–6 KB/s mỗi người, tức 2–2.5 GB/giờ. Cách ở giữa: giữ AOI bật nhưng tăng số người (ví dụ 60) và bán kính (ví dụ 45 m).
@@ -128,8 +129,9 @@ Người bán đăng nhập Google bằng đúng email mà admin đã gán cho s
   - tối đa 10 ảnh, ảnh đầu tiên là ảnh chính;
   - ô **Bày trên quầy** (tối đa 5 món mỗi sạp).
 - **Menu:** tối đa 5 ảnh. Người mua xem khi bấm vào bảng menu ở sạp.
+- **Banner:** một ảnh quảng cáo, cắt giữa theo tỉ lệ 2:1. Admin duyệt rồi mới hiện trong chợ. Trang hiện banner đang hiện, bản chờ duyệt và lý do nếu bị từ chối; có nút **Hủy yêu cầu**, **Gỡ banner** và **Đã hiểu**.
 
-Ảnh được nén ngay trên trình duyệt thành WebP (1600 px và 400 px), rồi upload thẳng lên Supabase Storage qua signed URL. Server chỉ kiểm tra file rồi ghi vào DB. Server cần `SUPABASE_SERVICE_ROLE_KEY` (xem [`docs/supabase-setup.md`](docs/supabase-setup.md) mục 4); thiếu khóa thì vẫn sửa được sản phẩm nhưng không upload được ảnh. Mỗi 24 giờ server xóa ảnh đã upload mà không gắn với sản phẩm hay menu nào; đặt `IMAGE_CLEANUP=0` để tắt.
+Ảnh được nén ngay trên trình duyệt thành WebP (1600 px và 400 px), rồi upload thẳng lên Supabase Storage qua signed URL. Server chỉ kiểm tra file rồi ghi vào DB. Server cần `SUPABASE_SERVICE_ROLE_KEY` (xem [`docs/supabase-setup.md`](docs/supabase-setup.md) mục 4); thiếu khóa thì vẫn sửa được sản phẩm nhưng không upload được ảnh. Mỗi 24 giờ server xóa ảnh đã upload mà không gắn với sản phẩm, menu hay banner nào; đặt `IMAGE_CLEANUP=0` để tắt.
 
 ### Người mua: xem hàng trong chợ
 
@@ -168,6 +170,18 @@ Người bán đăng nhập Google bằng đúng email mà admin đã gán cho s
 - **Chi phí:** người ngồi tĩnh dùng chung các InstancedMesh của nhân vật (không thêm draw call). Ghế đẩu thêm 1 draw call. Bảng "đang dạo" dùng chung pool nhãn tên.
 - **Thử không cần Google:** `npm run demo:presence` (server demo, cổng 2567, không DB) và `npm run client`. Mở `http://localhost:5173/?name=Khach` để xem ba trạng thái (bot sạp B01 ngồi/đứng/rời theo chu kỳ 15 giây), hoặc `?name=A&devToken=demo-a` để làm người bán sạp A01. `devToken` chỉ có tác dụng khi chạy Vite dev.
 
+### Banner quảng cáo
+
+- **Gửi** (người bán, tab **Banner**): trình duyệt cắt giữa ảnh theo tỉ lệ 2:1 rồi nén thành WebP 1600×800 và 400×200. Ảnh nhỏ hơn 1600 px chiều ngang thì giữ nguyên cỡ; nhỏ hơn 400×200 sau khi cắt thì báo lỗi. Ảnh vào bucket riêng tư `pending` và chờ duyệt. Gửi bản mới khi đã có banner: banner cũ vẫn hiện cho tới khi bản mới được duyệt.
+- **Duyệt** (admin, tab **Duyệt banner**): server chép hai file sang `public-images` cùng đường dẫn, xóa bản chờ và banner cũ, rồi tăng `version` của sạp. Người đang ở trong chợ thấy banner mới sau khoảng 1 giây. Nếu người bán vừa gửi bản khác trong lúc admin đang xem, nút Duyệt/Từ chối báo lỗi 409 và danh sách tải lại.
+- **Trong chợ:**
+  - Banner là tấm bảng 2.8 × 1.4 m dựng ở vách sau sạp, nhô lên trên mép sau mái, quay ra lối đi, nên nhìn thấy từ xa.
+  - Chỉ sạp cách ≤ 40 m mới được tải ảnh (bản 400 px), tối đa 8 banner gần nhất. Banner đang hiện được giữ tới 44 m để đi qua lại ở ranh giới không tải đi tải lại.
+  - Banner ra khỏi tầm, bị thay hoặc bị gỡ thì texture được giải phóng ngay. Ảnh lỗi thì bỏ qua, thử lại sau 60 giây.
+  - Mỗi banner là một mesh, nên thêm tối đa 8 draw call ở cả hai mức chất lượng. 8 texture 400×200 tốn khoảng 3 MB bộ nhớ GPU.
+- **Đổi người bán / gỡ sạp:** banner thuộc về người bán, không thuộc về ô. Admin gán email người bán khác (kể cả bỏ trống) hoặc gỡ sạp thì banner đang hiện, bản chờ duyệt và lý do từ chối đều bị xóa, file trong Storage cũng bị xóa. Gán lại đúng người bán đang có, hoặc chỉ đổi tên/màu/ô, thì giữ banner.
+- **Dọn file:** mỗi 24 giờ server cũng xóa file trong `pending/stalls/` cũ hơn 24 giờ mà không còn là bản chờ duyệt của sạp nào.
+
 ## Cấu trúc
 
 ```
@@ -186,10 +200,11 @@ server/
   presence.ts          presence người bán, kiểm tra ngồi (hàm thuần)
   aoiSettings.ts       cấu hình AOI đổi được lúc chạy (tab Cài đặt của /admin)
   admin/               hàm DB cho trang quản trị (stalls.ts, users.ts)
-  api/admin.ts         /api/admin/* — sạp, người dùng, AOI (chỉ admin)
-  seller/              hàm DB cho người bán (products, stall, uploads, cleanup)
+  api/admin.ts         /api/admin/* — sạp, người dùng, duyệt banner, AOI (chỉ admin)
+  api/banners.ts       route banner: người bán (hủy, gỡ) và admin (danh sách, duyệt, từ chối)
+  seller/              hàm DB cho người bán (products, stall, uploads, banner, cleanup)
   api/seller.ts        /api/seller/* và /api/uploads/* (người bán có sạp)
-  imageStore.ts        Supabase Storage (signed upload, kiểm tra, xóa ảnh)
+  imageStore.ts        Supabase Storage (signed upload, xem trước bucket riêng tư, chép, xóa ảnh)
   rateLimit.ts         giới hạn tốc độ theo người dùng (429)
   validate.ts          kiểm tra dữ liệu đầu vào
   index.ts             defineServer + phục vụ client/dist + /healthz + log hiệu năng
@@ -203,6 +218,8 @@ client/
   src/picking.ts       hộp va chạm, chọn vật tia–hộp trong 8 m, tô sáng
   src/stallData.ts     nhóm sản phẩm, thứ tự ‹ ›, cache chi tiết sạp theo version
   src/stallPopup.ts    popup menu / sản phẩm (DOM thuần)
+  src/bannerLayout.ts  vị trí banner sau mái sạp, chọn 8 banner gần nhất (hàm thuần)
+  src/banners.ts       tải/giải phóng texture banner theo khoảng cách
   src/uiLock.ts        khóa phím di chuyển khi có popup/modal
   src/avatars.ts       mọi nhân vật = ~17 InstancedMesh cố định (kể cả trang phục), hoa văn bằng shader
   src/customizer.ts    bảng chọn trang phục + lưu localStorage
@@ -212,7 +229,7 @@ client/
   src/api.ts           gọi /api kèm token, tải catalog (dự phòng localStorage)
   src/auth.ts          supabase-js: đăng nhập/đăng xuất Google
   src/ui/              nén ảnh và upload (dùng cho trang người bán)
-client/admin/ + src/admin/  trang /admin (Preact + htm): tab Sạp, Người dùng, Cài đặt
+client/admin/ + src/admin/  trang /admin (Preact + htm): tab Sạp, Người dùng, Duyệt banner, Cài đặt
 client/seller/ + src/seller/  trang /seller (Preact + htm)
 bots/loadtest.ts       N bot + đo RTT / độ đều patch / băng thông
 docs/                  report stack & lưu ý

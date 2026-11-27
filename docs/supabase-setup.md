@@ -40,11 +40,12 @@ Server tự chạy migration khi khởi động. Muốn có 24 sạp mẫu: `DAT
    Server chỉ dùng khóa này để gọi Storage, và `/api/config` không bao giờ trả khóa này xuống client.
 3. Khi khởi động, server tự tạo (hoặc cập nhật) hai bucket:
    - `public-images` (công khai): ảnh sản phẩm, ảnh menu, banner đã duyệt.
-   - `pending` (riêng tư): banner chờ duyệt (bước 6).
+   - `pending` (riêng tư): banner chờ duyệt. Không ai đọc trực tiếp được; server (khóa service role) tạo link xem trước hạn 10 phút cho người bán và admin. Khi admin duyệt, server chép file sang `public-images` rồi xóa bản trong `pending`.
+     Kiểm tra bằng mắt: bucket `pending` trong Supabase → Storage phải có biểu tượng khóa (Private). Nếu đang để Public (ai đó bật tay), server sẽ đặt lại về riêng tư ở lần khởi động sau (`ensureBuckets`).
    - Cả hai giới hạn 2 MB mỗi file và chỉ nhận `image/webp`, `image/jpeg`, `image/png`.
    - Log khi xong: `[storage] Bucket public-images và pending đã sẵn sàng`.
 4. Thiếu khóa: trang `/seller/` vẫn sửa được sản phẩm nhưng không upload được ảnh (`/api/uploads` trả 503).
-5. Mỗi 24 giờ (lần đầu là 5 phút sau khi khởi động), server xóa ảnh trong `public-images/stalls/` cũ hơn 24 giờ mà không gắn với sản phẩm, menu hay banner nào. Đặt `IMAGE_CLEANUP=0` để tắt.
+5. Mỗi 24 giờ (lần đầu là 5 phút sau khi khởi động), server xóa ảnh trong `public-images/stalls/` cũ hơn 24 giờ mà không gắn với sản phẩm, menu hay banner đã duyệt nào, và file trong `pending/stalls/` cũ hơn 24 giờ mà không còn là banner chờ duyệt của sạp nào. Đặt `IMAGE_CLEANUP=0` để tắt.
 6. Lỗi thường gặp:
    - Log `[storage] Chưa tạo/cập nhật được bucket …` → khóa sai, hoặc dán nhầm anon key. Nếu đang dùng `sb_secret_…` mà vẫn lỗi 401/403, thử khóa `service_role` ở tab Legacy.
    - Upload trên trình duyệt báo `HTTP 4xx` → mở DevTools → Network, xem request `PUT …/object/upload/sign/…` để biết lý do.

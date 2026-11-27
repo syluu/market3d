@@ -10,6 +10,10 @@ import type { MeView } from "../../shared/catalog.ts";
 import { AvatarSystem, type Avatar } from "./avatars.ts";
 import { ChatBubbles, NameLabels } from "./labels.ts";
 import { loadLook, loadName, openCustomizer, saveLook, saveName } from "./customizer.ts";
+import { onUiLockChange, uiLocked } from "./uiLock.ts";
+import { addToCart, cartCount, onCartChange } from "./cart.ts";
+import { openCheckout } from "./checkout.ts";
+import { openMyOrders } from "./myOrders.ts";
 
 /** Chép Look từ schema (đối tượng có getter) sang object thường. */
 function toLook(src: any): Look {
@@ -202,6 +206,19 @@ $("userName").addEventListener("click", async () => {
     alert(`Không đổi được tên: ${(e as Error).message}`);
   }
 });
+
+// ---------- Mua hàng ----------
+const renderCartBtn = () => {
+  const n = cartCount();
+  $("cartBtn").textContent = `Giỏ (${n})`;
+  $("cartBtn").classList.toggle("hidden", n === 0);
+};
+onCartChange(renderCartBtn);
+renderCartBtn();
+$("cartBtn").addEventListener("click", () => openCheckout());
+$("ordersBtn").addEventListener("click", () => { void openMyOrders(); });
+// Thử mua trước khi có popup sản phẩm (bước 4): cho3d.addToCart({id, name}, {id, name, price}) trong console.
+if (import.meta.env.DEV) (window as unknown as { cho3d: unknown }).cho3d = { addToCart, openCheckout };
 
 // ---------- Thẻ "Vào chợ" ----------
 /**
@@ -460,12 +477,13 @@ void bootJoin();
 const keys = new Set<string>();
 const isTyping = () => document.activeElement?.tagName === "INPUT";
 addEventListener("keydown", (e) => {
-  if (isTyping() || customizing) return;
+  if (isTyping() || customizing || uiLocked()) return;
   if (e.key === "Enter") { e.preventDefault(); $("chatInput").focus(); return; }
   keys.add(e.key.toLowerCase());
 });
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 addEventListener("blur", () => keys.clear());
+onUiLockChange((locked) => { if (locked) keys.clear(); }); // mở modal giữa lúc đang giữ phím → dừng đi
 
 $("chatForm").addEventListener("submit", (e) => {
   e.preventDefault();

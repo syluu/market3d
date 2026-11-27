@@ -1,0 +1,67 @@
+import { errMsg, h, openModal } from "./modal.ts";
+import { clearCart, getCart, onCartChange, setQty } from "./cart.ts";
+import { buyerApi, stallStock } from "./orders/api.ts";
+import { accessToken, signInWithGoogle } from "./auth.ts";
+import { openPayment } from "./payment.ts";
+import { formatVnd, MAX_QTY, NOTE_MAX } from "../../shared/orders.ts";
+
+/** Modal giỏ hàng: sửa số lượng, ghi chú, đặt hàng → màn hình QR. */
+export function openCheckout() {
+  const first = getCart();
+  if (!first) return;
+  const m = openModal(`Giỏ hàng · ${first.stallName}`);
+  let stock: Record<number, number> = {};
+
+  const list = h("div", { class: "co-list" });
+  const note = h("textarea", { maxLength: NOTE_MAX, rows: 2, placeholder: "Ghi chú cho người bán (không bắt buộc)" });
+  const total = h("b");
+  const err = h("p", { class: "err" });
+  const submit = h("button", { type: "button", class: "primary" });
+  m.body.append(list, h("label", { class: "co-note" }, "Ghi chú", note), h("div", { class: "co-total" }, "Tổng tạm tính: ", total),
+    err, h("div", { class: "pay-actions" }, submit));
+
+  const render = () => {
+    const c = getCart();
+    if (!c) { m.close(); return; }
+    list.replaceChildren(...c.items.map((it) => {
+      const left = stock[it.productId];
+      const hint = left === undefined ? "" : left === 0 ? " · Hết hàng" : ` · Còn ${left}`;
+      return h("div", { class: "co-row" + (left !== undefined && it.qty > left ? " over" : "") },
+        h("span", { class: "co-name" }, it.name, h("small", {}, formatVnd(it.price) + hint)),
+        h("button", { type: "button", "aria-label": `Bớt ${it.name}`, onclick: () => setQty(it.productId, it.qty - 1) }, "−"),
+        h("span", { class: "co-qty" }, String(it.qty)),
+        h("button", {
+          type: "button", "aria-label": `Thêm ${it.name}`,
+          disabled: it.qty >= Math.min(MAX_QTY, left ?? MAX_QTY),
+          onclick: () => setQty(it.productId, it.qty + 1),
+        }, "+"));
+    }));
+    total.textContent = formatVnd(c.items.reduce((s, i) => s + i.price * i.qty, 0));
+  };
+
+  const place = async () => {
+    const c = getCart();
+    if (!c) return;
+    submit.disabled = true;
+    err.textContent = "";
+    try {
+      const order = await buyerApi.create(c.stallId, c.items.map((i) => ({ productId: i.productId, qty: i.qty })), note.value);
+      clearCart();      // giỏ rỗng → modal giỏ tự đóng
+      openPayment(order);
+    } catch (e) {
+      err.textContent = errMsg(e);
+      stock = await stallStock(c.stallId).catch(() => stock);
+      render();
+    } finally {
+      submit.disabled = false;
+    }
+  };
+
+  void accessToken().then((t) => {
+    submit.textContent = t ? "Đặt hàng & lấy mã QR" : "Đăng nhập Google để mua";
+    submit.onclick = t ? () => { void place(); } : () => { void signInWithGoogle(); };
+  });
+  m.onClose(onCartChange(render));
+  render();
+  void stallStock(first.stallId).then((s) => { stock = s; render(); }, () => {});
+}

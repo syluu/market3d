@@ -108,7 +108,7 @@ const server = defineServer({
     });
     if (auth && sql) {
       adminApiRoutes(app, {
-        auth, sql, catalog,
+        auth, sql, catalog, images, imageBase: IMG_BASE,
         stats: async () => ({ online: await ccu(), visibleAvg: roomStats.aoiVisibleAvg }),
       });
       sellerApiRoutes(app, { auth, sql, catalog, images });

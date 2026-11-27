@@ -11,8 +11,10 @@ import { getSellerView, setMenu } from "../seller/stall.ts";
 import { confirmUpload, createUpload } from "../seller/uploads.ts";
 import { withThumbs } from "../seller/paths.ts";
 import {
-  parseIdList, parseMenuEdit, parseProductInput, parseUploadConfirm, parseUploadTarget,
+  parseIdList, parseMenuEdit, parseProductInput, parseUploadConfirmRequest, parseUploadRequest,
 } from "../seller/validate.ts";
+import { confirmBanner, createBannerUpload } from "../seller/banner.ts";
+import { sellerBannerRoutes } from "./banners.ts";
 
 export interface SellerDeps {
   auth: Auth;
@@ -50,7 +52,7 @@ export function sellerApiRoutes(app: Application, d: SellerDeps): Router {
   );
 
   r.get("/stall", handle(async (req, res) => {
-    res.json(await getSellerView(d.sql, stallOf(req), d.images !== null));
+    res.json(await getSellerView(d.sql, stallOf(req), d.images !== null, d.images));
   }));
 
   r.post("/products", handle(async (req, res) => {
@@ -88,6 +90,7 @@ export function sellerApiRoutes(app: Application, d: SellerDeps): Router {
     res.json({ menuPaths });
   }));
 
+  sellerBannerRoutes(r, { sql: d.sql, catalog: d.catalog, images: d.images });
   app.use("/api/seller", r);
 
   // ---- /api/uploads ----
@@ -102,11 +105,20 @@ export function sellerApiRoutes(app: Application, d: SellerDeps): Router {
   );
 
   u.post("/", uploads, handle(async (req, res) => {
-    res.status(201).json(await createUpload(d.sql, d.images!, stallOf(req), parseUploadTarget(req.body)));
+    const t = parseUploadRequest(req.body);
+    res.status(201).json(t.kind === "banner"
+      ? await createBannerUpload(d.images!, stallOf(req))
+      : await createUpload(d.sql, d.images!, stallOf(req), t));
   }));
 
   u.post("/confirm", writes, handle(async (req, res) => {
-    const out = await confirmUpload(d.sql, d.images!, stallOf(req), parseUploadConfirm(req.body));
+    const c = parseUploadConfirmRequest(req.body);
+    if (c.kind === "banner") {
+      // Bản chờ duyệt không vào catalog công khai → không nạp lại catalog.
+      res.json({ banner: await confirmBanner(d.sql, d.images!, stallOf(req), c.path) });
+      return;
+    }
+    const out = await confirmUpload(d.sql, d.images!, stallOf(req), c);
     await changed();
     res.json(out);
   }));

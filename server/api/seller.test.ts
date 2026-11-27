@@ -140,14 +140,14 @@ describe("upload ảnh", () => {
     expect(store.has(PUBLIC_BUCKET, b.t.path)).toBe(false);
   });
 
-  it("confirm ảnh của sạp khác → 400; chưa PUT → 400; kind banner → 400", async () => {
+  it("confirm ảnh của sạp khác → 400; chưa PUT → 400; kind lạ → 400", async () => {
     const t = await json("seller2", "POST", "/api/uploads", { kind: "menu" });
     store.put(PUBLIC_BUCKET, t.path);
     store.put(PUBLIC_BUCKET, thumbPath(t.path));
     expect((await call("seller", "POST", "/api/uploads/confirm", { kind: "menu", path: t.path })).status).toBe(400);
     const mine = await json("seller", "POST", "/api/uploads", { kind: "menu" });
     expect((await call("seller", "POST", "/api/uploads/confirm", { kind: "menu", path: mine.path })).status).toBe(400);
-    expect((await call("seller", "POST", "/api/uploads", { kind: "banner" })).status).toBe(400);
+    expect((await call("seller", "POST", "/api/uploads", { kind: "poster" })).status).toBe(400);
   });
 
   it("menu: thêm ảnh; PUT /menu: paths chỉ đổi thứ tự (409 nếu thiếu), remove thì xóa file", async () => {

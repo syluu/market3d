@@ -6,6 +6,12 @@ import { monitorEventLoopDelay } from "node:perf_hooks";
 import { MarketRoom, roomStats } from "./MarketRoom.ts";
 import { adminRoutes } from "./admin.ts";
 import { ROOM_NAME, SERVER_PORT } from "../shared/config.ts";
+import { env, imageBaseUrl } from "./env.ts";
+import { connect, migrate } from "./db/index.ts";
+import { CatalogStore, loadCatalog } from "./catalog.ts";
+import { Auth, remoteJwks } from "./auth.ts";
+import { publicRoutes } from "./api/public.ts";
+import { setRows } from "./world.ts";
 
 /** Render (và đa số PaaS) truyền cổng qua biến môi trường PORT. */
 const port = Number(process.env.PORT ?? SERVER_PORT);
@@ -17,6 +23,26 @@ async function ccu() {
   return rooms.reduce((s, r) => s + r.clients, 0);
 }
 
+const sql = env.databaseUrl ? connect(env.databaseUrl) : null;
+if (!sql) console.warn("[db] Chưa đặt DATABASE_URL → chợ chạy không có sạp (tất cả ô 'Cho thuê')");
+if (sql) {
+  try {
+    const applied = await migrate(sql);
+    if (applied.length) console.log(`[db] Đã chạy migration: ${applied.join(", ")}`);
+  } catch (e) {
+    console.error("[db] Migration lỗi:", (e as Error).message);
+  }
+}
+const IMG_BASE = imageBaseUrl(env.supabaseUrl);
+const catalog = new CatalogStore(sql ? () => loadCatalog(sql, IMG_BASE) : null);
+catalog.onChange((c) => setRows(c.rows));
+await catalog.start();
+
+const auth = sql && env.supabaseUrl
+  ? new Auth({ sql, jwks: remoteJwks(env.supabaseUrl), issuer: `${env.supabaseUrl}/auth/v1`, adminEmails: env.adminEmails })
+  : null;
+if (!auth) console.warn("[auth] Chưa đặt SUPABASE_URL/DATABASE_URL → tắt đăng nhập");
+
 const server = defineServer({
   rooms: {
     [ROOM_NAME]: defineRoom(MarketRoom),
@@ -24,7 +50,15 @@ const server = defineServer({
   express: (app) => {
     // Health check cho Render (và cho dịch vụ ping giữ server thức nếu muốn).
     app.get("/healthz", async (_req, res) => {
-      res.json({ ok: true, ccu: await ccu(), uptimeS: Math.round((Date.now() - startedAt) / 1000) });
+      let db: "ok" | "down" | "off" = "off";
+      if (sql) {
+        try { await sql`select 1`; db = "ok"; } catch { db = "down"; }
+      }
+      res.json({ ok: true, db, ccu: await ccu(), uptimeS: Math.round((Date.now() - startedAt) / 1000) });
+    });
+    publicRoutes(app, {
+      auth, catalog, sql,
+      config: { supabaseUrl: env.supabaseUrl, supabaseAnonKey: env.supabaseAnonKey, imageBaseUrl: IMG_BASE },
     });
     // Trang admin: bật/tắt AOI lúc đang chạy (cần biến môi trường ADMIN_TOKEN).
     adminRoutes(app);

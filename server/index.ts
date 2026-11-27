@@ -11,6 +11,9 @@ import { CatalogStore, loadCatalog } from "./catalog.ts";
 import { Auth, remoteJwks } from "./auth.ts";
 import { publicRoutes, apiFallbacks } from "./api/public.ts";
 import { adminApiRoutes } from "./api/admin.ts";
+import { SupabaseImageStore } from "./imageStore.ts";
+import { sellerApiRoutes } from "./api/seller.ts";
+import { startOrphanCleanup } from "./seller/cleanup.ts";
 import { catalogChanged, setRows, world } from "./world.ts";
 
 /** Render (và đa số PaaS) truyền cổng qua biến môi trường PORT. */
@@ -57,6 +60,26 @@ world.auth = auth;
 world.allowGuests = env.allowGuests;
 if (auth && env.allowGuests) console.warn("[auth] ALLOW_GUESTS=1 → khách không đăng nhập vẫn vào được chợ (chỉ dùng cho load test)");
 
+// Ảnh sản phẩm/menu: cần khóa service role (chỉ ở server). Thiếu khóa → /api/uploads trả 503, sản phẩm vẫn sửa được.
+let images: SupabaseImageStore | null = null;
+if (env.supabaseUrl && env.supabaseServiceRoleKey) {
+  const store = new SupabaseImageStore(env.supabaseUrl, env.supabaseServiceRoleKey);
+  images = store;
+  const ensure = (): void => {
+    store.ensureBuckets().then(
+      () => console.log("[storage] Bucket public-images và pending đã sẵn sàng"),
+      (e) => {
+        console.warn(`[storage] Chưa tạo/cập nhật được bucket (${(e as Error).message}), thử lại sau 60s`);
+        setTimeout(ensure, 60_000).unref();
+      },
+    );
+  };
+  ensure();
+  if (sql && env.imageCleanup) startOrphanCleanup(sql, store);
+} else {
+  console.warn("[storage] Chưa đặt SUPABASE_SERVICE_ROLE_KEY → tắt upload ảnh (sản phẩm vẫn sửa được)");
+}
+
 const server = defineServer({
   rooms: {
     [ROOM_NAME]: defineRoom(MarketRoom),
@@ -81,8 +104,11 @@ const server = defineServer({
         auth, sql, catalog,
         stats: async () => ({ online: await ccu(), visibleAvg: roomStats.aoiVisibleAvg }),
       });
+      sellerApiRoutes(app, { auth, sql, catalog, images });
     } else {
-      app.use("/api/admin", (_req, res) => { res.status(503).json({ error: "Admin cần DATABASE_URL và SUPABASE_URL" }); });
+      app.use(["/api/admin", "/api/seller", "/api/uploads"], (_req, res) => {
+        res.status(503).json({ error: "Cần DATABASE_URL và SUPABASE_URL" });
+      });
     }
     // Phục vụ client đã build (npm run build) → client và WebSocket chung một domain.
     if (existsSync(clientDist)) {

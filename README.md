@@ -17,7 +17,7 @@ Khi đã cấu hình Supabase (`SUPABASE_URL` + `DATABASE_URL`), **phải đăng
 
 **Test:** `npm run test:db` (một lần, cần Docker — Postgres 16 ở cổng 54329) rồi `npm test`. Dev với DB local: `DATABASE_URL=postgres://postgres:test@localhost:54329/postgres npm run db:seed` để có 24 sạp mẫu.
 
-- **WASD / phím mũi tên**: đi · **chạm/nhấp mặt đất**: đi tới đó · **kéo**: xoay camera · **Enter**: chat với người đứng gần (≤ 14 m)
+- **WASD / phím mũi tên**: đi · **chạm/nhấp mặt đất**: đi tới đó · **kéo**: xoay camera · **Enter**: chat với người đứng gần (≤ 14 m) · **bấm bảng MENU / món trên quầy**: xem hàng (≤ 8 m)
 - Bảng **Độ mượt** góc phải: FPS, frame time p95, draw calls, tam giác, ping, số người, băng thông vào. Nút **Chất lượng** đổi Cao/Thấp (tự hạ khi FPS < 40 trong 3 giây).
 - `window.__perf` chứa các số đo này cho test tự động; `window.__game` cho biết trang phục server đang thấy.
 
@@ -131,6 +131,25 @@ Người bán đăng nhập Google bằng đúng email mà admin đã gán cho s
 
 Ảnh được nén ngay trên trình duyệt thành WebP (1600 px và 400 px), rồi upload thẳng lên Supabase Storage qua signed URL. Server chỉ kiểm tra file rồi ghi vào DB. Server cần `SUPABASE_SERVICE_ROLE_KEY` (xem [`docs/supabase-setup.md`](docs/supabase-setup.md) mục 4); thiếu khóa thì vẫn sửa được sản phẩm nhưng không upload được ảnh. Mỗi 24 giờ server xóa ảnh đã upload mà không gắn với sản phẩm hay menu nào; đặt `IMAGE_CLEANUP=0` để tắt.
 
+### Người mua: xem hàng trong chợ
+
+- **Đồ trên quầy:** mỗi sạp có người thuê bày tối đa 5 món mà người bán đã chọn "Bày trên quầy" ở `/seller/`, theo thứ tự người bán sắp xếp. Mỗi loại có một mô hình riêng: điện thoại, tai nghe, laptop, đĩa bánh, ly trà sữa, gấu bông, chồng áo, và hộp quà cho loại Khác.
+- **Bảng menu:** bảng đen chữ **MENU** ở góc quầy phía lối đi. Ô "Cho thuê" không có bảng.
+- **Chọn:** đứng cách quầy ≤ 8 m, rê chuột lên bảng menu hoặc một món: con trỏ thành bàn tay và vật đó sáng lên. Bấm (trên điện thoại thì chạm) để mở popup. Bấm vào vật thì nhân vật không đi tới đó. Kéo để xoay camera vẫn như cũ và không mở popup.
+- **Popup menu:** ảnh menu (vuốt ngang, bấm để phóng to) và danh sách sản phẩm theo loại (ảnh nhỏ, tên, giá). Bấm một sản phẩm để xem chi tiết.
+- **Popup sản phẩm:**
+  - ảnh (bản 400 px, bấm để xem bản 1600 px);
+  - giá, mô tả;
+  - nút ‹ › hoặc phím ← → để xem sản phẩm khác của sạp; nút **‹ Menu** để quay lại menu;
+  - nút **Mua – Sắp có** (chưa bấm được).
+- **Đóng:** Esc hoặc bấm ra ngoài popup. Khi popup mở, phím di chuyển và Enter (chat) bị khóa.
+- **Dữ liệu:** `GET /api/stalls/:id` chỉ được tải khi bấm vào sạp lần đầu, rồi giữ lại cho tới khi `version` của sạp trong catalog đổi (người bán sửa gì thì version tăng). Tải lỗi thì popup hiện "Không tải được, thử lại" kèm nút Thử lại.
+- **Chi phí đồ họa:**
+  - Mỗi loại đang có hàng là một InstancedMesh (≤ 150 tam giác mỗi món), cộng một InstancedMesh cho mọi bảng menu.
+  - Ở chất lượng Cao, thêm tối đa 7 draw call so với trước; ở chất lượng Thấp, thêm tối đa 9, vì đồ trên quầy và bảng menu không bị ẩn. Số này không tăng theo số sạp.
+  - Tô sáng chỉ đổi màu một instance.
+  - Chọn vật chỉ thử tia với hộp của các sạp gần, không raycast vào mesh.
+
 ## Cấu trúc
 
 ```
@@ -158,6 +177,12 @@ render.yaml            Blueprint deploy Render Free
 client/
   index.html, src/style.css
   src/scene.ts         dựng chợ từ catalog bằng InstancedMesh + biển tên dùng texture atlas
+  src/counterLayout.ts vị trí 5 món trên quầy, bảng menu (hàm thuần)
+  src/counterModels.ts mô hình low-poly 8 loại sản phẩm (màu đỉnh)
+  src/picking.ts       hộp va chạm, chọn vật tia–hộp trong 8 m, tô sáng
+  src/stallData.ts     nhóm sản phẩm, thứ tự ‹ ›, cache chi tiết sạp theo version
+  src/stallPopup.ts    popup menu / sản phẩm (DOM thuần)
+  src/uiLock.ts        khóa phím di chuyển khi có popup/modal
   src/avatars.ts       mọi nhân vật = ~17 InstancedMesh cố định (kể cả trang phục), hoa văn bằng shader
   src/customizer.ts    bảng chọn trang phục + lưu localStorage
   src/labels.ts        bảng tên / bong bóng chat dạng sprite, chỉ cho người gần

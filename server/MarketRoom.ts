@@ -2,9 +2,10 @@ import { Room, type Client } from "colyseus";
 import { StateView } from "@colyseus/schema";
 import { Look, MarketState, Player } from "./schema.ts";
 import {
-  AOI_ENTER, AOI_EXIT, AOI_HZ, AOI_MAX, BOUNDS, CHAT_MAX_LEN, CHAT_RADIUS, MAX_CLIENTS, MAX_SPEED, POS_SCALE,
+  AOI_HZ, BOUNDS, CHAT_MAX_LEN, CHAT_RADIUS, MAX_CLIENTS, MAX_SPEED, POS_SCALE,
   RECONNECT_SECONDS, TICK_HZ, clamp, randomLook, randomSpawn, sanitizeLook, type MoveMsg,
 } from "../shared/config.ts";
+import { AOI_HYSTERESIS, aoiSettings } from "./aoiSettings.ts";
 
 /** Bộ đếm dùng cho log hiệu năng ở server/index.ts */
 export const roomStats = { msgsIn: 0, corrections: 0, chats: 0, aoiVisibleAvg: 0 };
@@ -146,25 +147,28 @@ export class MarketRoom extends Room<{ state: MarketState }> {
   }
 
   /**
-   * Chọn tối đa AOI_MAX người gần nhất trong bán kính.
-   * Trễ (hysteresis) để không nhấp nháy ở ranh giới:
-   *  - người đang thấy: giữ đến AOI_EXIT và được "cộng điểm" (AOI_EXIT - AOI_ENTER) khi xếp hạng;
-   *  - người mới: chỉ vào khi < AOI_ENTER.
+   * Chọn những người client này được nhìn thấy, theo aoiSettings (admin đổi được lúc chạy).
+   * Tắt AOI: thấy tất cả mọi người.
+   * Bật AOI: tối đa `max` người gần nhất, có trễ (hysteresis) để không nhấp nháy ở ranh giới:
+   *  - người mới: chỉ vào khi gần hơn `radius`;
+   *  - người đang thấy: giữ đến `radius + AOI_HYSTERESIS` và được "cộng điểm" AOI_HYSTERESIS khi xếp hạng.
    * Trả về số người đang thấy.
    */
   private aoiFor(c: Client): number {
     const me = this.tracks.get(c.sessionId);
     const vis = this.visible.get(c.sessionId);
     if (!me || !vis || !c.view) return 0;
-    const bonus = AOI_EXIT - AOI_ENTER;
+    const { enabled, max, radius } = aoiSettings;
+    const enter = radius, exit = radius + AOI_HYSTERESIS;
     const cands: { id: string; score: number }[] = [];
     for (const [id, o] of this.tracks) {
       if (id === c.sessionId) continue;
+      if (!enabled) { cands.push({ id, score: 0 }); continue; }
       const d = Math.hypot(o.x - me.x, o.z - me.z);
       const seen = vis.has(id);
-      if (d <= (seen ? AOI_EXIT : AOI_ENTER)) cands.push({ id, score: seen ? d - bonus : d });
+      if (d <= (seen ? exit : enter)) cands.push({ id, score: seen ? d - AOI_HYSTERESIS : d });
     }
-    if (cands.length > AOI_MAX) cands.sort((a, b) => a.score - b.score).length = AOI_MAX;
+    if (enabled && cands.length > max) cands.sort((a, b) => a.score - b.score).length = max;
     const next = new Set(cands.map((x) => x.id));
 
     for (const id of vis) {

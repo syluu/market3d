@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { MarketRoom, roomStats } from "./MarketRoom.ts";
+import { adminRoutes } from "./admin.ts";
 import { ROOM_NAME, SERVER_PORT } from "../shared/config.ts";
 
 /** Render (và đa số PaaS) truyền cổng qua biến môi trường PORT. */
@@ -25,6 +26,8 @@ const server = defineServer({
     app.get("/healthz", async (_req, res) => {
       res.json({ ok: true, ccu: await ccu(), uptimeS: Math.round((Date.now() - startedAt) / 1000) });
     });
+    // Trang admin: bật/tắt AOI lúc đang chạy (cần biến môi trường ADMIN_TOKEN).
+    adminRoutes(app);
     // Phục vụ client đã build (npm run build) → client và WebSocket chung một domain.
     if (existsSync(clientDist)) {
       app.use(express.static(clientDist, {

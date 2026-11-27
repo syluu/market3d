@@ -14,3 +14,6 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      # Mật khẩu trang /admin (bật/tắt AOI). Render tự sinh, xem ở tab Environment.
+      - key: ADMIN_TOKEN
+        generateValue: true

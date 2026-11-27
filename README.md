@@ -82,12 +82,29 @@ Repo có sẵn `render.yaml`. Chỉ cần **một** web service: server Node v�
    - Build command: `npm ci --include=dev && npm run build`
    - Start command: `npm start`
    - Health check path: `/healthz`
-   - Biến môi trường: `NODE_ENV=production`
+   - Biến môi trường: `NODE_ENV=production`, `ADMIN_TOKEN=<chuỗi ngẫu nhiên ≥ 12 ký tự>`
 2. Chờ build xong và mở `https://<tên-service>.onrender.com`.
 3. Đo server thật từ máy bạn:
    ```bash
    npm run bots -- --url wss://<tên-service>.onrender.com --count 30 --duration 60
    ```
+
+### Trang admin: bật/tắt AOI
+
+Mở `https://<tên-service>.onrender.com/admin`, nhập `ADMIN_TOKEN` (Blueprint tự sinh, xem ở tab **Environment** của service). Ở đây có thể:
+- **Bật/tắt AOI.** Tắt thì ai cũng thấy cả chợ.
+- Chỉnh **số người tối đa** mỗi người thấy và **bán kính tầm nhìn**.
+
+Thay đổi có hiệu lực sau tối đa 0.25 giây, không cần khởi động lại server và người chơi không phải vào lại. Cấu hình chỉ lưu trong RAM. Muốn đặt mặc định lúc khởi động, dùng biến môi trường `AOI_ENABLED=false`, `AOI_MAX`, `AOI_RADIUS`. Không đặt `ADMIN_TOKEN` thì trang admin bị tắt hẳn.
+
+Gọi bằng API:
+```bash
+curl -X POST https://<tên-service>.onrender.com/admin/aoi \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"enabled": false}'          # hoặc {"enabled": true, "max": 60, "radius": 40}
+```
+
+**Tắt AOI tốn bao nhiêu?** Mỗi người nhận dữ liệu của tất cả người còn lại, nên tổng băng thông tăng theo **số người²**. Đo với 60 bot: bật AOI thì mỗi người thấy ~29 người, nhận 1.8 KB/s; tắt AOI thì thấy 59 người, nhận ~3.0 KB/s. Với 100 người, ước tính mỗi người nhận ~5–6 KB/s, tổng ~2–2.5 GB/giờ, nên 5 GB free của Render chỉ đủ khoảng 2 giờ chợ đông. Có thể dùng cách giữa: bật AOI nhưng tăng `max` (ví dụ 60) và `radius` (ví dụ 45 m).
 
 **Thử local giống hệt Render:** `npm run build && PORT=10000 npm start` rồi mở http://localhost:10000.
 
@@ -105,6 +122,8 @@ shared/config.ts       hằng số dùng chung: tick rate, tốc độ đi, bố
 server/
   schema.ts            state: players (lọc theo StateView), online; Player { name, x, z: int16, look }
   MarketRoom.ts        vị trí + kiểm tra tốc độ/biên, AOI, chat theo bán kính, trang phục, reconnect
+  aoiSettings.ts       cấu hình AOI đổi được lúc chạy (bật/tắt, số người, bán kính)
+  admin.ts             trang /admin + API /admin/aoi (cần ADMIN_TOKEN)
   index.ts             defineServer + phục vụ client/dist + /healthz + log hiệu năng
 render.yaml            Blueprint deploy Render Free
 client/
@@ -123,7 +142,7 @@ docs/                  report stack & lưu ý
 - **Số draw call không tăng theo số người.** Nhân vật dùng InstancedMesh, tay chân xoay bằng ma trận, không có skeleton. 100 hay 250 người vẫn là ~17 draw call, kể cả trang phục. Người ở xa hơn 32 m được cập nhật mỗi 3 khung hình và không vung tay chân. Người xa hơn 105 m bị ẩn.
 - **Cảnh tĩnh khoảng 30 draw call.** Mỗi loại vật thể (cột, quầy, mái, sọc mái, cây, đèn…) là một InstancedMesh. Biển tên của 24 sạp dùng chung một texture atlas trên một mesh. Không có bóng đổ realtime, nhân vật dùng bóng tròn giả.
 - **Gói tin nhỏ.** Vị trí dùng int16 tính theo cm. Hướng mặt và trạng thái đi/đứng do client tự suy ra, không gửi qua mạng. Patch gửi ở **10 Hz**.
-- **AOI (interest management) bằng `StateView`.** `players` được đánh dấu `.view()`. Mỗi client chỉ nhận tối đa **30 người gần nhất** trong bán kính 26 m. Người đã thấy được giữ đến 31 m để không nhấp nháy ở ranh giới. Server tính lại 4 lần mỗi giây. Ai vừa vào tầm nhìn sẽ "mọc lên" trong 0.25 giây thay vì hiện đột ngột. Số "người đang dạo" là trường `online`, không bị lọc. Các thông số này nằm trong `shared/config.ts` (`AOI_*`).
+- **AOI (interest management) bằng `StateView`.** `players` được đánh dấu `.view()`. Mỗi client chỉ nhận tối đa **30 người gần nhất** trong bán kính 26 m. Người đã thấy được giữ đến 31 m để không nhấp nháy ở ranh giới. Server tính lại 4 lần mỗi giây. Ai vừa vào tầm nhìn sẽ "mọc lên" trong 0.25 giây thay vì hiện đột ngột. Số "người đang dạo" là trường `online`, không bị lọc. Giá trị mặc định nằm trong `shared/config.ts` (`AOI_*`). Admin có thể **tắt AOI** hoặc đổi số người/bán kính lúc đang chạy qua `/admin` (xem phần Deploy).
 - **Người khác được nội suy** bằng `Predict.get(room, { mode: "lerp", delay: 150 })` của Colyseus 0.18.
 - **Nhân vật của mình di chuyển ngay** khi bấm phím (client gửi vị trí). Server kiểm tra tốc độ tối đa và biên lối đi. Nếu sai, server gửi `correct` để client đặt lại vị trí. Đây là mức đủ dùng cho chợ, không phải game đối kháng.
 - **Chat gần** được lọc theo khoảng cách ngay trên server.

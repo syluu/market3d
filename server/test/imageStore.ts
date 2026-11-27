@@ -1,0 +1,40 @@
+import type { Bucket, ImageStore, StoredObject } from "../imageStore.ts";
+
+/** ImageStore trong RAM cho test: không gọi Supabase. `put` giả lập trình duyệt PUT file qua signed URL. */
+export class MemoryImageStore implements ImageStore {
+  private files = new Map<string, { size: number; createdAt: Date }>();
+  private key = (b: Bucket, p: string) => `${b}/${p}`;
+
+  put(bucket: Bucket, path: string, size = 1000, createdAt = new Date()) {
+    this.files.set(this.key(bucket, path), { size, createdAt });
+  }
+
+  has(bucket: Bucket, path: string): boolean {
+    return this.files.has(this.key(bucket, path));
+  }
+
+  async createSignedUpload(bucket: Bucket, path: string) {
+    return { url: `https://storage.test/upload/sign/${bucket}/${path}?token=t` };
+  }
+
+  async size(bucket: Bucket, path: string) {
+    return this.files.get(this.key(bucket, path))?.size ?? null;
+  }
+
+  async copy(fromBucket: Bucket, from: string, toBucket: Bucket, to: string) {
+    const f = this.files.get(this.key(fromBucket, from));
+    if (!f) throw new Error(`Không có file ${fromBucket}/${from}`);
+    this.files.set(this.key(toBucket, to), { ...f });
+  }
+
+  async remove(bucket: Bucket, paths: string[]) {
+    for (const p of paths) this.files.delete(this.key(bucket, p));
+  }
+
+  async list(bucket: Bucket, prefix: string): Promise<StoredObject[]> {
+    const head = this.key(bucket, prefix);
+    return [...this.files]
+      .filter(([k]) => k.startsWith(head))
+      .map(([k, f]) => ({ path: k.slice(bucket.length + 1), size: f.size, createdAt: f.createdAt }));
+  }
+}

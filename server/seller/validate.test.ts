@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { parseIdList, parseMenuEdit, parseProductInput, parseUploadConfirm, parseUploadTarget } from "./validate.ts";
+import {
+  parseBannerPath, parseBannerReject, parseIdList, parseMenuEdit, parseProductInput, parseUploadConfirm,
+  parseUploadConfirmRequest, parseUploadRequest, parseUploadTarget,
+} from "./validate.ts";
+import { BANNER_REASON_MAX } from "../../shared/seller.ts";
 import { ValidationError } from "../validate.ts";
 
 describe("parseProductInput", () => {
@@ -74,5 +78,28 @@ describe("danh sách và upload", () => {
     expect(parseUploadConfirm({ kind: "menu", path: "stalls/1/menu/x.webp" }))
       .toEqual({ kind: "menu", path: "stalls/1/menu/x.webp" });
     expect(() => parseUploadConfirm({ kind: "menu" })).toThrow(ValidationError);
+  });
+});
+
+describe("banner", () => {
+  it("parseUploadRequest / parseUploadConfirmRequest nhận thêm kind banner", () => {
+    expect(parseUploadRequest({ kind: "banner" })).toEqual({ kind: "banner" });
+    expect(parseUploadRequest({ kind: "menu" })).toEqual({ kind: "menu" });
+    expect(parseUploadRequest({ kind: "product", productId: 3 })).toEqual({ kind: "product", productId: 3 });
+    expect(() => parseUploadRequest({ kind: "poster" })).toThrow(ValidationError);
+    expect(parseUploadConfirmRequest({ kind: "banner", path: "stalls/1/banner/a.webp" }))
+      .toEqual({ kind: "banner", path: "stalls/1/banner/a.webp" });
+    expect(() => parseUploadConfirmRequest({ kind: "banner" })).toThrow(ValidationError);
+  });
+
+  it("parseBannerPath / parseBannerReject: lý do gom khoảng trắng, 1–200 ký tự", () => {
+    expect(parseBannerPath({ path: "x.webp" })).toBe("x.webp");
+    expect(() => parseBannerPath({})).toThrow(ValidationError);
+    expect(parseBannerReject({ path: "x.webp", reason: "  Ảnh   mờ \n quá " })).toEqual({ path: "x.webp", reason: "Ảnh mờ quá" });
+    expect(() => parseBannerReject({ path: "x.webp" })).toThrow(ValidationError);
+    expect(() => parseBannerReject({ path: "x.webp", reason: "   " })).toThrow(ValidationError);
+    expect(() => parseBannerReject({ path: "x.webp", reason: "a".repeat(BANNER_REASON_MAX + 1) })).toThrow(ValidationError);
+    expect(parseBannerReject({ path: "x.webp", reason: "a".repeat(BANNER_REASON_MAX) }).reason).toHaveLength(BANNER_REASON_MAX);
+    expect(() => parseBannerReject({ reason: "Mờ" })).toThrow(ValidationError);
   });
 });

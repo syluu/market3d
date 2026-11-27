@@ -1,7 +1,7 @@
 import { isCategory } from "../../shared/catalog.ts";
 import {
-  MENU_IMAGES_MAX, PRICE_MAX, PRODUCT_DESC_MAX, PRODUCT_IMAGES_MAX, PRODUCT_NAME_MAX, PRODUCTS_MAX,
-  type MenuEdit, type ProductInput, type UploadConfirm, type UploadTarget,
+  BANNER_REASON_MAX, MENU_IMAGES_MAX, PRICE_MAX, PRODUCT_DESC_MAX, PRODUCT_IMAGES_MAX, PRODUCT_NAME_MAX, PRODUCTS_MAX,
+  type MenuEdit, type ProductInput, type UploadConfirm, type UploadRequest, type UploadTarget,
 } from "../../shared/seller.ts";
 import { asObject, ValidationError } from "../validate.ts";
 
@@ -93,4 +93,33 @@ export function parseUploadTarget(body: unknown): UploadTarget {
 export function parseUploadConfirm(body: unknown): UploadConfirm {
   const target = parseUploadTarget(body);
   return { ...target, path: pathItem(asObject(body).path) };
+}
+
+/** POST /api/uploads → thêm { kind: 'banner' } (bước 6). parseUploadTarget giữ nguyên cho uploads.ts. */
+export function parseUploadRequest(body: unknown): UploadRequest {
+  const b = asObject(body);
+  if (b.kind === "banner") return { kind: "banner" };
+  if (b.kind !== "product" && b.kind !== "menu") throw new ValidationError("kind phải là product, menu hoặc banner");
+  return parseUploadTarget(b);
+}
+
+/** POST /api/uploads/confirm → như trên, kèm path. Thư mục của path được kiểm tra ở uploads.ts / banner.ts. */
+export function parseUploadConfirmRequest(body: unknown): UploadRequest & { path: string } {
+  return { ...parseUploadRequest(body), path: pathItem(asObject(body).path) };
+}
+
+/** POST /api/admin/banners/:id/approve → { path }: bản admin đang xem (khác bản đang chờ → 409). */
+export function parseBannerPath(body: unknown): string {
+  return pathItem(asObject(body).path);
+}
+
+/** POST /api/admin/banners/:id/reject → { path, reason } */
+export function parseBannerReject(body: unknown): { path: string; reason: string } {
+  const b = asObject(body);
+  if (typeof b.reason !== "string") throw new ValidationError("Cần lý do từ chối");
+  const reason = b.reason.replace(/\s+/g, " ").trim();
+  if (!reason || reason.length > BANNER_REASON_MAX) {
+    throw new ValidationError(`Lý do từ chối cần 1–${BANNER_REASON_MAX} ký tự`);
+  }
+  return { path: pathItem(b.path), reason };
 }

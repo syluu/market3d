@@ -20,3 +20,13 @@ export function isOwnImagePath(path: string, stallId: number, t: UploadTarget): 
 
 /** Mỗi ảnh là hai file trong Storage. */
 export const withThumbs = (paths: string[]) => paths.flatMap((p) => [p, thumbPath(p)]);
+
+/** Banner: `stalls/{id}/banner/{uuid}.webp` (+ `_s`), cùng đường dẫn ở bucket pending (chờ duyệt) và public-images (đã duyệt). */
+export const bannerDir = (stallId: number) => `stalls/${stallId}/banner`;
+
+export const newBannerPath = (stallId: number) => `${bannerDir(stallId)}/${randomUUID()}.webp`;
+
+export function isOwnBannerPath(path: string, stallId: number): boolean {
+  const dir = bannerDir(stallId) + "/";
+  return path.startsWith(dir) && FILE_RE.test(path.slice(dir.length));
+}

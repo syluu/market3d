@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isOwnImagePath, newImagePath, withThumbs } from "./paths.ts";
+import { isOwnBannerPath, isOwnImagePath, newBannerPath, newImagePath, withThumbs } from "./paths.ts";
 import { thumbPath } from "../../shared/seller.ts";
 
 describe("đường dẫn ảnh", () => {
@@ -23,5 +23,17 @@ describe("đường dẫn ảnh", () => {
 
   it("withThumbs: thêm bản _s cho mỗi ảnh", () => {
     expect(withThumbs(["a/b.webp"])).toEqual(["a/b.webp", "a/b_s.webp"]);
+  });
+});
+
+describe("đường dẫn banner", () => {
+  it("newBannerPath: stalls/{id}/banner/{uuid}.webp; isOwnBannerPath chỉ nhận đúng thư mục banner của sạp", () => {
+    const p = newBannerPath(3);
+    expect(p).toMatch(/^stalls\/3\/banner\/[0-9a-f-]{36}\.webp$/);
+    expect(isOwnBannerPath(p, 3)).toBe(true);
+    expect(isOwnBannerPath(p, 4)).toBe(false);
+    expect(isOwnBannerPath(p.replace("/banner/", "/menu/"), 3)).toBe(false);
+    expect(isOwnBannerPath(p.replace(".webp", "_s.webp"), 3)).toBe(false);
+    expect(isOwnBannerPath("stalls/3/banner/../menu/x.webp", 3)).toBe(false);
   });
 });

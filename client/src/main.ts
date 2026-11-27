@@ -6,10 +6,14 @@ import {
 import { buildMarket, disposeMarket, nearestStall } from "./scene.ts";
 import { api, ApiError, getConfig, loadCatalog } from "./api.ts";
 import { accessToken, authEnabled, initAuth, onAuthChange, signInWithGoogle, signOut } from "./auth.ts";
-import type { MeView } from "../../shared/catalog.ts";
+import type { MeView, StallDetail } from "../../shared/catalog.ts";
 import { AvatarSystem, type Avatar } from "./avatars.ts";
 import { ChatBubbles, NameLabels } from "./labels.ts";
 import { loadLook, loadName, openCustomizer, saveLook, saveName } from "./customizer.ts";
+import { pickNearest, setHighlight, type Pickable } from "./picking.ts";
+import { openStallPopup, stallPopupOpen } from "./stallPopup.ts";
+import { StallDetailCache } from "./stallData.ts";
+import { onUiLockChange, uiLocked } from "./uiLock.ts";
 
 /** Chép Look từ schema (đối tượng có getter) sang object thường. */
 function toLook(src: any): Look {
@@ -71,6 +75,8 @@ const avatars = new AvatarSystem(scene);
 const labels = new NameLabels(scene);
 const bubbles = new ChatBubbles(scene);
 applyQuality();
+/** Chi tiết sạp cho popup: tải khi bấm lần đầu, giữ theo version của sạp trong catalog. */
+const stallCache = new StallDetailCache((id) => api<StallDetail>(`/api/stalls/${id}`, { auth: false }));
 
 // ---------- Catalog đổi (admin sửa sạp) → dựng lại chợ ----------
 let catalogTimer = 0;
@@ -93,6 +99,8 @@ async function reloadCatalog() {
   disposeMarket(scene, old);
   catalog = next;
   catalogJson = json;
+  stallCache.prune(next.stalls); // sạp đổi version hoặc bị gỡ → lần bấm sau tải lại
+  forgetHover();
   bounds = boundsForRows(next.rows);
   applyQuality();
   lastWhere = "";
@@ -474,12 +482,14 @@ void bootJoin();
 const keys = new Set<string>();
 const isTyping = () => document.activeElement?.tagName === "INPUT";
 addEventListener("keydown", (e) => {
-  if (isTyping() || customizing) return;
+  if (isTyping() || customizing || uiLocked()) return; // popup đang mở: không đi, không mở chat
   if (e.key === "Enter") { e.preventDefault(); $("chatInput").focus(); return; }
   keys.add(e.key.toLowerCase());
 });
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 addEventListener("blur", () => keys.clear());
+// Mở popup giữa lúc đang giữ phím hoặc đang đi tới điểm đã chạm → dừng lại.
+onUiLockChange((locked) => { if (locked) { keys.clear(); moveTarget = null; } });
 
 $("chatForm").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -510,13 +520,69 @@ canvas.addEventListener("pointermove", (e) => {
 });
 canvas.addEventListener("pointerup", (e) => {
   if (drag && drag.moved <= 6 && !customizing) {
-    const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
-    raycaster.setFromCamera(ndc, camera);
-    const hit = raycaster.ray.intersectPlane(groundPlane, new THREE.Vector3());
-    if (hit) moveTarget = { x: clamp(hit.x, bounds.minX, bounds.maxX), z: clamp(hit.z, bounds.minZ, bounds.maxZ) };
+    // Bấm/chạm (không kéo) vào bảng menu hoặc món trên quầy: mở popup, không đi tới đó.
+    const pick = pickAt(e.clientX, e.clientY);
+    if (pick) openPick(pick);
+    else {
+      const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+      raycaster.setFromCamera(ndc, camera);
+      const hit = raycaster.ray.intersectPlane(groundPlane, new THREE.Vector3());
+      if (hit) moveTarget = { x: clamp(hit.x, bounds.minX, bounds.maxX), z: clamp(hit.z, bounds.minZ, bounds.maxZ) };
+    }
   }
   drag = null;
 });
+
+// ---------- Chọn bảng menu / món trên quầy (bước 4) ----------
+/** Vị trí chuột trên canvas. Chỉ chuột mới có hover; với cảm ứng thì chạm là chọn. */
+const pointer = { x: 0, y: 0, hover: false };
+canvas.addEventListener("pointermove", (e) => {
+  pointer.x = e.clientX;
+  pointer.y = e.clientY;
+  pointer.hover = e.pointerType === "mouse";
+});
+canvas.addEventListener("pointerleave", () => { pointer.hover = false; });
+
+const pickNdc = new THREE.Vector2();
+/** Vật dưới điểm (clientX, clientY): chỉ thử hộp của các sạp có giữa quầy cách người chơi ≤ 8 m. */
+function pickAt(clientX: number, clientY: number): Pickable | null {
+  if (!me || customizing || uiLocked()) return null;
+  pickNdc.set((clientX / innerWidth) * 2 - 1, -(clientY / innerHeight) * 2 + 1);
+  raycaster.setFromCamera(pickNdc, camera);
+  return pickNearest(raycaster.ray, market.pickables, my.x, my.z);
+}
+
+let hovered: Pickable | null = null;
+function setHovered(p: Pickable | null) {
+  if (p === hovered) return;
+  if (hovered) setHighlight(hovered, false);
+  hovered = p;
+  if (p) setHighlight(p, true);
+  canvas.style.cursor = p ? "pointer" : "";
+}
+/**
+ * Gọi mỗi khung hình: camera và người chơi di chuyển nên vật dưới chuột có thể đổi dù chuột đứng yên.
+ * Mỗi lần chỉ vài chục phép thử tia–hộp. Đang kéo xoay camera thì không tô sáng.
+ */
+function updateHover() {
+  setHovered(pointer.hover && !(drag && drag.moved > 6) ? pickAt(pointer.x, pointer.y) : null);
+}
+/** Chợ vừa dựng lại: vật đang sáng thuộc cảnh cũ (đã giải phóng), chỉ cần quên nó đi, không đổi màu. */
+function forgetHover() {
+  hovered = null;
+  canvas.style.cursor = "";
+}
+
+const catalogStall = (id: number) => catalog.stalls.find((s) => s.id === id);
+function openPick(p: Pickable) {
+  setHovered(null);
+  openStallPopup({
+    stallId: p.stallId,
+    productId: p.productId ?? undefined,
+    title: catalogStall(p.stallId)?.name,
+    load: (id) => stallCache.get(id, catalogStall(id)?.version ?? 0),
+  });
+}
 
 $("perfToggle").addEventListener("click", () => $("perf").classList.toggle("collapsed"));
 $("qBtn").addEventListener("click", () => { quality = quality === "high" ? "low" : "high"; autoLowered = true; applyQuality(); });
@@ -534,6 +600,25 @@ const perf = { fps: 0, frameP95: 0, drawCalls: 0, triangles: 0, ping: NaN, playe
   remoteLook: (name: string) => {
     for (const r of remotes.values()) if (r.name === name) return toLook(r.state.look);
     return null;
+  },
+  get popupOpen() { return stallPopupOpen(); },
+  get myPos() { return { x: my.x, z: my.z }; },
+  /** Số vật chọn được trong cảnh (bảng menu + món trên quầy). */
+  get pickables() { return market.pickables.reduce((n, s) => n + s.items.length, 0); },
+  stallIdAt: (code: string) => market.slots.find((s) => s.code === code)?.stall?.id ?? null,
+  /** Đi tới điểm (x, z) như khi chạm mặt đất. */
+  goTo: (x: number, z: number) => {
+    moveTarget = { x: clamp(x, bounds.minX, bounds.maxX), z: clamp(z, bounds.minZ, bounds.maxZ) };
+  },
+  /** Quay camera nhìn về điểm (x, z). */
+  faceTo: (x: number, z: number) => { camYaw = Math.atan2(x - my.x, z - my.z); },
+  /** Toạ độ màn hình (px) của bảng menu (productId = null) hoặc món trên quầy; null nếu không có hoặc ở sau camera. */
+  pickPoint: (stallId: number, productId: number | null = null) => {
+    const it = market.pickables.find((s) => s.stallId === stallId)?.items.find((i) => i.productId === productId);
+    if (!it) return null;
+    const v = it.box.getCenter(new THREE.Vector3()).project(camera);
+    if (v.z > 1) return null;
+    return { x: Math.round(((v.x + 1) / 2) * innerWidth), y: Math.round(((1 - v.y) / 2) * innerHeight) };
   },
 };
 
@@ -659,6 +744,7 @@ function frame(now: number) {
   const where = `Gần ${st.name.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase())} (${st.code})`;
   if (where !== lastWhere) { $("where").textContent = where; lastWhere = where; }
 
+  updateHover();
   renderer.render(scene, camera);
   updateHud(now);
   requestAnimationFrame(frame);

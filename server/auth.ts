@@ -1,0 +1,108 @@
+import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
+import type { NextFunction, Request, Response } from "express";
+import { sanitizeLook, type Look } from "../shared/config.ts";
+import type { MeView, Role } from "../shared/catalog.ts";
+import type { Sql } from "./db/index.ts";
+
+export class AuthError extends Error {}
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  displayName: string;
+  role: Role;
+  disabled: boolean;
+  look: Look | null;
+  stallId: number | null;
+}
+
+export interface AuthDeps {
+  sql: Sql;
+  jwks: JWTVerifyGetKey;
+  /** `${SUPABASE_URL}/auth/v1` */
+  issuer: string;
+  adminEmails: Set<string>;
+}
+
+export function remoteJwks(supabaseUrl: string): JWTVerifyGetKey {
+  return createRemoteJWKSet(new URL(`${supabaseUrl}/auth/v1/.well-known/jwks.json`));
+}
+
+interface Claims { sub: string; email: string; name: string }
+
+export class Auth {
+  constructor(private d: AuthDeps) {}
+
+  async verify(token: string): Promise<Claims> {
+    let payload: Record<string, unknown>;
+    try {
+      ({ payload } = await jwtVerify(token, this.d.jwks, { issuer: this.d.issuer, audience: "authenticated" }));
+    } catch (e) {
+      throw new AuthError(`Token không hợp lệ: ${(e as Error).message}`);
+    }
+    const { sub, email } = payload;
+    if (typeof sub !== "string" || typeof email !== "string" || !email.includes("@")) {
+      throw new AuthError("Token thiếu sub/email");
+    }
+    const meta = (payload.user_metadata ?? {}) as Record<string, unknown>;
+    const raw = [meta.full_name, meta.name].find((v) => typeof v === "string" && v.trim()) as string | undefined;
+    const lower = email.toLowerCase();
+    const name = (raw ?? lower.split("@")[0]).replace(/\s+/g, " ").trim().slice(0, 40);
+    return { sub, email: lower, name };
+  }
+
+  async userFromToken(token: string): Promise<AuthUser> {
+    return this.ensureUser(await this.verify(token));
+  }
+
+  /** Tạo user lần đầu; nâng admin theo ADMIN_EMAILS; nối sạp đã gán trước theo email. */
+  async ensureUser(c: Claims): Promise<AuthUser> {
+    const isAdmin = this.d.adminEmails.has(c.email);
+    return this.d.sql.begin(async (tx) => {
+      const [u] = await tx<{ id: string; email: string; display_name: string; role: Role; disabled: boolean; look: unknown }[]>`
+        insert into users (id, email, display_name, role)
+        values (${c.sub}, ${c.email}, ${c.name}, ${isAdmin ? "admin" : "user"})
+        on conflict (id) do update set email = excluded.email
+        returning id, email, display_name, role, disabled, look`;
+      let role = u.role;
+      if (isAdmin && role !== "admin") role = "admin";
+
+      const linked = await tx<{ id: number }[]>`
+        update stalls set seller_id = ${u.id}, version = version + 1
+        where lower(seller_email) = ${c.email} and seller_id is null and deleted_at is null
+          and not exists (select 1 from stalls s2 where s2.seller_id = ${u.id} and s2.deleted_at is null)
+        returning id`;
+      const [own] = await tx<{ id: number }[]>`
+        select id from stalls where seller_id = ${u.id} and deleted_at is null limit 1`;
+      if (own && role === "user") role = "seller";
+      if (role !== u.role) await tx`update users set role = ${role} where id = ${u.id}`;
+
+      if (linked.length) console.log(`[auth] ${c.email} được nối với sạp ${linked.map((s) => s.id).join(",")}`);
+      return {
+        id: u.id, email: u.email, displayName: u.display_name, role, disabled: u.disabled,
+        look: sanitizeLook(u.look), stallId: own?.id ?? null,
+      };
+    });
+  }
+
+  /** Express middleware: bắt buộc đăng nhập. Gắn req.user. */
+  required = async (req: Request, res: Response, next: NextFunction) => {
+    const m = /^Bearer\s+(.+)$/i.exec(req.get("authorization") ?? "");
+    if (!m) { res.status(401).json({ error: "Chưa đăng nhập" }); return; }
+    try {
+      const user = await this.userFromToken(m[1]);
+      if (user.disabled) { res.status(403).json({ error: "Tài khoản đã bị khóa" }); return; }
+      (req as AuthedRequest).user = user;
+      next();
+    } catch (e) {
+      if (e instanceof AuthError) { res.status(401).json({ error: "Phiên đăng nhập không hợp lệ" }); return; }
+      next(e);
+    }
+  };
+}
+
+export type AuthedRequest = Request & { user: AuthUser };
+
+export function toMeView(u: AuthUser): MeView {
+  return { id: u.id, email: u.email, displayName: u.displayName, role: u.role, stallId: u.stallId, look: u.look };
+}

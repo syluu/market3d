@@ -139,7 +139,9 @@ Người bán đăng nhập Google bằng đúng email mà admin đã gán cho s
 ### Người mua: xem hàng trong chợ
 
 - **Đồ trên quầy:** mỗi sạp có người thuê bày tối đa 5 món mà người bán đã chọn "Bày trên quầy" ở `/seller/`, theo thứ tự người bán sắp xếp. Mỗi loại có một mô hình riêng: điện thoại, tai nghe, laptop, bánh burger trên đĩa, ly trà sữa trân châu, gấu bông, áo thun trên giá, và hộp quà cho loại Khác.
-- **Bảng menu:** bảng đen chữ **MENU** ở góc quầy phía lối đi. Ô "Cho thuê" không có bảng.
+- **Bảng menu:** giá vẽ chữ A (bảng đen chữ **MENU**, khung gỗ, khay phấn, hai chân sau) đứng trước góc quầy phía lối đi, ở đầu quầy không có chậu cây. Ô "Cho thuê" không có bảng.
+- **Thẻ ảnh sản phẩm:** món trên quầy có ảnh thì có một thẻ ảnh nhỏ (0.34 m, ảnh đầu tiên của sản phẩm, bản 400 px) lơ lửng ngay trên mô hình, ngả ra sau một chút, quay ra lối đi. Món chưa có ảnh hoặc ảnh lỗi thì không có thẻ. Xem chi phí bên dưới.
+- **Biển tên sạp** dựng trên mép trước mái, cao hơn diềm mái, dây đèn và lồng đèn, nên đứng trong lối đi (gần, xa, nhìn chéo) luôn đọc được cả tên và mã ô.
 - **Chọn:** đứng cách quầy ≤ 8 m, rê chuột lên bảng menu hoặc một món: con trỏ thành bàn tay và vật đó sáng lên. Bấm (trên điện thoại thì chạm) để mở popup. Bấm vào vật thì nhân vật không đi tới đó. Kéo để xoay camera vẫn như cũ và không mở popup.
 - **Popup menu:** ảnh menu (vuốt ngang, bấm để phóng to) và danh sách sản phẩm theo loại (ảnh nhỏ, tên, giá). Bấm một sản phẩm để xem chi tiết.
 - **Popup sản phẩm:**
@@ -150,10 +152,16 @@ Người bán đăng nhập Google bằng đúng email mà admin đã gán cho s
 - **Đóng:** Esc hoặc bấm ra ngoài popup. Khi popup mở, phím di chuyển và Enter (chat) bị khóa.
 - **Dữ liệu:** `GET /api/stalls/:id` chỉ được tải khi bấm vào sạp lần đầu, rồi giữ lại cho tới khi `version` của sạp trong catalog đổi (người bán sửa gì thì version tăng). Tải lỗi thì popup hiện "Không tải được, thử lại" kèm nút Thử lại.
 - **Chi phí đồ họa:**
-  - Mỗi loại đang có hàng là một InstancedMesh (≤ 150 tam giác mỗi món), cộng một InstancedMesh cho mọi bảng menu.
+  - Mỗi loại đang có hàng là một InstancedMesh (≤ 150 tam giác mỗi món), cộng một InstancedMesh cho mọi bảng menu. Giá vẽ (bảng, khung, chân) là một geometry 120 tam giác dùng chung một texture: mặt bảng lấy phần bảng đen, khung và chân lấy dải màu gỗ ở mép texture, nên chân không thêm draw call.
   - Ở chất lượng Cao, thêm tối đa 7 draw call so với trước; ở chất lượng Thấp, thêm tối đa 9, vì đồ trên quầy và bảng menu không bị ẩn. Số này không tăng theo số sạp.
   - Tô sáng chỉ đổi màu một instance.
   - Chọn vật chỉ thử tia với hộp của các sạp gần, không raycast vào mesh.
+- **Chi phí thẻ ảnh sản phẩm:**
+  - Chỉ sạp cách ≤ 15 m mới được tải ảnh, tối đa 6 sạp gần nhất; sạp đang hiện được giữ tới 18 m để đi qua lại ở ranh giới không tải đi tải lại.
+  - Mỗi sạp vẽ mọi ảnh của mình vào **một** canvas atlas (128 × 128 px mỗi ảnh, có viền trắng) và **một** mesh gộp các thẻ (2 tam giác mỗi thẻ) → tối đa **6 draw call** ở cả hai mức chất lượng, chỉ sạp trong khung hình mới tính. Đo ở server demo, cùng góc nhìn: 45–53 draw call trước, 47–56 sau (+1 đến +3, phần còn lại bị frustum culling).
+  - Bộ nhớ GPU: mỗi atlas 5 ảnh ≈ 437 KB (RGBA + mipmap), tối đa 6 atlas ≈ **2.6 MB**; canvas phía CPU cùng cỡ, giải phóng cùng lúc với texture.
+  - Ảnh tải bất đồng bộ (`img.decode()`, không chặn khung hình), thẻ hiện dần khi ảnh về. Sạp ra khỏi tầm, đổi món hoặc đổi ảnh (catalog đổi) thì texture, geometry và canvas được giải phóng ngay. Ảnh lỗi thì thẻ đó không hiện, thử lại sau 60 giây.
+  - Mạng: bản 400 px (WebP, thường 15–40 KB mỗi ảnh), trình duyệt tự cache. Catalog thêm đường dẫn ảnh đầu tiên cho mỗi món trên quầy (đường dẫn trong bucket, client tự ghép `imageBaseUrl`), khoảng 60–80 byte mỗi món.
 
 ### Người bán trong chợ
 
@@ -161,17 +169,21 @@ Người bán đăng nhập Google bằng đúng email mà admin đã gán cho s
 - **Server quyết định vị trí:** client chỉ gửi `sit`/`stand`. Server kiểm tra sạp có đúng của người gửi không (theo catalog mới nhất) và khoảng cách ≤ 3.5 m, rồi tự đặt ghế (ngoài vùng đi được) và gửi `correct` kèm tư thế. Khi đang ngồi, server bỏ qua `move`.
 - **Người khác thấy gì** (`presence`, gửi cho mọi người, vài byte mỗi lần đổi):
 
-  | Trạng thái người bán | Người khác thấy |
-  |---|---|
-  | Không trong chợ | Người ngồi tĩnh trong sạp (trang phục của người bán), nhãn mờ "Tên · Chủ sạp (vắng)" |
-  | Trong chợ, không ngồi | Ghế trống và bảng "Chủ sạp đang dạo chợ" |
-  | Đang ngồi | Nhân vật thật đang ngồi; nếu ở ngoài tầm nhìn AOI thì người ngồi tĩnh, không có "(vắng)" |
+  | Trạng thái người bán | `presence` | Người khác thấy |
+  |---|---|---|
+  | Không trong chợ, không mở trang `/seller` | (không có) | Người ngồi tĩnh trong sạp (trang phục của người bán), nhãn mờ "Tên · Chủ sạp (vắng)" |
+  | Không trong chợ, đang mở trang `/seller` | 3 | Người ngồi tĩnh, nhãn "Tên · Chủ sạp" (không có "(vắng)") |
+  | Trong chợ, không ngồi | 1 | Ghế trống và bảng "Chủ sạp đang dạo chợ" |
+  | Đang ngồi | 2 | Nhân vật thật đang ngồi; nếu ở ngoài tầm nhìn AOI thì người ngồi tĩnh, không có "(vắng)" |
+
+- **Đang mở trang quản lý = online:** trang `/seller` đang mở và đang hiện (tab không bị ẩn) gửi `POST /api/seller/presence` ngay khi mở, rồi mỗi 30 giây; tab hiện lại thì gửi ngay (không dày hơn 10 giây một lần). Route nằm trong router `/api/seller` nên cần đăng nhập và có sạp; giới hạn riêng 10 lần/phút, không tính vào giới hạn ghi. Server nhớ lần gửi cuối của mỗi sạp trong RAM (kèm user id: admin đổi người bán thì lần gửi của người cũ không còn tác dụng) và coi người bán online tới **75 giây** sau lần cuối (lỡ một lần vẫn còn online). Ở trong chợ (dạo hoặc ngồi) luôn thắng. Room báo ngay khi một sạp vừa online, và mỗi giây kiểm tra hết hạn (chỉ ghi vào state khi có thay đổi, vài byte).
+- **Nhãn người ngồi không che biển tên:** nhãn người bán ngồi trong sạp (người thật hoặc người ngồi tĩnh) và bảng "Chủ sạp đang dạo chợ" vẽ đè lên mọi thứ (không depth test, để diềm và dây đèn không che), nhưng được đặt sao cho nhìn từ camera luôn nằm dưới mép dưới biển tên: nhìn thẳng từ lối đi thì nhãn ở ngay trên đầu người ngồi; camera đứng sát và nhìn chếch xuống biển thì nhãn hạ xuống, nếu phải xuống dưới mặt quầy thì ẩn (lúc đó người ngồi cũng bị biển che).
 
 - Nhãn tên người bán có thêm "· Chủ sạp".
 - **Mở tab thứ hai:** tab cũ bị ngắt, hiện "Bạn đã vào chợ ở tab khác" và nút **Vào chợ ở tab này**.
 - **Admin đổi người bán của sạp:** người bán cũ đang trong chợ trở thành người thường ngay (đang ngồi thì đứng dậy), không bị ngắt kết nối. Người được gán sạp trong lúc đang ở chợ có sạp ngay, không cần vào lại.
-- **Chi phí:** người ngồi tĩnh dùng chung các InstancedMesh của nhân vật (không thêm draw call). Ghế đẩu thêm 1 draw call. Bảng "đang dạo" dùng chung pool nhãn tên.
-- **Thử không cần Google:** `npm run demo:presence` (server demo, cổng 2567, không DB) và `npm run client`. Mở `http://localhost:5173/?name=Khach` để xem ba trạng thái (bot sạp B01 ngồi/đứng/rời theo chu kỳ 15 giây), hoặc `?name=A&devToken=demo-a` để làm người bán sạp A01. `devToken` chỉ có tác dụng khi chạy Vite dev.
+- **Chi phí:** người ngồi tĩnh dùng chung các InstancedMesh của nhân vật (không thêm draw call). Ghế đẩu thêm 1 draw call. Bảng "đang dạo" dùng chung pool nhãn tên. Ping của trang `/seller`: 2 request/phút mỗi người bán đang mở trang, không đụng DB (chỉ kiểm tra token).
+- **Thử không cần Google:** `npm run demo:presence` (server demo, cổng 2567, không DB) và `npm run client`. Mở `http://localhost:5173/?name=Khach` để xem các trạng thái (bot sạp B01 ngồi/đứng/rời theo chu kỳ 15 giây; A03 luôn vắng; B03 giả như người bán đang mở `/seller`), hoặc `?name=A&devToken=demo-a` để làm người bán sạp A01. Đồ trên quầy có ảnh SVG giả (một ảnh cố ý lỗi 404 ở B01) và sạp A01 có banner, để xem thẻ ảnh, bảng menu và banner. `devToken` chỉ có tác dụng khi chạy Vite dev. Chạy song song với một server khác: `PORT=2667 npm run demo:presence` và `cd client && SERVER_PORT=2667 VITE_SERVER_URL=ws://localhost:2667 npx vite --port 5273`.
 
 ### Banner quảng cáo
 
@@ -209,7 +221,7 @@ server/
   world.ts             vùng đi theo số hàng sạp
   schema.ts            state: players (lọc theo StateView), online, presence; Player { name, x, z: int16, look, stall, pose }
   MarketRoom.ts        vị trí + kiểm tra tốc độ/biên, AOI, chat theo bán kính, trang phục, reconnect, người bán ngồi/đứng
-  presence.ts          presence người bán, kiểm tra ngồi (hàm thuần)
+  presence.ts          presence người bán, ping từ trang /seller (SellerHeartbeats), kiểm tra ngồi (hàm thuần)
   aoiSettings.ts       cấu hình AOI đổi được lúc chạy (tab Cài đặt của /admin)
   admin/               hàm DB cho trang quản trị (stalls.ts, users.ts)
   orders/              đơn hàng: giữ kho, chuyển trạng thái, thanh toán VietQR, số liệu doanh thu, kiểm tra đầu vào
@@ -226,7 +238,11 @@ render.yaml            Blueprint deploy Render Free
 client/
   index.html, src/style.css
   src/scene.ts         dựng chợ từ catalog bằng InstancedMesh + biển tên dùng texture atlas
+  src/stallLayout.ts   hình học khung sạp (mái, diềm, biển tên, đèn), camera đi theo, độ cao nhãn người ngồi (hàm thuần)
   src/counterLayout.ts vị trí 5 món trên quầy, bảng menu (hàm thuần)
+  src/menuBoard.ts     giá vẽ chữ A của bảng menu: một geometry + một texture
+  src/cardLayout.ts    vị trí thẻ ảnh sản phẩm, ô atlas, chọn sạp gần (hàm thuần)
+  src/counterCards.ts  tải ảnh, vẽ atlas mỗi sạp, giải phóng theo khoảng cách
   src/counterModels.ts mô hình low-poly 8 loại sản phẩm (màu đỉnh)
   src/picking.ts       hộp va chạm, chọn vật tia–hộp trong 8 m, tô sáng
   src/stallData.ts     nhóm sản phẩm, thứ tự ‹ ›, cache chi tiết sạp theo version
@@ -243,7 +259,7 @@ client/
   src/auth.ts          supabase-js: đăng nhập/đăng xuất Google
   src/ui/              nén ảnh và upload (dùng cho trang người bán)
 client/admin/ + src/admin/  trang /admin (Preact + htm): tab Sạp, Người dùng, Duyệt banner, Cài đặt
-client/seller/ + src/seller/  trang /seller (Preact + htm)
+client/seller/ + src/seller/  trang /seller (Preact + htm); src/seller/presence.ts gửi ping "đang mở trang"
 bots/loadtest.ts       N bot + đo RTT / độ đều patch / băng thông
 docs/                  report stack & lưu ý
 ```

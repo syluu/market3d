@@ -5,13 +5,14 @@ import { CATEGORIES, type CategoryId } from "../../../shared/catalog.ts";
 import {
   COUNTER_MAX, PRICE_MAX, PRODUCT_DESC_MAX, PRODUCT_IMAGES_MAX, PRODUCT_NAME_MAX, type SellerProduct,
 } from "../../../shared/seller.ts";
+import { MAX_STOCK } from "../../../shared/orders.ts";
 import { ImageManager } from "./images.ts";
 
-interface Draft { name: string; price: string; description: string; category: CategoryId; onCounter: boolean }
+interface Draft { name: string; price: string; stock: string; description: string; category: CategoryId; onCounter: boolean }
 
 const toDraft = (x: SellerProduct | null): Draft => x
-  ? { name: x.name, price: String(x.price), description: x.description, category: x.category, onCounter: x.onCounter }
-  : { name: "", price: "", description: "", category: "other", onCounter: false };
+  ? { name: x.name, price: String(x.price), stock: String(x.stock), description: x.description, category: x.category, onCounter: x.onCounter }
+  : { name: "", price: "", stock: "1", description: "", category: "other", onCounter: false };
 
 export function ProductForm(p: {
   product: SellerProduct | null;
@@ -36,9 +37,19 @@ export function ProductForm(p: {
       setMsg({ text: "Giá phải là số nguyên từ 0 đến 1.000.000.000 (đồng)", ok: false });
       return;
     }
+    const stock = Number(d.stock);
+    if (d.stock.trim() === "" || !Number.isInteger(stock) || stock < 0 || stock > MAX_STOCK) {
+      setMsg({ text: `Số lượng phải là số nguyên từ 0 đến ${MAX_STOCK}`, ok: false });
+      return;
+    }
     setBusy(true);
     setMsg(null);
-    const body = JSON.stringify({ name: d.name, price, description: d.description, category: d.category, onCounter: d.onCounter });
+    // Khi sửa: chỉ gửi số lượng nếu người bán đổi nó — tránh ghi đè số đã giảm do có đơn mới trong lúc mở form.
+    const stockChanged = !p.product || stock !== p.product.stock;
+    const body = JSON.stringify({
+      name: d.name, price, description: d.description, category: d.category, onCounter: d.onCounter,
+      ...(stockChanged ? { stock } : {}),
+    });
     try {
       const saved = p.product
         ? await api<SellerProduct>(`/api/seller/products/${p.product.id}`, { method: "PATCH", body })
@@ -68,6 +79,12 @@ export function ProductForm(p: {
           <input required type="number" inputMode="numeric" min="0" max=${PRICE_MAX} step="1" value=${d.price}
             onInput=${(e: Event) => set({ price: val(e) })} />
         </label>
+        <label>Số lượng còn bán
+          <input required type="number" inputMode="numeric" min="0" max=${MAX_STOCK} step="1" value=${d.stock}
+            onInput=${(e: Event) => set({ stock: val(e) })} />
+        </label>
+      </div>
+      <div class="row2">
         <label>Loại
           <select value=${d.category} onChange=${(e: Event) => set({ category: val(e) as CategoryId })}>
             ${CATEGORIES.map((c) => html`<option value=${c.id}>${c.label}</option>`)}

@@ -47,7 +47,7 @@ export function ProductsTab(p: { data: SellerView; imageBase: string; reload: ()
     ${list.length === 0
       ? html`<p class="muted">Chưa có sản phẩm nào. Bấm "+ Thêm sản phẩm".</p>`
       : html`<table>
-          <thead><tr><th></th><th>Sản phẩm</th><th>Giá</th><th>Loại</th><th></th></tr></thead>
+          <thead><tr><th></th><th>Sản phẩm</th><th>Giá</th><th>Còn</th><th>Loại</th><th></th></tr></thead>
           <tbody>
             ${list.map((x, i) => html`<tr key=${x.id} class=${x.id === editId ? "editing" : ""}>
               <td class="pic">${x.imagePaths[0]
@@ -56,6 +56,7 @@ export function ProductsTab(p: { data: SellerView; imageBase: string; reload: ()
               <td>${x.name} ${x.onCounter && html`<span class="tag">Trên quầy</span>`}<br />
                 <small class="muted">${x.imagePaths.length} ảnh</small></td>
               <td>${formatVnd(x.price)}</td>
+              <td>${x.stock === 0 ? html`<span class="err">Hết</span>` : x.stock}</td>
               <td>${CATEGORY_LABEL.get(x.category)}</td>
               <td class="act">
                 <button disabled=${busy || i === 0} aria-label="Lên trên" onClick=${() => move(i, -1)}>↑</button>

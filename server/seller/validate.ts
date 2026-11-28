@@ -4,6 +4,7 @@ import {
   type MenuEdit, type ProductInput, type UploadConfirm, type UploadRequest, type UploadTarget,
 } from "../../shared/seller.ts";
 import type { BannerSubmission } from "../../shared/admin.ts";
+import { MAX_STOCK } from "../../shared/orders.ts";
 import { asObject, ValidationError } from "../validate.ts";
 
 const PATH_MAX = 200;
@@ -51,6 +52,7 @@ export function parseProductInput(body: unknown, mode: "create" | "update"): Pro
     if (typeof b.onCounter !== "boolean") throw new ValidationError("onCounter phải là true/false");
     out.onCounter = b.onCounter;
   }
+  if (b.stock !== undefined) out.stock = intIn(b.stock, 0, MAX_STOCK, `Số lượng phải là số nguyên 0–${MAX_STOCK}`);
   if (b.imagePaths !== undefined) {
     if (mode === "create") throw new ValidationError("Thêm ảnh bằng /api/uploads sau khi tạo sản phẩm");
     out.imagePaths = uniqueList(b.imagePaths, PRODUCT_IMAGES_MAX, pathItem, "Danh sách ảnh");

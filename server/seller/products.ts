@@ -9,12 +9,12 @@ export type Tx = postgres.TransactionSql<{}>;
 
 export interface ProductRow {
   id: number; name: string; price: number; description: string; category: CategoryId;
-  image_paths: string[]; on_counter: boolean;
+  image_paths: string[]; on_counter: boolean; stock: number;
 }
 
 export const toSellerProduct = (r: ProductRow): SellerProduct => ({
   id: r.id, name: r.name, price: r.price, description: r.description, category: r.category,
-  imagePaths: r.image_paths, onCounter: r.on_counter,
+  imagePaths: r.image_paths, onCounter: r.on_counter, stock: r.stock,
 });
 
 /**
@@ -74,9 +74,9 @@ export async function createProduct(sql: Sql, stallId: number, input: NewProduct
     if (n >= PRODUCTS_MAX) throw new ConflictError(`Mỗi sạp tối đa ${PRODUCTS_MAX} sản phẩm`);
     if (input.onCounter) await assertCounterRoom(tx, stallId, 0);
     const [row] = await tx<ProductRow[]>`
-      insert into products (stall_id, name, price, description, category, on_counter, sort_order)
+      insert into products (stall_id, name, price, description, category, on_counter, stock, sort_order)
       values (${stallId}, ${input.name}, ${input.price}, ${input.description ?? ""}, ${input.category},
-              ${input.onCounter ?? false}, ${next})
+              ${input.onCounter ?? false}, ${input.stock ?? 0}, ${next})
       returning *`;
     await bumpVersion(tx, stallId);
     return toSellerProduct(row);
@@ -103,6 +103,7 @@ export async function updateProduct(
     if (input.description !== undefined) fields.description = input.description;
     if (input.category !== undefined) fields.category = input.category;
     if (input.onCounter !== undefined) fields.on_counter = input.onCounter;
+    if (input.stock !== undefined) fields.stock = input.stock;
     if (Object.keys(fields).length) {
       await tx`update products set ${tx(fields, ...Object.keys(fields))} where id = ${id}`;
     }

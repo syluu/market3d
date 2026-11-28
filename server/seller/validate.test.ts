@@ -31,6 +31,14 @@ describe("parseProductInput", () => {
     }
   });
 
+  it("số lượng (stock): số nguyên 0–9999, khi tạo và khi sửa", () => {
+    expect(parseProductInput({ name: "A", price: 1, category: "food", stock: 12 }, "create").stock).toBe(12);
+    expect(parseProductInput({ stock: 0 }, "update")).toEqual({ stock: 0 });
+    for (const stock of [-1, 10000, 1.5, "3", null]) {
+      expect(() => parseProductInput({ stock }, "update")).toThrow(/Số lượng/);
+    }
+  });
+
   it("mô tả: đổi \\r\\n thành \\n, cắt khoảng trắng hai đầu", () => {
     expect(parseProductInput({ description: " a\r\nb " }, "update")).toEqual({ description: "a\nb" });
   });

@@ -6,6 +6,7 @@ import { PUBLIC_BUCKET, type ImageStore } from "../imageStore.ts";
 import { RateLimiter, rateLimit } from "../rateLimit.ts";
 import { parseId } from "../validate.ts";
 import { handle } from "./handle.ts";
+import { invalidateStockCache } from "../orders/payment.ts";
 import { createProduct, deleteProduct, reorderProducts, updateProduct } from "../seller/products.ts";
 import { getSellerView, setMenu } from "../seller/stall.ts";
 import { confirmUpload, createUpload } from "../seller/uploads.ts";
@@ -34,7 +35,8 @@ export function sellerApiRoutes(app: Application, d: SellerDeps): Router {
   const uploads = rateLimit(d.limits?.uploads ?? new RateLimiter(30));
 
   /** Ghi xong thì nạp lại catalog trước khi trả lời: đồ trên quầy và version của sạp đổi ngay. */
-  const changed = () => d.catalog.reload();
+  // Sản phẩm đổi (kể cả tồn kho) → nạp lại catalog và bỏ memo tồn kho để người mua thấy ngay.
+  const changed = () => { invalidateStockCache(); return d.catalog.reload(); };
 
   /** Xóa file sau khi DB đã ghi xong. Lỗi chỉ ghi log (job dọn ảnh mồ côi sẽ xóa sau). */
   const dropFiles = async (paths: string[]) => {

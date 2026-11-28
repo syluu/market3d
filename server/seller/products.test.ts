@@ -26,6 +26,16 @@ describe("sản phẩm", () => {
     expect(await version(stall)).toBe(3);
   });
 
+  it("số lượng: mặc định 0, đặt khi tạo, sửa riêng không đụng trường khác", async () => {
+    expect((await createProduct(db.sql, stall, item("A"))).stock).toBe(0);
+    const b = await createProduct(db.sql, stall, { ...item("B"), stock: 7 });
+    expect(b.stock).toBe(7);
+    const { product } = await updateProduct(db.sql, stall, b.id, { stock: 3 });
+    expect(product).toMatchObject({ name: "B", stock: 3 });
+    // Sửa tên mà không gửi stock → giữ nguyên tồn kho
+    expect((await updateProduct(db.sql, stall, b.id, { name: "B2" })).product.stock).toBe(3);
+  });
+
   it("tối đa 5 món trên quầy, khi tạo và khi sửa", async () => {
     const first = await createProduct(db.sql, stall, item("Q0", true));
     for (let i = 1; i < 5; i++) await createProduct(db.sql, stall, item("Q" + i, true));

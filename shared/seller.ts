@@ -38,6 +38,8 @@ export interface SellerProduct {
   /** Đường dẫn trong bucket public-images; phần tử đầu là ảnh chính. */
   imagePaths: string[];
   onCounter: boolean;
+  /** Số còn bán được (tồn kho). */
+  stock: number;
 }
 
 export type BannerStatus = "none" | "pending" | "approved" | "rejected";
@@ -84,6 +86,8 @@ export interface ProductInput {
   description?: string;
   category?: CategoryId;
   onCounter?: boolean;
+  /** Tồn kho 0–MAX_STOCK */
+  stock?: number;
   imagePaths?: string[];
   removeImagePaths?: string[];
 }

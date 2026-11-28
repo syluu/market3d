@@ -1,8 +1,8 @@
 import { defineConfig } from "vite";
 import { fileURLToPath } from "node:url";
 
-/** = SERVER_PORT trong shared/config.ts */
-const SERVER_PORT = 2567;
+/** = SERVER_PORT trong shared/config.ts. Dev nhiều bản cùng lúc: SERVER_PORT=… npx vite (kèm VITE_SERVER_URL=ws://localhost:…). */
+const SERVER_PORT = Number(process.env.SERVER_PORT ?? 2567);
 
 export default defineConfig({
   server: {

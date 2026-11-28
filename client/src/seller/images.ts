@@ -3,6 +3,7 @@ import { ApiError } from "../api.ts";
 import { errMsg, html } from "../admin/html.ts";
 import { thumbPath, type UploadTarget } from "../../../shared/seller.ts";
 import { uploadImage } from "../ui/upload.ts";
+import { Lightbox } from "./lightbox.ts";
 
 interface Job { id: number; file: File; status: "wait" | "run" | "error"; pct: number; error: string }
 let jobSeq = 0;
@@ -26,6 +27,7 @@ export function ImageManager(p: ImageManagerProps) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [zoom, setZoom] = useState<number | null>(null);
   // Props mới nhất cho các job đang chạy nền (tránh closure cũ).
   const latest = useRef(p);
   latest.current = p;
@@ -82,7 +84,7 @@ export function ImageManager(p: ImageManagerProps) {
   return html`
     <div class="images">
       ${p.paths.map((path, i) => html`<figure key=${path} class="thumb">
-        <img src=${p.imageBase + thumbPath(path)} alt="" loading="lazy" />
+        <img src=${p.imageBase + thumbPath(path)} alt="Xem ảnh lớn" title="Bấm để xem ảnh lớn" loading="lazy" onClick=${() => setZoom(i)} />
         ${i === 0 && p.target.kind === "product" && html`<span class="tag">Ảnh chính</span>`}
         <div class="thumb-act">
           <button type="button" disabled=${lock || i === 0} aria-label="Lên trước" onClick=${() => move(i, -1)}>‹</button>
@@ -106,5 +108,6 @@ export function ImageManager(p: ImageManagerProps) {
       ? html`<p class="muted"><small>Server chưa bật upload ảnh (thiếu SUPABASE_SERVICE_ROLE_KEY).</small></p>`
       : free > 0 && html`<label class="pick">+ Thêm ảnh (còn ${free})
           <input type="file" accept="image/*" multiple hidden onChange=${pick} /></label>`}
-    ${err && html`<p class="err">${err}</p>`}`;
+    ${err && html`<p class="err">${err}</p>`}
+    ${zoom !== null && html`<${Lightbox} imageBase=${p.imageBase} paths=${p.paths} start=${zoom} onClose=${() => setZoom(null)} />`}`;
 }

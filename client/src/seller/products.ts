@@ -4,6 +4,7 @@ import { api } from "../api.ts";
 import { CATEGORIES } from "../../../shared/catalog.ts";
 import { COUNTER_MAX, formatVnd, thumbPath, type SellerProduct, type SellerView } from "../../../shared/seller.ts";
 import { ProductForm } from "./productForm.ts";
+import { Lightbox } from "./lightbox.ts";
 
 const CATEGORY_LABEL = new Map<string, string>(CATEGORIES.map((c) => [c.id, c.label]));
 
@@ -12,6 +13,8 @@ export function ProductsTab(p: { data: SellerView; imageBase: string; reload: ()
   const [editId, setEditId] = useState<number | "new" | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  /** Sản phẩm đang xem ảnh phóng to */
+  const [zoom, setZoom] = useState<SellerProduct | null>(null);
   const list = p.data.products;
   const onCounter = list.filter((x) => x.onCounter).length;
   const editing = typeof editId === "number" ? list.find((x) => x.id === editId) ?? null : null;
@@ -51,7 +54,8 @@ export function ProductsTab(p: { data: SellerView; imageBase: string; reload: ()
           <tbody>
             ${list.map((x, i) => html`<tr key=${x.id} class=${x.id === editId ? "editing" : ""}>
               <td class="pic">${x.imagePaths[0]
-                ? html`<img src=${p.imageBase + thumbPath(x.imagePaths[0])} alt="" loading="lazy" />`
+                ? html`<button type="button" class="zoom" title="Xem ảnh lớn" aria-label=${`Xem ảnh ${x.name}`} onClick=${() => setZoom(x)}>
+                    <img src=${p.imageBase + thumbPath(x.imagePaths[0])} alt="" loading="lazy" /></button>`
                 : html`<span class="noimg"></span>`}</td>
               <td>${x.name} ${x.onCounter && html`<span class="tag">Trên quầy</span>`}<br />
                 <small class="muted">${x.imagePaths.length} ảnh</small></td>
@@ -66,5 +70,6 @@ export function ProductsTab(p: { data: SellerView; imageBase: string; reload: ()
               </td>
             </tr>`)}
           </tbody>
-        </table>`}`;
+        </table>`}
+    ${zoom && html`<${Lightbox} imageBase=${p.imageBase} paths=${zoom.imagePaths} start=${0} onClose=${() => setZoom(null)} />`}`;
 }

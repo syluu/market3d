@@ -16,6 +16,7 @@ import {
 } from "../seller/validate.ts";
 import { confirmBanner, createBannerUpload } from "../seller/banner.ts";
 import { sellerBannerRoutes } from "./banners.ts";
+import { sellerPing } from "../world.ts";
 
 export interface SellerDeps {
   auth: Auth;
@@ -23,8 +24,11 @@ export interface SellerDeps {
   catalog: CatalogStore;
   /** null = chưa có SUPABASE_SERVICE_ROLE_KEY → /api/uploads trả 503, sản phẩm vẫn sửa được. */
   images: ImageStore | null;
-  /** Test truyền giới hạn riêng. Mặc định mỗi người: 30 lần xin vé upload/phút, 60 thao tác ghi/phút. */
-  limits?: { uploads: RateLimiter; writes: RateLimiter };
+  /**
+   * Test truyền giới hạn riêng. Mặc định mỗi người: 30 lần xin vé upload/phút, 60 thao tác ghi/phút,
+   * 10 lần ping presence/phút (trang /seller ping 2 lần/phút, không tính vào giới hạn ghi).
+   */
+  limits?: { uploads: RateLimiter; writes: RateLimiter; presence?: RateLimiter };
 }
 
 const stallOf = (req: Request) => (req as AuthedRequest).user.stallId!;
@@ -33,6 +37,7 @@ const stallOf = (req: Request) => (req as AuthedRequest).user.stallId!;
 export function sellerApiRoutes(app: Application, d: SellerDeps): Router {
   const writes = rateLimit(d.limits?.writes ?? new RateLimiter(60));
   const uploads = rateLimit(d.limits?.uploads ?? new RateLimiter(30));
+  const pings = rateLimit(d.limits?.presence ?? new RateLimiter(10));
 
   /** Ghi xong thì nạp lại catalog trước khi trả lời: đồ trên quầy và version của sạp đổi ngay. */
   // Sản phẩm đổi (kể cả tồn kho) → nạp lại catalog và bỏ memo tồn kho để người mua thấy ngay.
@@ -49,9 +54,17 @@ export function sellerApiRoutes(app: Application, d: SellerDeps): Router {
   const r = express.Router();
   r.use(
     d.auth.required, requireStall,
-    (req: Request, res: Response, next: NextFunction) => { if (req.method === "GET") next(); else writes(req, res, next); },
+    (req: Request, res: Response, next: NextFunction) => {
+      if (req.method === "GET" || req.path === "/presence") next(); else writes(req, res, next);
+    },
     express.json({ limit: "16kb" }),
   );
+
+  // Trang /seller đang mở và đang hiện: người bán được coi là online (presence 3) tới SELLER_ONLINE_TTL_MS sau lần cuối.
+  r.post("/presence", pings, (req, res) => {
+    sellerPing(stallOf(req), (req as AuthedRequest).user.id);
+    res.status(204).end();
+  });
 
   r.get("/stall", handle(async (req, res) => {
     res.json(await getSellerView(d.sql, stallOf(req), d.images !== null, d.images));

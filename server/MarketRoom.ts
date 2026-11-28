@@ -8,7 +8,7 @@ import {
 } from "../shared/config.ts";
 import { standPosition } from "../shared/seat.ts";
 import { AOI_HYSTERESIS, aoiSettings } from "./aoiSettings.ts";
-import { onCatalogChanged, world } from "./world.ts";
+import { onCatalogChanged, onSellerOnline, world } from "./world.ts";
 import { authorizeJoin, JoinRejectedError, type JoinIdentity } from "./joinAuth.ts";
 import { applyPresence, checkSit, computePresence, ownedStall } from "./presence.ts";
 
@@ -38,8 +38,9 @@ export class MarketRoom extends Room<{ state: MarketState }> {
   private tracks = new Map<string, Track>();
   /** AOI: tập sessionId mà mỗi client đang nhìn thấy (không tính chính mình). */
   private visible = new Map<string, Set<string>>();
-  /** Hủy đăng ký sự kiện catalog khi room đóng. */
+  /** Hủy đăng ký sự kiện catalog / người bán online khi room đóng. */
   private offCatalog: (() => void) | null = null;
+  private offSellerOnline: (() => void) | null = null;
   /** Phiên bị thay bởi tab mới của cùng người bán: không giữ chỗ kết nối lại. */
   private replaced = new Set<string>();
   /** Phiên đang chờ kết nối lại (để hủy khi bị tab mới thay). */
@@ -53,6 +54,9 @@ export class MarketRoom extends Room<{ state: MarketState }> {
       this.broadcast("catalog", 1);
       this.syncSellers();
     });
+    // Người bán mở trang /seller: hiện "online" ngay; hết hạn ping thì nhịp 1 giây dưới đây gỡ (chỉ ghi khi có đổi).
+    this.offSellerOnline = onSellerOnline(() => this.refreshPresence());
+    this.clock.setInterval(() => this.refreshPresence(), 1000);
 
     this.onMessage("move", (client, msg: MoveMsg) => {
       roomStats.msgsIn++;
@@ -211,6 +215,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
 
   onDispose() {
     this.offCatalog?.();
+    this.offSellerOnline?.();
   }
 
   // ---------- Người bán ----------
@@ -233,7 +238,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
   }
 
   private refreshPresence() {
-    applyPresence(this.state.presence, computePresence(this.state.players.values()));
+    applyPresence(this.state.presence, computePresence(this.state.players.values(), world.sellerHeartbeats.online(world.stallOwners)));
   }
 
   /**

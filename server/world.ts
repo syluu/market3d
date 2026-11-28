@@ -1,5 +1,6 @@
 import { BOUNDS, boundsForRows, type Bounds } from "../shared/config.ts";
 import type { Auth } from "./auth.ts";
+import { SellerHeartbeats } from "./presence.ts";
 
 /** Sạp đã có người bán: ô (để tính ghế) và user id của người bán. Chỉ ở server, không gửi ra ngoài. */
 export interface StallOwner { slot: number; userId: string }
@@ -8,8 +9,12 @@ export interface StallOwner { slot: number; userId: string }
  * Trạng thái thế giới dùng chung cho mọi room; bounds cập nhật khi catalog đổi số hàng.
  * auth/allowGuests do server/index.ts đặt lúc khởi động (room kiểm tra đăng nhập khi vào).
  */
-export const world: { bounds: Bounds; auth: Auth | null; allowGuests: boolean; stallOwners: Map<number, StallOwner> } = {
-  bounds: { ...BOUNDS }, auth: null, allowGuests: false, stallOwners: new Map(),
+export const world: {
+  bounds: Bounds; auth: Auth | null; allowGuests: boolean; stallOwners: Map<number, StallOwner>;
+  /** Người bán đang mở trang /seller (POST /api/seller/presence). */
+  sellerHeartbeats: SellerHeartbeats;
+} = {
+  bounds: { ...BOUNDS }, auth: null, allowGuests: false, stallOwners: new Map(), sellerHeartbeats: new SellerHeartbeats(),
 };
 
 export function setRows(rows: number) {
@@ -35,4 +40,17 @@ export function onCatalogChanged(fn: () => void): () => void {
 
 export function catalogChanged() {
   for (const fn of catalogListeners) fn();
+}
+
+const presenceListeners = new Set<() => void>();
+
+/** Room đăng ký để được báo khi một người bán vừa online ở trang /seller. Trả về hàm hủy đăng ký. */
+export function onSellerOnline(fn: () => void): () => void {
+  presenceListeners.add(fn);
+  return () => { presenceListeners.delete(fn); };
+}
+
+/** Trang /seller vừa ping: ghi lại; nếu sạp vừa chuyển sang online thì báo room cập nhật presence ngay. */
+export function sellerPing(stallId: number, userId: string): void {
+  if (world.sellerHeartbeats.touch(stallId, userId)) for (const fn of presenceListeners) fn();
 }

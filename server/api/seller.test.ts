@@ -13,6 +13,7 @@ import { createTestDb, type TestDb } from "../test/db.ts";
 import { createTestSigner, TEST_ISSUER } from "../test/jwt.ts";
 import { MemoryImageStore } from "../test/imageStore.ts";
 import { SELLER, SELLER2, USER, seedSellers } from "../test/seller.ts";
+import { world } from "../world.ts";
 
 type Who = "seller" | "seller2" | "user";
 let db: TestDb, catalog: CatalogStore, store: MemoryImageStore, stall = 0;
@@ -62,6 +63,27 @@ async function json(who: Who, method: string, path: string, body?: unknown) {
   return r.status === 204 ? undefined : r.json();
 }
 const myStall = () => catalog.current.catalog.stalls.find((s) => s.id === stall)!;
+
+describe("POST /api/seller/presence (trang /seller đang mở)", () => {
+  it("204 và ghi người bán online cho đúng sạp; không token 401; không có sạp 403", async () => {
+    world.sellerHeartbeats.clear();
+    expect((await fetch(base + "/api/seller/presence", { method: "POST" })).status).toBe(401);
+    expect((await call("user", "POST", "/api/seller/presence")).status).toBe(403);
+    expect((await call("seller", "POST", "/api/seller/presence")).status).toBe(204);
+    const owners = new Map([[stall, { slot: 0, userId: SELLER }]]);
+    expect(world.sellerHeartbeats.online(owners)).toEqual([stall]);
+    world.sellerHeartbeats.clear();
+  });
+
+  it("không tính vào giới hạn ghi; có giới hạn riêng (mặc định 10 lần/phút)", async () => {
+    // app2: giới hạn ghi 2 lần/phút; ping 3 lần vẫn 204, rồi một thao tác ghi vẫn được
+    for (let i = 0; i < 3; i++) expect((await call("seller2", "POST", "/api/seller/presence", undefined, noImages)).status).toBe(204);
+    const statuses: number[] = [];
+    for (let i = 0; i < 9; i++) statuses.push((await call("seller2", "POST", "/api/seller/presence", undefined, noImages)).status);
+    expect(statuses.filter((x) => x === 429)).toHaveLength(2); // lần 11, 12 trong cùng phút
+    world.sellerHeartbeats.clear();
+  });
+});
 
 describe("quyền truy cập", () => {
   it("không token 401; người không có sạp 403; người bán xem được sạp của mình", async () => {

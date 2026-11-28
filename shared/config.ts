@@ -145,9 +145,17 @@ export const JOIN_AUTH_UNAVAILABLE = 4503;
 export const NO_STALL = -1;
 export const POSE_STAND = 0;
 export const POSE_SIT = 1;
-/** Giá trị trong MarketState.presence (không có khóa = vắng). */
+/**
+ * Giá trị trong MarketState.presence (không có khóa = vắng): 1 = trong chợ, đang dạo; 2 = đang ngồi ở sạp;
+ * 3 = không ở trong chợ nhưng đang mở trang quản lý /seller (online). Ở trong chợ luôn thắng 3.
+ */
 export const PRESENCE_AWAY = 1;
 export const PRESENCE_SEATED = 2;
+export const PRESENCE_ONLINE = 3;
+/** Trang /seller đang mở và đang hiện thì gửi POST /api/seller/presence mỗi chừng này ms… */
+export const SELLER_PING_MS = 30_000;
+/** …server coi người bán online tới chừng này ms sau lần ping cuối (bỏ lỡ một lần ping vẫn còn online). */
+export const SELLER_ONLINE_TTL_MS = 75_000;
 /** Mã đóng kết nối khi cùng người bán vào phòng ở tab khác → client không tự vào lại. */
 export const JOIN_REPLACED = 4409;
 export const MSG_REPLACED = "Bạn đã vào chợ ở tab khác";

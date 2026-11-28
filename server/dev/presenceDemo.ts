@@ -4,16 +4,18 @@
  *   http://localhost:5173/?name=Khach                 → khách xem ba trạng thái người bán
  *   http://localhost:5173/?name=A&devToken=demo-a     → làm người bán sạp A01 (ngồi/đứng, tab thứ hai)
  * Bot "demo-b" (sạp B01) lặp lại: ngồi 15 s → đứng (đang dạo) 15 s → rời chợ (vắng) 15 s.
- * Sạp A03 (demo-c) luôn vắng. Có thể chạy `npm run bots` vào server này để đo băng thông.
+ * Sạp A03 (demo-c) luôn vắng. Sạp B03 (Cô Năm) giả như người bán đang mở trang /seller (ping mỗi 30 s):
+ * người ngồi tĩnh, nhãn "Cô Năm · Chủ sạp" không có "(vắng)". Có thể chạy `npm run bots` vào server này để đo băng thông.
  * Đồ trên quầy có ảnh giả (SVG do chính server này vẽ ở /api/demo-img/…) để xem thẻ ảnh sản phẩm, bảng menu, banner;
  * một ảnh cố ý lỗi 404 (sạp B01) để thấy thẻ đó không hiện và được thử lại sau 60 s.
  */
 import { Client } from "@colyseus/sdk";
-import { ROOM_NAME, SERVER_PORT, type Look } from "../../shared/config.ts";
+import { ROOM_NAME, SELLER_PING_MS, SERVER_PORT, type Look } from "../../shared/config.ts";
 import type { Catalog, CategoryId, CounterItem } from "../../shared/catalog.ts";
 import { apiFallbacks, publicRoutes } from "../api/public.ts";
 import { CatalogStore } from "../catalog.ts";
 import { startRoomServer } from "../test/roomServer.ts";
+import { sellerPing } from "../world.ts";
 
 const LOOK_A: Look = { hairStyle: 1, hairColor: 2, skin: 1, topType: 1, topColor: 10, pattern: 4, patternColor: 0, bottomType: 0, bottomColor: 8, shoeColor: 3 };
 const LOOK_C: Look = { hairStyle: 4, hairColor: 0, skin: 3, topType: 0, topColor: 5, pattern: 1, patternColor: 0, bottomType: 1, bottomColor: 1, shoeColor: 1 };
@@ -34,6 +36,8 @@ const catalog: Catalog = {
       counter: goods(["clothing", "ao-thun"], ["toy", "robot"], ["other", "qua"], ["food", "banh-mi"]), version: 1 },
     { id: 4, slot: 3, name: "CHƯA CÓ NGƯỜI BÁN", awningColor: 3, seller: null, bannerUrl: null,
       counter: goods(["laptop", "laptop-2"], ["headphones", "loa"]), version: 1 },
+    { id: 5, slot: 5, name: "SẠP CÔ NĂM", awningColor: 5, seller: { name: "Cô Năm", look: LOOK_A }, bannerUrl: null,
+      counter: goods(["drink", "nuoc-cam"], ["food", "banh-bao"]), version: 1 },
   ],
 };
 
@@ -64,7 +68,7 @@ await startRoomServer({
     { token: "demo-b", userId: "u-b", name: "Bot B", stallId: 2 },
     { token: "demo-c", userId: "u-c", name: "Chú Tư", stallId: 3, look: LOOK_C },
   ],
-  owners: new Map([[1, { slot: 0, userId: "u-a" }], [2, { slot: 1, userId: "u-b" }], [3, { slot: 4, userId: "u-c" }]]),
+  owners: new Map([[1, { slot: 0, userId: "u-a" }], [2, { slot: 1, userId: "u-b" }], [3, { slot: 4, userId: "u-c" }], [5, { slot: 5, userId: "u-e" }]]),
   express: (app) => {
     app.get("/api/demo-img/:file", (req, res) => {
       const img = demoImage(String(req.params.file));
@@ -79,6 +83,10 @@ await startRoomServer({
   },
 });
 console.log(`[demo] Server demo người bán đang chạy trên cổng ${process.env.PORT ?? SERVER_PORT}`);
+
+// Cô Năm (sạp B03) "đang mở trang /seller": như POST /api/seller/presence mỗi SELLER_PING_MS.
+sellerPing(5, "u-e");
+setInterval(() => sellerPing(5, "u-e"), SELLER_PING_MS);
 
 // Bot người bán sạp B01: vào ở mép lối đi trước quầy (cách mép quầy 0.8 m) rồi lặp chu kỳ.
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));

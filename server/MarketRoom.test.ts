@@ -1,10 +1,10 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "@colyseus/sdk";
-import { BOUNDS, JOIN_REPLACED, NO_STALL, POSE_SIT, POSE_STAND, POS_SCALE, ROOM_NAME } from "../shared/config.ts";
+import { BOUNDS, JOIN_REPLACED, NO_STALL, POSE_SIT, POSE_STAND, POS_SCALE, PRESENCE_ONLINE, ROOM_NAME } from "../shared/config.ts";
 import { seatPosition, standPosition } from "../shared/seat.ts";
-import { SIT_NOT_OWNER, SIT_NO_STALL, SIT_TOO_FAR } from "./presence.ts";
+import { SIT_NOT_OWNER, SIT_NO_STALL, SIT_TOO_FAR, SellerHeartbeats } from "./presence.ts";
 import { startRoomServer } from "./test/roomServer.ts";
-import { catalogChanged, setStallOwners, type StallOwner } from "./world.ts";
+import { catalogChanged, sellerPing, setStallOwners, world, type StallOwner } from "./world.ts";
 
 const PORT = 25681;
 // Sạp 1 ở ô 1 (B01: x = 8.6, z = 0); sạp 2 ở ô 20 (A11, z = 65).
@@ -144,5 +144,33 @@ describe("MarketRoom: người bán", () => {
     setStallOwners(OWNERS());
     catalogChanged();
     await until(() => s.me().stall === 1 && presence(s.room, 1) === 1);
+  });
+
+  it("người bán mở trang /seller (ping): presence 3 ngay; vào chợ thì 1/2 thắng; rời chợ về 3; hết hạn ping thì vắng", async () => {
+    world.sellerHeartbeats = new SellerHeartbeats(1500); // hạn ngắn cho test (thật: 75 s)
+    try {
+      const g = await join();
+      await until(() => g.room.state?.presence);
+      sellerPing(2, "u2");
+      await until(() => presence(g.room, 2) === PRESENCE_ONLINE);
+      const s = await join({ token: "tok2" });
+      await until(() => presence(g.room, 2) === 1); // trong chợ thắng online
+      await s.room.leave();
+      await until(() => presence(g.room, 2) === PRESENCE_ONLINE); // ping còn hạn
+      await until(() => presence(g.room, 2) === undefined, 4000); // hết hạn → vắng (nhịp kiểm tra 1 s)
+    } finally {
+      world.sellerHeartbeats = new SellerHeartbeats();
+    }
+  });
+
+  it("ping của người không còn là chủ sạp không làm sạp online", async () => {
+    const g = await join();
+    await until(() => g.room.state?.presence);
+    sellerPing(1, "u2"); // sạp 1 là của u1
+    sellerPing(2, "u2");
+    await until(() => presence(g.room, 2) === PRESENCE_ONLINE);
+    expect(presence(g.room, 1)).toBeUndefined();
+    world.sellerHeartbeats.clear();
+    await until(() => presence(g.room, 2) === undefined);
   });
 });

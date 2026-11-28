@@ -22,6 +22,12 @@ describe("seatPlan", () => {
     expect(inView.dolls.map((d) => d.stallId)).toEqual([1]);
   });
 
+  it("đang mở trang /seller (3) → người ngồi tĩnh không có (vắng), kể cả khi người thật từng ngồi trong tầm nhìn", () => {
+    const plan = seatPlan({ stalls, presence: (id) => (id === 1 ? 3 : 0), seatedInView: new Set([1]) });
+    expect(plan.dolls.map((d) => [d.stallId, d.away])).toEqual([[1, false], [2, true], [4, true]]);
+    expect(plan.signs).toEqual([]);
+  });
+
   it("sạp không có người bán thì không có gì; planKey đổi khi kế hoạch đổi", () => {
     const a = seatPlan({ stalls, presence: () => 0, seatedInView: new Set() });
     const b = seatPlan({ stalls, presence: (id) => (id === 1 ? 1 : 0), seatedInView: new Set() });

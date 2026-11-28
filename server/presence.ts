@@ -1,4 +1,4 @@
-import { NO_STALL, POSE_SIT, PRESENCE_AWAY, PRESENCE_SEATED } from "../shared/config.ts";
+import { NO_STALL, POSE_SIT, PRESENCE_AWAY, PRESENCE_ONLINE, PRESENCE_SEATED, SELLER_ONLINE_TTL_MS } from "../shared/config.ts";
 import { SIT_RANGE_SERVER, nearCounter, seatPosition, type SeatPos } from "../shared/seat.ts";
 import type { StallOwner } from "./world.ts";
 
@@ -11,8 +11,11 @@ export const SIT_TOO_FAR = "Hãy đến gần quầy sạp của bạn rồi ng�
 
 export interface SeatState { stall: number; pose: number }
 
-/** id sạp (chuỗi) → 1 (đang dạo) hoặc 2 (đang ngồi). Sạp không có ai trong phòng thì không có khóa. */
-export function computePresence(players: Iterable<SeatState>): Map<string, number> {
+/**
+ * id sạp (chuỗi) → 1 (đang dạo) hoặc 2 (đang ngồi); sạp không có ai trong phòng nhưng người bán đang mở /seller
+ * (`online`) → 3. Còn lại không có khóa (vắng). Ở trong chợ luôn thắng online.
+ */
+export function computePresence(players: Iterable<SeatState>, online: Iterable<number> = []): Map<string, number> {
   const out = new Map<string, number>();
   for (const p of players) {
     if (p.stall < 0) continue;
@@ -20,7 +23,41 @@ export function computePresence(players: Iterable<SeatState>): Map<string, numbe
     const v = p.pose === POSE_SIT ? PRESENCE_SEATED : PRESENCE_AWAY;
     if ((out.get(key) ?? 0) < v) out.set(key, v);
   }
+  for (const id of online) if (!out.has(String(id))) out.set(String(id), PRESENCE_ONLINE);
   return out;
+}
+
+/**
+ * Lần ping gần nhất từ trang /seller của mỗi sạp (chỉ trong RAM, một process). Ping cũ hơn ttl thì hết online.
+ * Ghi kèm user id: admin đổi người bán thì ping của người bán cũ không làm sạp "online" cho người mới.
+ */
+export class SellerHeartbeats {
+  private seen = new Map<number, { userId: string; at: number }>();
+
+  constructor(private ttlMs = SELLER_ONLINE_TTL_MS, private now: () => number = Date.now) {}
+
+  /** Ghi một lần ping. Trả true nếu sạp vừa chuyển từ không online sang online (room nên cập nhật ngay). */
+  touch(stallId: number, userId: string): boolean {
+    const t = this.now();
+    const prev = this.seen.get(stallId);
+    this.seen.set(stallId, { userId, at: t });
+    return !prev || prev.userId !== userId || t - prev.at > this.ttlMs;
+  }
+
+  /** Sạp đang online mà người ping vẫn là chủ sạp hiện tại. Xóa luôn các ping đã hết hạn. */
+  online(owners: ReadonlyMap<number, StallOwner>): number[] {
+    const t = this.now();
+    const out: number[] = [];
+    for (const [id, h] of this.seen) {
+      if (t - h.at > this.ttlMs) { this.seen.delete(id); continue; }
+      if (owners.get(id)?.userId === h.userId) out.push(id);
+    }
+    return out;
+  }
+
+  get size(): number { return this.seen.size; }
+
+  clear(): void { this.seen.clear(); }
 }
 
 /** Phần dùng tới của MapSchema (Map thường cũng khớp, để test). */

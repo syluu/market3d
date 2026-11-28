@@ -1,4 +1,4 @@
-import { LOOK_KEYS, LOOK_LIMITS, POSE_SIT, PRESENCE_AWAY, PRESENCE_SEATED, type Look } from "../../shared/config.ts";
+import { LOOK_KEYS, LOOK_LIMITS, POSE_SIT, PRESENCE_AWAY, PRESENCE_ONLINE, PRESENCE_SEATED, type Look } from "../../shared/config.ts";
 import type { CatalogStall } from "../../shared/catalog.ts";
 import { seatPosition } from "../../shared/seat.ts";
 import type { Avatar, AvatarSystem } from "./avatars.ts";
@@ -34,7 +34,10 @@ export function fallbackLook(stallId: number): Look {
   return look;
 }
 
-/** Bảng spec §8: 0 → người ngồi tĩnh "(vắng)"; 1 → ghế trống + bảng; 2 → người thật nếu thấy, không thì người ngồi tĩnh. */
+/**
+ * Bảng spec §8: 0 → người ngồi tĩnh "(vắng)"; 1 → ghế trống + bảng; 2 → người thật nếu thấy, không thì người ngồi tĩnh;
+ * 3 (đang mở trang /seller) → người ngồi tĩnh, không có "(vắng)".
+ */
 export function seatPlan(i: SeatInputs): SeatPlan {
   const dolls: SeatDoll[] = [], signs: SeatSign[] = [];
   for (const st of i.stalls) {
@@ -44,7 +47,7 @@ export function seatPlan(i: SeatInputs): SeatPlan {
     if (p === PRESENCE_SEATED && i.seatedInView.has(st.id)) continue;
     dolls.push({
       stallId: st.id, slot: st.slot, name: st.seller.name,
-      look: st.seller.look ?? fallbackLook(st.id), away: p !== PRESENCE_SEATED,
+      look: st.seller.look ?? fallbackLook(st.id), away: p !== PRESENCE_SEATED && p !== PRESENCE_ONLINE,
     });
   }
   return { dolls, signs };

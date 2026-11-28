@@ -11,6 +11,7 @@ import { BannerTab } from "./banner.ts";
 import { SellerOrdersTab } from "./orders.ts";
 import { SellerRevenueTab } from "./revenue.ts";
 import { SellerPaymentTab } from "./payment.ts";
+import { startPresencePing } from "./presence.ts";
 
 type Tab = "orders" | "stall" | "products" | "menu" | "banner" | "revenue" | "payment";
 const TABS: [Tab, string][] = [
@@ -41,6 +42,8 @@ export function App(p: { imageBase: string }) {
     }
   };
   useEffect(() => { if (me && me.stallId !== null) void reload(); }, [me?.id, me?.stallId]);
+  // Đang mở trang này (và đang hiện) → người trong chợ thấy người bán online, không phải "(vắng)".
+  useEffect(() => (me && me.stallId !== null ? startPresencePing() : undefined), [me?.id, me?.stallId]);
 
   const logout = async () => { await signOut(); setMe(null); setData(null); };
 

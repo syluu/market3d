@@ -1,8 +1,9 @@
 import { LOOK_KEYS, LOOK_LIMITS, POSE_SIT, PRESENCE_AWAY, PRESENCE_SEATED, type Look } from "../../shared/config.ts";
 import type { CatalogStall } from "../../shared/catalog.ts";
-import { SIT_DROP, seatPosition } from "../../shared/seat.ts";
+import { seatPosition } from "../../shared/seat.ts";
 import type { Avatar, AvatarSystem } from "./avatars.ts";
 import type { LabelEntry } from "./labels.ts";
+import { AWAY_SIGN_Y, SEATED_LABEL_Y } from "./stallLayout.ts";
 
 /**
  * Người bán không có mặt (hoặc ở ngoài tầm nhìn AOI) vẫn được vẽ đang ngồi trong sạp.
@@ -87,12 +88,12 @@ export class SellerSeats {
     for (const { avatar, d } of this.dolls.values()) {
       out.push({
         key: `doll:${d.stallId}`, name: d.name + SELLER_SUFFIX + (d.away ? AWAY_SUFFIX : ""),
-        x: avatar.x, z: avatar.z, dist: avatar.dist, y: 2.25 - SIT_DROP, style: d.away ? "faded" : "other",
+        x: avatar.x, z: avatar.z, dist: avatar.dist, y: SEATED_LABEL_Y, style: d.away ? "faded" : "other",
       });
     }
     for (const s of this.signs) {
       const seat = seatPosition(s.slot);
-      out.push({ key: `sign:${s.stallId}`, name: AWAY_SIGN, x: seat.x, z: seat.z, dist: Math.hypot(seat.x - cx, seat.z - cz), y: 1.5, style: "sign" });
+      out.push({ key: `sign:${s.stallId}`, name: AWAY_SIGN, x: seat.x, z: seat.z, dist: Math.hypot(seat.x - cx, seat.z - cz), y: AWAY_SIGN_Y, style: "sign" });
     }
     return out;
   }

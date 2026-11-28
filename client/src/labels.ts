@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { LABEL_H, LABEL_Y } from "./stallLayout.ts";
 
 /**
  * Bảng tên & bong bóng chat bằng Sprite + CanvasTexture (không dùng thẻ HTML).
@@ -33,12 +34,11 @@ export interface LabelEntry {
   z: number;
   dist: number;
   self?: boolean;
-  /** Độ cao tâm nhãn (mặc định 2.25 m, trên đầu người đứng). */
+  /** Độ cao tâm nhãn (mặc định LABEL_Y = 2.25 m, trên đầu người đứng). */
   y?: number;
   style?: LabelStyle;
 }
 
-const LABEL_Y = 2.25;
 
 interface Slot { s: ReturnType<typeof makeCanvasSprite>; key: string | null; drawn: string }
 
@@ -47,7 +47,7 @@ export class NameLabels {
   constructor(scene: THREE.Scene, private max = 14, private radius = 22) {
     for (let i = 0; i < max; i++) {
       const s = makeCanvasSprite(256, 56);
-      s.sprite.scale.set(1.9, 0.42, 1);
+      s.sprite.scale.set(1.9, LABEL_H, 1);
       scene.add(s.sprite);
       this.slots.push({ s, key: null, drawn: "" });
     }
@@ -72,8 +72,8 @@ export class NameLabels {
       const sig = `${style}|${p.name}`;
       if (sl.drawn !== sig) { this.draw(sl, p.name, style); sl.drawn = sig; } // chữ đổi (vd. thêm "· Chủ sạp") → vẽ lại
       sl.s.sprite.visible = true;
-      // Nhãn người ngồi và bảng "đang dạo" nằm sau biển tên sạp (1.9–3.0 m) nhìn từ camera sau lưng:
-      // vẽ đè lên (bỏ depth test), nếu không sẽ bị biển che gần hết.
+      // Nhãn người ngồi và bảng "đang dạo" ở trong sạp, sau diềm mái và dây đèn: vẽ đè lên (bỏ depth test).
+      // Độ cao của chúng (stallLayout.ts) giữ cho nhãn luôn hiện dưới biển tên, nên không che tên sạp.
       sl.s.sprite.material.depthTest = p.y === undefined;
       sl.s.sprite.position.set(p.x, p.y ?? LABEL_Y, p.z);
     }

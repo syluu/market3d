@@ -15,9 +15,9 @@ import { pickNearest, setHighlight, type Pickable } from "./picking.ts";
 import { openStallPopup, setProductActions, stallPopupOpen } from "./stallPopup.ts";
 import { StallDetailCache } from "./stallData.ts";
 import { BannerManager } from "./banners.ts";
-import { FOLLOW_CAM } from "./stallLayout.ts";
+import { FOLLOW_CAM, SEATED_LABEL_Y, labelYUnderSign } from "./stallLayout.ts";
 import { onUiLockChange, uiLocked } from "./uiLock.ts";
-import { SIT_DROP, SIT_RANGE, counterFrontMid, seatYawForX } from "../../shared/seat.ts";
+import { SIT_RANGE, counterFrontMid, seatYawForX } from "../../shared/seat.ts";
 import { SELLER_SUFFIX, SellerSeats, seatPlan } from "./sellerSeats.ts";
 import { cartCount, clearCart, onCartChange } from "./cart.ts";
 import { buyButton } from "./buyButton.ts";
@@ -897,7 +897,7 @@ function frame(now: number) {
 
   // 4) Nhãn tên & bong bóng chat chỉ cho người gần
   if (now - lastSeatTick > 250) { lastSeatTick = now; seatTick(now); }
-  const seatedY = 2.25 - SIT_DROP;
+  const seatedY = SEATED_LABEL_Y; // dưới mép dưới biển tên khi nhìn từ camera đi theo (stallLayout.ts)
   const people: LabelEntry[] = [];
   if (me && !customizing) {
     people.push({ key: myKey, name: sellerLabel(myName, myStall), x: me.x, z: me.z, dist: 0, self: true, y: sitting ? seatedY : undefined });
@@ -909,7 +909,15 @@ function frame(now: number) {
     });
   }
   people.push(...sellerSeats.labelEntries(my.x, my.z));
-  labels.update(customizing ? [] : people);
+  // Nhãn trong sạp (người ngồi, bảng "đang dạo") vẽ đè lên mọi thứ: hạ xuống hoặc ẩn để không bao giờ đè lên biển tên.
+  const shown = people.filter((p) => {
+    if (p.y === undefined) return true;
+    const y = labelYUnderSign(p.y, camera.position.x, camera.position.y, p.x);
+    if (y === null) return false;
+    p.y = y;
+    return true;
+  });
+  labels.update(customizing ? [] : shown);
   bubbles.update(now, (key) => (key === myKey ? me : remotes.get(key)?.avatar) ?? null);
 
   const st = nearestStall(market.slots, my.x, my.z);

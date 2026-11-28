@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { BOUNDS } from "../../shared/config.ts";
+import { seatPosition } from "../../shared/seat.ts";
 import { slotPosition } from "../../shared/catalog.ts";
 import { STALL_W, stallFront } from "./counterLayout.ts";
 import {
-  BULB_R, FLAP_H, FLAP_Y, FOLLOW_CAM, LANTERN_R, ROOF_FRONT_Y, SIGN_BOTTOM, SIGN_TOP, SIGN_W,
-  bulbPositions, flapX, lanternPositions, signBoardX, signX,
+  AWAY_SIGN_Y, BULB_R, FLAP_H, FLAP_Y, FOLLOW_CAM, LABEL_H, LABEL_MIN_Y, LANTERN_R, ROOF_FRONT_Y, SEATED_LABEL_Y,
+  SIGN_BOTTOM, SIGN_LABEL_GAP, SIGN_TOP, SIGN_W, SIGN_Y, bulbPositions, flapX, heightOnSignPlane, labelYUnderSign,
+  lanternPositions, signBoardX, signX, signXAt,
 } from "./stallLayout.ts";
 
 const A = slotPosition(4); // A03: x = −8.6, z = 13
@@ -53,5 +55,69 @@ describe("biển tên trên mép trước mái", () => {
 
   it("biển rộng 4.2 m, nằm gọn giữa hai cột trước", () => {
     expect(SIGN_W).toBeLessThan(STALL_W);
+  });
+});
+
+describe("nhãn người bán ngồi trong sạp không che biển tên", () => {
+  const deg = (d: number) => (d * Math.PI) / 180;
+  /**
+   * Camera đi theo: người chơi ở mọi chỗ trong lối đi (gần sạp ±12 m), quay mọi hướng. Chỉ giữ góc nhìn mà biển
+   * nằm trong khung hình (lệch hướng nhìn ≤ 36°) và chữ còn đọc được (nhìn xiên ≤ 60° so với pháp tuyến biển).
+   */
+  function* followCams(s: typeof A) {
+    const sx = signX(s);
+    for (let px = BOUNDS.minX; px <= BOUNDS.maxX + 1e-9; px += 0.4) {
+      for (let dz = -12; dz <= 12; dz += 1) {
+        for (let k = 0; k < 48; k++) {
+          const yaw = (k / 48) * Math.PI * 2;
+          const fx = Math.sin(yaw), fz = Math.cos(yaw);
+          const cx = px - fx * FOLLOW_CAM.back, cdz = dz - fz * FOLLOW_CAM.back, cy = FOLLOW_CAM.height;
+          if (s.side * (cx - sx) >= 0) continue; // camera sau mặt biển
+          const vx = sx - cx, vz = -cdz;
+          if ((fx * vx + fz * vz) / Math.hypot(vx, vz) < Math.cos(deg(36))) continue;
+          if (Math.abs(vx) / Math.hypot(vx, cy - SIGN_Y, cdz) < Math.cos(deg(60))) continue;
+          yield { cx, cy, dist: Math.hypot(vx, vz) };
+        }
+      }
+    }
+    // Camera khi người bán tự ngồi: ngoài lối đi 5 m, cao 2.0 m, ngay trước ghế.
+    yield { cx: seatPosition(s.slot).x - s.side * 5, cy: 2.0, dist: 5 };
+  }
+
+  it("nhãn người ngồi và bảng 'đang dạo': hoặc hiện dưới mép dưới biển, hoặc ẩn — không bao giờ đè lên biển", () => {
+    for (const s of [A, B]) {
+      const seat = seatPosition(s.slot);
+      for (const base of [SEATED_LABEL_Y, AWAY_SIGN_Y]) {
+        let n = 0, hidden = 0;
+        const bad: unknown[] = [];
+        for (const c of followCams(s)) {
+          n++;
+          const y = labelYUnderSign(base, c.cx, c.cy, seat.x);
+          if (y === null) { hidden++; continue; }
+          const top = heightOnSignPlane(c.cx, c.cy, seat.x, y + LABEL_H / 2, signX(s));
+          if (y > base || y < LABEL_MIN_Y || top > SIGN_BOTTOM - SIGN_LABEL_GAP + 1e-9) bad.push({ ...c, y, top });
+        }
+        expect(bad.slice(0, 3)).toEqual([]);
+        expect(n).toBeGreaterThan(1000);
+        expect(hidden / n).toBeLessThan(0.05); // chỉ ẩn ở vài góc rất gần, rất chếch
+      }
+    }
+  });
+
+  it("đứng trong lối đi nhìn thẳng vào sạp (camera cách biển 6–16 m): nhãn giữ nguyên độ cao, trên đầu người ngồi", () => {
+    for (const s of [A, B]) {
+      const seat = seatPosition(s.slot);
+      for (let px = BOUNDS.minX; px <= BOUNDS.maxX; px += 0.5) {
+        const cx = px + s.side * -FOLLOW_CAM.back; // quay mặt vào sạp: camera lùi về phía bên kia lối đi
+        expect(labelYUnderSign(SEATED_LABEL_Y, cx, FOLLOW_CAM.height, seat.x)).toBe(SEATED_LABEL_Y);
+      }
+      expect(labelYUnderSign(SEATED_LABEL_Y, seat.x - s.side * 5, 2.0, seat.x)).toBe(SEATED_LABEL_Y);
+    }
+    expect(SEATED_LABEL_Y - LABEL_H / 2).toBeGreaterThan(1.72); // đỉnh đầu người ngồi ≈ 1.72 m
+  });
+
+  it("dãy A và B dùng cùng mặt biển với signX của từng ô", () => {
+    expect(signXAt(-1)).toBeCloseTo(signX(A));
+    expect(signXAt(1)).toBeCloseTo(signX(B));
   });
 });

@@ -1,4 +1,6 @@
-import { STALL_D, STALL_W, stallFront, type SlotLike } from "./counterLayout.ts";
+import { STALL_OFFSET_X } from "../../shared/config.ts";
+import { SIT_DROP } from "../../shared/seat.ts";
+import { COUNTER_TOP_Y, STALL_D, STALL_W, stallFront, type SlotLike } from "./counterLayout.ts";
 
 /**
  * Hình học khung sạp (mái, diềm, biển tên, dây đèn, lồng đèn) và camera đi theo. Hàm thuần (không three) để test được:
@@ -61,3 +63,40 @@ export const FOLLOW_CAM = { back: 7.5, height: 4.4 };
 /** Nhãn tên dạng sprite (labels.ts): cao 0.42 m; tâm nhãn người đứng ở 2.25 m. */
 export const LABEL_H = 0.42;
 export const LABEL_Y = 2.25;
+/**
+ * Nhãn người bán ngồi trong sạp (người thật hoặc người ngồi tĩnh): ngay trên đầu người ngồi.
+ * Nhìn từ camera đi theo, nhãn này luôn hiện DƯỚI mép dưới biển tên (test trong stallLayout.test.ts),
+ * nên dù vẽ đè (không depth test, để diềm và dây đèn không che nhãn) cũng không che chữ trên biển.
+ */
+export const SEATED_LABEL_Y = LABEL_Y - SIT_DROP;
+/** Bảng "Chủ sạp đang dạo chợ" trên ghế trống. */
+export const AWAY_SIGN_Y = 1.5;
+
+/**
+ * Độ cao (m) mà điểm (x, y) — nhìn từ camera (cx, cy) — hiện ra trên mặt phẳng biển tên x = sx.
+ * Đúng trong 3D (tham số tia chỉ phụ thuộc x). Nhỏ hơn SIGN_BOTTOM nghĩa là điểm đó hiện dưới mép dưới biển.
+ */
+export function heightOnSignPlane(cx: number, cy: number, x: number, y: number, sx: number): number {
+  return cy + ((y - cy) * (sx - cx)) / (x - cx);
+}
+
+/** Mặt chữ biển tên của dãy bên `side` (mọi ô cùng bên có cùng x). */
+export const signXAt = (side: -1 | 1) => signX({ x: side * STALL_OFFSET_X, z: 0, side });
+/** Khoảng hở tối thiểu giữa đỉnh nhãn và mép dưới biển, nhìn từ camera. */
+export const SIGN_LABEL_GAP = 0.05;
+/** Nhãn không xuống thấp hơn mặt quầy. */
+export const LABEL_MIN_Y = COUNTER_TOP_Y + LABEL_H / 2;
+
+/**
+ * Độ cao tâm nhãn của người ngồi trong sạp (ở x) để nhìn từ camera (cx, cy) nhãn nằm dưới mép dưới biển tên:
+ * thường là `base`; camera đứng gần và cao (nhìn chếch xuống biển) thì hạ nhãn xuống; nếu phải hạ dưới mặt quầy
+ * (lúc đó người ngồi cũng bị biển che hết) thì trả null = ẩn nhãn. Không bao giờ để nhãn đè lên chữ trên biển.
+ */
+export function labelYUnderSign(base: number, cx: number, cy: number, x: number): number | null {
+  const side = x < 0 ? -1 : 1;
+  const sx = signXAt(side);
+  if (side * (cx - sx) >= 0 || side * (x - sx) <= 0) return base; // camera sau mặt biển, hoặc nhãn ở trước biển
+  const maxTop = cy + ((SIGN_BOTTOM - SIGN_LABEL_GAP - cy) * (x - cx)) / (sx - cx);
+  const y = Math.min(base, maxTop - LABEL_H / 2);
+  return y >= LABEL_MIN_Y ? y : null;
+}

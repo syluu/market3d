@@ -39,11 +39,14 @@ describe("counterPlacements", () => {
 });
 
 describe("bảng menu và điểm đại diện", () => {
-  it("bảng menu đứng ở góc quầy phía lối đi (đúng chỗ bảng phấn cũ)", () => {
+  it("bảng menu đứng trên đất trước góc quầy phía lối đi, quay ra lối đi; chọn được đầu quầy", () => {
     const b = menuBoardPlacement(B);
-    expect(b.p[0]).toBeCloseTo(6.3);
-    expect(b.p[2]).toBeCloseTo(13 + 5.4 / 2 - 0.6);
+    expect(b.p).toEqual([expect.closeTo(6.3), 0, expect.closeTo(13 + 5.4 / 2 - 0.6)]);
+    expect(b.r).toEqual([0, expect.closeTo(-Math.PI / 2), 0]);
+    expect(b.s).toEqual([1, 1, 1]);
+    expect(menuBoardPlacement(B, -1).p[2]).toBeCloseTo(13 - 5.4 / 2 + 0.6);
     expect(menuBoardPlacement(A).p[0]).toBeCloseTo(-6.3);
+    expect(menuBoardPlacement(A).r[1]).toBeCloseTo(Math.PI / 2);
   });
   it("điểm đại diện là giữa quầy", () => {
     expect(pickAnchor(B)).toEqual({ x: expect.closeTo(7.5), z: 13 });

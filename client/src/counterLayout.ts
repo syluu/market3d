@@ -48,12 +48,16 @@ export function counterPlacements(
   }));
 }
 
-/** Bảng menu: bảng chữ A ở góc quầy phía lối đi, đúng vị trí và góc của bảng phấn cũ. */
-export function menuBoardPlacement(s: SlotLike): Placement {
+/**
+ * Bảng menu: giá vẽ chữ A (menuBoard.ts, chân ở y = 0) đứng trước góc quầy phía lối đi, mặt quay ra lối đi.
+ * `end` = 1 hoặc −1: đầu quầy nào (scene.ts đặt ở đầu không có chậu cây để hai thứ không chồng lên nhau).
+ * Chân sau chĩa vào trong sạp, không chĩa ra lối đi.
+ */
+export function menuBoardPlacement(s: SlotLike, end: 1 | -1 = 1): Placement {
   return {
-    p: [stallFront(s) - s.side * 0.7, 0.55, s.z + STALL_W / 2 - 0.6],
-    r: [0, faceAisle(s), s.side * 0.12],
-    s: [0.7, 1.1, 0.06],
+    p: [stallFront(s) - s.side * 0.7, 0, s.z + end * (STALL_W / 2 - 0.6)],
+    r: [0, faceAisle(s), 0],
+    s: [1, 1, 1],
   };
 }
 

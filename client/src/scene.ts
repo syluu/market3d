@@ -4,6 +4,7 @@ import { AWNING_COLORS, STALL_SPACING, STREET_HALF_WIDTH } from "../../shared/co
 import { slotPosition, type Catalog, type CatalogStall, type CategoryId } from "../../shared/catalog.ts";
 import { STALL_D, STALL_W, counterPlacements, menuBoardPlacement, pickAnchor, skipLegacyItemRand } from "./counterLayout.ts";
 import { counterMaterial, counterModel } from "./counterModels.ts";
+import { menuBoardGeometry, menuBoardTexture } from "./menuBoard.ts";
 import { SEAT_TOP, seatPosition } from "../../shared/seat.ts";
 import { instanceBox, type StallPicks } from "./picking.ts";
 import {
@@ -155,26 +156,6 @@ function bannerTexture(text: string): THREE.Texture {
   return t;
 }
 
-/** Mặt bảng menu: bảng đen viền gỗ, chữ "MENU" và vài dòng phấn. Mọi bảng dùng chung một texture. */
-function menuBoardTexture(): THREE.Texture {
-  const c = document.createElement("canvas");
-  c.width = 128; c.height = 200; // cùng tỉ lệ với mặt bảng 0.7 × 1.1 m
-  const g = c.getContext("2d")!;
-  g.fillStyle = "#8a5a32"; g.fillRect(0, 0, 128, 200);
-  g.fillStyle = "#22262b"; g.fillRect(8, 8, 112, 184);
-  g.fillStyle = "#f4f1ea"; g.textAlign = "center"; g.textBaseline = "middle";
-  g.font = `700 30px "Be Vietnam Pro", system-ui, sans-serif`;
-  g.fillText("MENU", 64, 40);
-  g.strokeStyle = "rgba(244, 241, 234, 0.55)"; g.lineWidth = 3;
-  for (let i = 0; i < 5; i++) {
-    g.beginPath(); g.moveTo(22, 80 + i * 22); g.lineTo(i % 2 ? 86 : 106, 80 + i * 22); g.stroke();
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
-}
-
 // ---------- Dựng cảnh ----------
 
 export interface MarketScene {
@@ -281,11 +262,14 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
         if (!list) goods.set(c.category, (list = []));
         list.push({ p: c.p, r: c.r, s: c.s, c: 0xffffff, stallId, productId: c.productId });
       }
-      // Bảng menu ở góc quầy phía lối đi (đúng chỗ bảng phấn cũ).
-      menuBoards.push({ ...menuBoardPlacement(st), c: 0xffffff, stallId });
     }
-    // Chậu cây ở góc
-    const potZ = z + (rand() < 0.5 ? -1 : 1) * (W / 2 - 0.3);
+    // Chậu cây ở một góc trước sạp (rand() gọi đúng thứ tự cũ để mọi ô giữ chỗ cũ)
+    const potEnd = rand() < 0.5 ? -1 : 1;
+    const potZ = z + potEnd * (W / 2 - 0.3);
+    if (st.stall) {
+      // Bảng menu (giá chữ A) ở góc quầy phía lối đi, đầu không có chậu cây.
+      menuBoards.push({ ...menuBoardPlacement(st, potEnd === 1 ? -1 : 1), c: 0xffffff, stallId: st.stall.id });
+    }
     pots.push({ p: [front - s * 0.45, 0.25, potZ] });
     bushes.push({ p: [front - s * 0.45, 0.75, potZ], r: [rand(), rand(), rand()], s: [1, 0.9 + rand() * 0.3, 1] });
 
@@ -322,12 +306,13 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
   // Không phải decor: vẫn hiện ở chất lượng Thấp vì người mua cần bấm vào.
   const m4 = new THREE.Matrix4();
   if (menuBoards.length) {
-    const unit = new THREE.Box3(new THREE.Vector3(-0.5, -0.5, -0.5), new THREE.Vector3(0.5, 0.5, 0.5));
-    const boardMesh = add(instanced(box, new THREE.MeshLambertMaterial({ map: menuBoardTexture() }), menuBoards));
+    // Giá vẽ (bảng + khung + chân) là một geometry, một texture → 1 draw call cho mọi bảng menu; hộp chọn gồm cả chân.
+    const boardGeo = menuBoardGeometry();
+    const boardMesh = add(instanced(boardGeo, new THREE.MeshLambertMaterial({ map: menuBoardTexture() }), menuBoards));
     menuBoards.forEach((b, i) => {
       boardMesh.getMatrixAt(i, m4);
       picks.get(b.stallId)!.items.push({
-        kind: "menu", stallId: b.stallId, productId: null, box: instanceBox(unit, m4), mesh: boardMesh, index: i,
+        kind: "menu", stallId: b.stallId, productId: null, box: instanceBox(boardGeo.boundingBox!, m4), mesh: boardMesh, index: i,
       });
     });
   }

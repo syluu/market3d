@@ -15,6 +15,7 @@ import { pickNearest, setHighlight, type Pickable } from "./picking.ts";
 import { openStallPopup, setProductActions, stallPopupOpen } from "./stallPopup.ts";
 import { StallDetailCache } from "./stallData.ts";
 import { BannerManager } from "./banners.ts";
+import { FOLLOW_CAM } from "./stallLayout.ts";
 import { onUiLockChange, uiLocked } from "./uiLock.ts";
 import { SIT_DROP, SIT_RANGE, counterFrontMid, seatYawForX } from "../../shared/seat.ts";
 import { SELLER_SUFFIX, SellerSeats, seatPlan } from "./sellerSeats.ts";
@@ -886,7 +887,7 @@ function frame(now: number) {
     camera.lookAt(lookAt);
   } else {
     const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
-    const target = camPos.set(my.x - fx * 7.5, 4.4, my.z - fz * 7.5);
+    const target = camPos.set(my.x - fx * FOLLOW_CAM.back, FOLLOW_CAM.height, my.z - fz * FOLLOW_CAM.back);
     camera.position.lerp(target, 1 - Math.exp(-8 * dt));
     lookAt.set(my.x + fx * 3, 1.3, my.z + fz * 3);
     camera.lookAt(lookAt);

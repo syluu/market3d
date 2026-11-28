@@ -6,6 +6,10 @@ import { STALL_D, STALL_W, counterPlacements, menuBoardPlacement, pickAnchor, sk
 import { counterMaterial, counterModel } from "./counterModels.ts";
 import { SEAT_TOP, seatPosition } from "../../shared/seat.ts";
 import { instanceBox, type StallPicks } from "./picking.ts";
+import {
+  AWNING_LEN, AWNING_TILT, AWNING_WIDTH, AWNING_Y, FLAP_H, FLAP_Y, SIGN_BOARD, SIGN_H, SIGN_W, SIGN_Y,
+  BULB_R, LANTERN_R, bulbPositions, flapX as flapXOf, lanternPositions, signBoardX, signX as signXOf,
+} from "./stallLayout.ts";
 
 /**
  * Dựng khu chợ low‑poly với số draw call tối thiểu:
@@ -103,7 +107,8 @@ function tileTexture(): THREE.Texture {
   return t;
 }
 
-const ATLAS_COLS = 4, CELL_W = 512, CELL_H = 128;
+/** Ô atlas cùng tỉ lệ với mặt biển SIGN_W × SIGN_H (4.2 × 0.9 m). */
+const ATLAS_COLS = 4, CELL_W = 512, CELL_H = Math.round((CELL_W * SIGN_H) / SIGN_W);
 const atlasRows = (n: number) => Math.ceil(n / ATLAS_COLS);
 
 function signAtlas(slots: SlotView[]): THREE.Texture {
@@ -121,13 +126,14 @@ function signAtlas(slots: SlotView[]): THREE.Texture {
     g.fillStyle = "#ffffff";
     g.textAlign = "center";
     g.textBaseline = "middle";
-    let size = 58;
+    // Tên ở nửa trên (to, co lại nếu dài), mã ô ở dưới; cả hai nằm trong viền.
+    let size = 56;
     do { g.font = `700 ${size}px "Be Vietnam Pro", system-ui, sans-serif`; size -= 2; }
     while (g.measureText(s.name).width > CELL_W - 50 && size > 20);
-    g.fillText(s.name, x + CELL_W / 2, y + CELL_H / 2 - 10);
-    g.font = `600 22px "Be Vietnam Pro", system-ui, sans-serif`;
+    g.fillText(s.name, x + CELL_W / 2, y + CELL_H * 0.42);
+    g.font = `700 22px "Be Vietnam Pro", system-ui, sans-serif`;
     g.fillStyle = g.strokeStyle;
-    g.fillText(s.code, x + CELL_W / 2, y + CELL_H - 26);
+    g.fillText(s.code, x + CELL_W / 2, y + CELL_H - 23);
   });
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -244,18 +250,15 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
     }
 
     // Mái nghiêng: thấp ở phía lối đi.
-    const tilt = s * 0.2;
-    const awningY = 3.3;
-    awnings.push({ p: [x, awningY, z], r: [0, 0, tilt], s: [D + 0.8, 1, W + 0.5] });
-    stripes.push({ p: [x, awningY, z], r: [0, 0, tilt], s: [D + 0.8, 1, W + 0.5], c: st.awning });
-    const flapX = x - s * ((D + 0.8) / 2) * Math.cos(tilt);
-    const flapY = awningY - ((D + 0.8) / 2) * Math.sin(Math.abs(tilt)) - 0.15;
-    flaps.push({ p: [flapX, flapY, z], s: [0.05, 0.3, W + 0.5], c: st.awning });
+    const tilt = s * AWNING_TILT;
+    awnings.push({ p: [x, AWNING_Y, z], r: [0, 0, tilt], s: [AWNING_LEN, 1, AWNING_WIDTH] });
+    stripes.push({ p: [x, AWNING_Y, z], r: [0, 0, tilt], s: [AWNING_LEN, 1, AWNING_WIDTH], c: st.awning });
+    flaps.push({ p: [flapXOf(st), FLAP_Y, z], s: [0.05, FLAP_H, AWNING_WIDTH], c: st.awning });
 
-    // Biển tên treo dưới mép mái
-    const signX = front - s * 0.15;
-    boards.push({ p: [signX + s * 0.04, 2.45, z], s: [0.06, 1.15, 4.4] });
-    const sg = new THREE.PlaneGeometry(4.2, 1.05);
+    // Biển tên dựng trên mép trước mái: cao hơn diềm, dây đèn và lồng đèn nên không gì che chữ (stallLayout.ts).
+    const signX = signXOf(st);
+    boards.push({ p: [signBoardX(st), SIGN_Y, z], s: [SIGN_BOARD.d, SIGN_BOARD.h, SIGN_BOARD.w] });
+    const sg = new THREE.PlaneGeometry(SIGN_W, SIGN_H);
     const cell = st.slot;
     const rowsN = atlasRows(slots.length);
     const u0 = (cell % ATLAS_COLS) / ATLAS_COLS, u1 = u0 + 1 / ATLAS_COLS;
@@ -263,7 +266,7 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
     const uv = sg.attributes.uv as THREE.BufferAttribute;
     uv.setXY(0, u0, v1); uv.setXY(1, u1, v1); uv.setXY(2, u0, v0); uv.setXY(3, u1, v0);
     sg.applyMatrix4(new THREE.Matrix4().makeRotationY(-s * Math.PI / 2));
-    sg.translate(signX, 2.45, z);
+    sg.translate(signX, SIGN_Y, z);
     signGeos.push(sg);
 
     // Hộp giả của bước 1–3 đã bỏ, nhưng vẫn gọi rand() đủ số lần như cũ để cây, chậu, đèn ở mọi ô không đổi chỗ.
@@ -286,12 +289,9 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
     pots.push({ p: [front - s * 0.45, 0.25, potZ] });
     bushes.push({ p: [front - s * 0.45, 0.75, potZ], r: [rand(), rand(), rand()], s: [1, 0.9 + rand() * 0.3, 1] });
 
-    // Dây đèn dọc mép mái + lồng đèn
-    for (let i = 0; i <= 8; i++) {
-      const bz = z - W / 2 + (i / 8) * W;
-      bulbs.push({ p: [flapX - s * 0.05, flapY - 0.2 - Math.sin((i / 8) * Math.PI) * 0.18, bz] });
-    }
-    for (const dz of [-1.2, 1.2]) lanterns.push({ p: [front + s * 0.4, 2.3, z + dz] });
+    // Dây đèn dọc diềm + lồng đèn (đều thấp hơn mép dưới biển tên)
+    for (const p of bulbPositions(st)) bulbs.push({ p });
+    for (const p of lanternPositions(st)) lanterns.push({ p });
   }
 
   const postGeo = new THREE.CylinderGeometry(0.08, 0.09, 1, 6);
@@ -344,8 +344,8 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
   }
   add(instanced(new THREE.CylinderGeometry(0.28, 0.2, 0.5, 7), lambert(0xc0623d), pots), true);
   add(instanced(new THREE.IcosahedronGeometry(0.55, 0), lambert(0x4caf6a), bushes), true);
-  add(instanced(new THREE.SphereGeometry(0.06, 6, 4), new THREE.MeshBasicMaterial({ color: 0xfff1c9 }), bulbs), true);
-  add(instanced(new THREE.IcosahedronGeometry(0.22, 1), new THREE.MeshBasicMaterial({ color: 0xffb98a }), lanterns), true);
+  add(instanced(new THREE.SphereGeometry(BULB_R, 6, 4), new THREE.MeshBasicMaterial({ color: 0xfff1c9 }), bulbs), true);
+  add(instanced(new THREE.IcosahedronGeometry(LANTERN_R, 1), new THREE.MeshBasicMaterial({ color: 0xffb98a }), lanterns), true);
 
   // Biển tên: 1 mesh, 1 texture atlas
   const signs = new THREE.Mesh(mergeGeometries(signGeos)!, new THREE.MeshBasicMaterial({ map: signAtlas(slots) }));

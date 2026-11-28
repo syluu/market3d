@@ -1,5 +1,6 @@
 import { thumbPath } from "../../shared/seller.ts";
-import { STALL_D, faceAisle, type SlotLike } from "./counterLayout.ts";
+import { faceAisle, type SlotLike } from "./counterLayout.ts";
+import { ROOF_BACK_Y, ROOF_REACH } from "./stallLayout.ts";
 
 /**
  * Vị trí banner và luật chọn banner nào được tải. Hàm thuần (không three, không DOM) để test được.
@@ -8,14 +9,9 @@ import { STALL_D, faceAisle, type SlotLike } from "./counterLayout.ts";
 
 export const BANNER_W = 2.8;
 export const BANNER_H = 1.4;
-/** Mái trong scene.ts: tâm y = 3.3, dài STALL_D + 0.8 theo x, nghiêng 0.2 rad, cao dần về phía sau. */
-const ROOF_Y = 3.3;
-const ROOF_HALF = (STALL_D + 0.8) / 2;
-const ROOF_TILT = 0.2;
-/** Độ cao mép sau mái (≈ 3.70). */
-export const ROOF_BACK_Y = ROOF_Y + ROOF_HALF * Math.sin(ROOF_TILT);
-/** Khoảng cách theo x từ tâm sạp tới tấm bảng: sau mép sau mái 4 cm (≈ 2.0 m). */
-export const BANNER_BACK = ROOF_HALF * Math.cos(ROOF_TILT) + 0.04;
+export { ROOF_BACK_Y };
+/** Khoảng cách theo x từ tâm sạp tới tấm bảng: sau mép sau mái 4 cm (≈ 2.0 m). Mái: stallLayout.ts. */
+export const BANNER_BACK = ROOF_REACH + 0.04;
 /** Tâm tấm bảng: mép dưới thấp hơn mép mái 8 cm → nhìn từ lối đi như dựng lên từ sau mái. */
 export const BANNER_Y = ROOF_BACK_Y - 0.08 + BANNER_H / 2;
 

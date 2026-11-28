@@ -5,10 +5,12 @@
  *   http://localhost:5173/?name=A&devToken=demo-a     → làm người bán sạp A01 (ngồi/đứng, tab thứ hai)
  * Bot "demo-b" (sạp B01) lặp lại: ngồi 15 s → đứng (đang dạo) 15 s → rời chợ (vắng) 15 s.
  * Sạp A03 (demo-c) luôn vắng. Có thể chạy `npm run bots` vào server này để đo băng thông.
+ * Đồ trên quầy có ảnh giả (SVG do chính server này vẽ ở /api/demo-img/…) để xem thẻ ảnh sản phẩm, bảng menu, banner;
+ * một ảnh cố ý lỗi 404 (sạp B01) để thấy thẻ đó không hiện và được thử lại sau 60 s.
  */
 import { Client } from "@colyseus/sdk";
 import { ROOM_NAME, SERVER_PORT, type Look } from "../../shared/config.ts";
-import type { Catalog } from "../../shared/catalog.ts";
+import type { Catalog, CategoryId, CounterItem } from "../../shared/catalog.ts";
 import { apiFallbacks, publicRoutes } from "../api/public.ts";
 import { CatalogStore } from "../catalog.ts";
 import { startRoomServer } from "../test/roomServer.ts";
@@ -16,15 +18,42 @@ import { startRoomServer } from "../test/roomServer.ts";
 const LOOK_A: Look = { hairStyle: 1, hairColor: 2, skin: 1, topType: 1, topColor: 10, pattern: 4, patternColor: 0, bottomType: 0, bottomColor: 8, shoeColor: 3 };
 const LOOK_C: Look = { hairStyle: 4, hairColor: 0, skin: 3, topType: 0, topColor: 5, pattern: 1, patternColor: 0, bottomType: 1, bottomColor: 1, shoeColor: 1 };
 
+/** Món trên quầy: ảnh là đường dẫn tương đối (imageBaseUrl rỗng) tới route ảnh giả bên dưới; null = chưa có ảnh. */
+let nextId = 100;
+const goods = (...list: [CategoryId, string | null][]): CounterItem[] =>
+  list.map(([category, label]) => ({ productId: nextId++, category, image: label === null ? null : `/api/demo-img/${label}.webp` }));
+
 const catalog: Catalog = {
   rows: 12,
   stalls: [
-    { id: 1, slot: 0, name: "SẠP CHỊ BA", awningColor: 0, seller: { name: "Chị Ba", look: LOOK_A }, bannerUrl: null, counter: [], version: 1 },
-    { id: 2, slot: 1, name: "SẠP BOT B", awningColor: 1, seller: { name: "Bot B", look: null }, bannerUrl: null, counter: [], version: 1 },
-    { id: 3, slot: 4, name: "SẠP CHÚ TƯ", awningColor: 2, seller: { name: "Chú Tư", look: LOOK_C }, bannerUrl: null, counter: [], version: 1 },
-    { id: 4, slot: 3, name: "CHƯA CÓ NGƯỜI BÁN", awningColor: 3, seller: null, bannerUrl: null, counter: [], version: 1 },
+    { id: 1, slot: 0, name: "SẠP CHỊ BA", awningColor: 0, seller: { name: "Chị Ba", look: LOOK_A }, bannerUrl: "/api/demo-img/banner-1.webp",
+      counter: goods(["phone", "phone-1"], ["headphones", "tai-nghe"], ["laptop", "laptop"], ["drink", "tra-sua"], ["food", "burger"]), version: 1 },
+    { id: 2, slot: 1, name: "SẠP BOT B", awningColor: 1, seller: { name: "Bot B", look: null }, bannerUrl: null,
+      counter: goods(["toy", "gau-bong"], ["clothing", null], ["other", "loi-404"], ["drink", "ca-phe"], ["phone", "phone-2"]), version: 1 },
+    { id: 3, slot: 4, name: "SẠP CHÚ TƯ", awningColor: 2, seller: { name: "Chú Tư", look: LOOK_C }, bannerUrl: null,
+      counter: goods(["clothing", "ao-thun"], ["toy", "robot"], ["other", "qua"], ["food", "banh-mi"]), version: 1 },
+    { id: 4, slot: 3, name: "CHƯA CÓ NGƯỜI BÁN", awningColor: 3, seller: null, bannerUrl: null,
+      counter: goods(["laptop", "laptop-2"], ["headphones", "loa"]), version: 1 },
   ],
 };
+
+/** Ảnh giả: SVG vuông (hoặc 2:1 cho banner) màu theo tên, kèm tên. Chỉ cho demo; "loi-404" trả 404. */
+function demoImage(file: string): { type: string; body: string } | null {
+  const name = file.replace(/(_s)?\.webp$/, "");
+  if (!/^[a-z0-9-]+$/.test(name) || name.startsWith("loi-404")) return null;
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  const banner = name.startsWith("banner");
+  const [w, hgt] = banner ? [800, 400] : [400, 400];
+  const body = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${hgt}" viewBox="0 0 ${w} ${hgt}">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${h},70%,62%)"/><stop offset="1" stop-color="hsl(${(h + 50) % 360},70%,42%)"/></linearGradient></defs>
+<rect width="${w}" height="${hgt}" fill="url(#g)"/>
+<circle cx="${w / 2}" cy="${hgt * 0.42}" r="${hgt * 0.24}" fill="rgba(255,255,255,0.85)"/>
+<rect x="${w / 2 - hgt * 0.1}" y="${hgt * 0.3}" width="${hgt * 0.2}" height="${hgt * 0.24}" rx="12" fill="hsl(${h},60%,35%)"/>
+<text x="${w / 2}" y="${hgt * 0.86}" font-family="sans-serif" font-weight="700" font-size="${banner ? 64 : 44}" text-anchor="middle" fill="#fff">${banner ? "KHUYẾN MÃI" : name.toUpperCase()}</text>
+</svg>`;
+  return { type: "image/svg+xml", body };
+}
 
 const store = new CatalogStore(async () => catalog);
 await store.start();
@@ -37,6 +66,14 @@ await startRoomServer({
   ],
   owners: new Map([[1, { slot: 0, userId: "u-a" }], [2, { slot: 1, userId: "u-b" }], [3, { slot: 4, userId: "u-c" }]]),
   express: (app) => {
+    app.get("/api/demo-img/:file", (req, res) => {
+      const img = demoImage(String(req.params.file));
+      if (!img) { res.status(404).end(); return; }
+      res.setHeader("Content-Type", img.type);
+      res.setHeader("Access-Control-Allow-Origin", "*");
+      res.setHeader("Cache-Control", "public, max-age=3600");
+      res.send(img.body);
+    });
     publicRoutes(app, { auth: null, catalog: store, sql: null, config: { supabaseUrl: "", supabaseAnonKey: "", imageBaseUrl: "" } });
     apiFallbacks(app);
   },

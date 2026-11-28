@@ -77,7 +77,7 @@ describe("sản phẩm", () => {
   it("bày trên quầy → catalog có món ngay; sửa tăng version; xóa", async () => {
     const p = await json("seller", "POST", "/api/seller/products", { name: "Trà sữa", price: 25000, category: "drink", onCounter: true });
     expect(p).toMatchObject({ name: "Trà sữa", onCounter: true });
-    expect(myStall().counter).toEqual([{ productId: p.id, category: "drink" }]);
+    expect(myStall().counter).toEqual([{ productId: p.id, category: "drink", image: null }]);
     const v1 = myStall().version;
     expect(await json("seller", "PATCH", `/api/seller/products/${p.id}`, { onCounter: false })).toMatchObject({ onCounter: false });
     expect(myStall().counter).toEqual([]);

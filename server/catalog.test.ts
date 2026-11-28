@@ -41,6 +41,8 @@ describe("loadCatalog", () => {
     expect(a.seller?.name).toBe("Chị Ba");
     expect(a.seller?.look?.topColor).toBe(3);
     expect(a.counter.map((c) => c.category)).toEqual(["drink", "food"]);
+    // ảnh đầu tiên (đường dẫn trong bucket, chưa ghép imageBase) để vẽ thẻ ảnh trên quầy; chưa có ảnh → null
+    expect(a.counter.map((c) => c.image)).toEqual([null, "stalls/1/products/1/a.webp"]);
   });
 
   it("sạp chưa có người bán đăng nhập thì seller = null", async () => {

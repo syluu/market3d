@@ -15,6 +15,7 @@ import { pickNearest, setHighlight, type Pickable } from "./picking.ts";
 import { openStallPopup, setProductActions, stallPopupOpen } from "./stallPopup.ts";
 import { StallDetailCache } from "./stallData.ts";
 import { BannerManager } from "./banners.ts";
+import { CounterCards } from "./counterCards.ts";
 import { FOLLOW_CAM, SEATED_LABEL_Y, labelYUnderSign } from "./stallLayout.ts";
 import { onUiLockChange, uiLocked } from "./uiLock.ts";
 import { SIT_RANGE, counterFrontMid, seatYawForX } from "../../shared/seat.ts";
@@ -93,6 +94,13 @@ const stallCache = new StallDetailCache((id) => api<StallDetail>(`/api/stalls/${
  */
 const banners = new BannerManager(scene, { anisotropy: Math.min(4, renderer.capabilities.getMaxAnisotropy()) });
 banners.setSlots(market.slots);
+/**
+ * Thẻ ảnh sản phẩm trên đồ bày ở quầy: chỉ sạp ≤ 15 m, tối đa 6 sạp; mỗi sạp 1 atlas + 1 mesh.
+ * Cũng nằm ngoài market.root; setSlots sau mỗi lần dựng chợ (đổi ảnh/món → atlas cũ được giải phóng).
+ */
+const cards = new CounterCards(scene, { anisotropy: Math.min(4, renderer.capabilities.getMaxAnisotropy()) });
+cards.setSlots(market.slots, appConfig.imageBaseUrl);
+(window as any).__cards = { get stats() { return cards.stats; } };
 // Cho test tự động: số banner đang hiện/đang tải và số texture đang ở trên GPU.
 (window as any).__banners = {
   get stats() { return banners.stats; },
@@ -118,6 +126,7 @@ async function reloadCatalog() {
   const old = market;
   market = await buildMarket(scene, next);
   banners.setSlots(market.slots); // banner đổi ảnh / bị gỡ → gỡ ngay; banner không đổi → giữ nguyên
+  cards.setSlots(market.slots, appConfig.imageBaseUrl);
   disposeMarket(scene, old);
   catalog = next;
   catalogJson = json;
@@ -925,6 +934,7 @@ function frame(now: number) {
   if (where !== lastWhere) { $("where").textContent = where; lastWhere = where; }
 
   banners.update(my.x, my.z);
+  cards.update(my.x, my.z);
   updateHover();
   renderer.render(scene, camera);
   updateHud(now);

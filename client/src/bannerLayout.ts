@@ -68,7 +68,7 @@ export function bannerSpots(slots: readonly BannerSlot[]): BannerSpot[] {
  * và được ưu tiên `bonus` mét. Bỏ qua `blocked` (vừa tải lỗi, đang chờ thử lại).
  */
 export function chooseBanners(
-  spots: readonly BannerSpot[], px: number, pz: number,
+  spots: readonly Pick<BannerSpot, "key" | "stallId" | "x" | "z">[], px: number, pz: number,
   loaded: ReadonlySet<string>, blocked: ReadonlySet<string> = new Set(), o: ChooseOptions = BANNER_CHOOSE,
 ): string[] {
   const ranked: { key: string; score: number; id: number }[] = [];

@@ -39,8 +39,8 @@ export async function loadCatalogAndOwners(sql: Sql, imageBase: string): Promise
     from stalls s left join users u on u.id = s.seller_id
     where s.deleted_at is null
     order by s.slot`;
-  const items = await sql<{ id: number; stall_id: number; category: string }[]>`
-    select p.id, p.stall_id, p.category
+  const items = await sql<{ id: number; stall_id: number; category: string; image: string | null }[]>`
+    select p.id, p.stall_id, p.category, p.image_paths[1] as image
     from products p join stalls s on s.id = p.stall_id
     where p.deleted_at is null and p.on_counter and s.deleted_at is null
     order by p.stall_id, p.sort_order, p.id`;
@@ -48,7 +48,7 @@ export async function loadCatalogAndOwners(sql: Sql, imageBase: string): Promise
   for (const it of items) {
     if (!isCategory(it.category)) continue;
     const list = counters.get(it.stall_id) ?? [];
-    list.push({ productId: it.id, category: it.category });
+    list.push({ productId: it.id, category: it.category, image: it.image });
     counters.set(it.stall_id, list);
   }
   const maxSlot = rows.length ? rows[rows.length - 1].slot : -1;
@@ -89,7 +89,7 @@ export async function loadStallDetail(sql: Sql, imageBase: string, id: number): 
       id: p.id, name: p.name, price: p.price, description: p.description, category: p.category,
       images: p.image_paths.map((x) => imageBase + x),
     });
-    if (p.on_counter) counter.push({ productId: p.id, category: p.category });
+    if (p.on_counter) counter.push({ productId: p.id, category: p.category, image: p.image_paths[0] ?? null });
   }
   return {
     ...toStall(row, imageBase, counter),

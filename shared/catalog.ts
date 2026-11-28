@@ -59,9 +59,15 @@ export interface CatalogStall {
   awningColor: number;
   seller: { name: string; look: Look | null } | null;
   bannerUrl: string | null;
-  counter: { productId: number; category: CategoryId }[];
+  /**
+   * Đồ bày trên quầy theo thứ tự người bán sắp. `image`: ảnh đầu tiên của sản phẩm, là đường dẫn trong bucket
+   * (chưa ghép AppConfig.imageBaseUrl, để catalog gửi cho mọi người nhỏ hơn); null nếu chưa có ảnh.
+   */
+  counter: CounterItem[];
   version: number;
 }
+
+export interface CounterItem { productId: number; category: CategoryId; image: string | null }
 
 export interface Catalog {
   rows: number;

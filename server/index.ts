@@ -1,3 +1,4 @@
+import "./loadEnv.ts"; // phải đứng đầu: nạp .env.local trước khi module khác đọc process.env
 import { defineServer, defineRoom, matchMaker } from "colyseus";
 import express from "express";
 import { existsSync } from "node:fs";

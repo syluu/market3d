@@ -3,6 +3,8 @@ import { errMsg, html, val } from "./html.ts";
 import { api } from "../api.ts";
 import { uploadStageImage } from "../ui/upload.ts";
 import { musicLinkProblem, probeAudio } from "./musicLink.ts";
+import { parseYouTubeId } from "../../../shared/musicLink.ts";
+import { probeYouTube } from "../youtubeApi.ts";
 import { thumbPath } from "../../../shared/seller.ts";
 import {
   STAGE_SLIDES_MAX, STAGE_SLIDE_CAPTION_MAX, STAGE_SLIDE_SECONDS, STAGE_SLIDE_TITLE_MAX, STAGE_URL_MAX,
@@ -18,7 +20,7 @@ const thumbOf = (image: string, imageBase: string) =>
 
 /**
  * Tab Sân khấu: slide trên màn hình lớn (ảnh + tiêu đề + chú thích, thứ tự, số giây mỗi slide) và nhạc
- * (dán link MP3, bật/tắt, âm lượng). Lưu vào market_settings; người trong chợ thấy sau ~1 giây.
+ * (dán link YouTube hoặc link MP3, bật/tắt, âm lượng). Lưu vào market_settings; người trong chợ thấy sau ~1 giây.
  */
 export function StageTab({ imageBase }: { imageBase: string }) {
   const [settings, setSettings] = useState<MarketSettings | null>(null);
@@ -135,20 +137,47 @@ function SlidesCard({ initial, imageBase }: { initial: MarketSettings; imageBase
     </div>`;
 }
 
+/**
+ * Xem trước link YouTube: trình phát nhúng chính thức (chỉ cue, không tự phát). Cũng là phép thử khi bấm Bật nhạc:
+ * trình phát báo lỗi (tắt nhúng, không tồn tại, riêng tư…) thì không cho bật.
+ */
+function YouTubePreview({ id, onProbe }: { id: string; onProbe(id: string, result: Promise<string | null>): void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const p = probeYouTube(ref.current!, id);
+    onProbe(id, p.result);
+    return () => p.destroy();
+  }, [id]);
+  return html`<div class="yt-preview" ref=${ref}></div>`;
+}
+
 function MusicCard({ initial }: { initial: StageMusic }) {
   const [music, setMusic] = useState<StageMusic>(initial);
   const [url, setUrl] = useState(initial.url ?? "");
   const [volume, setVolume] = useState(initial.volume);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
+  /** Kết quả thử của trình phát xem trước (theo mã video), và lỗi của nó để hiện ngay dưới khung. */
+  const probe = useRef<{ id: string; result: Promise<string | null> } | null>(null);
+  const [ytProblem, setYtProblem] = useState<{ id: string; text: string | null } | null>(null);
+  const linkProblem = url.trim() ? musicLinkProblem(url) : null;
+  const ytId = url.trim() && !linkProblem ? parseYouTubeId(url) : null;
+
+  const onProbe = (id: string, result: Promise<string | null>) => {
+    probe.current = { id, result };
+    setYtProblem(null);
+    void result.then((text) => { if (probe.current?.id === id && text !== "Đã hủy") setYtProblem({ id, text }); });
+  };
 
   const put = async (playing: boolean) => {
     setBusy(true);
-    // Bật nhạc / đổi link: thử phát link ngay trong trình duyệt admin. Link trang web (Zing MP3, YouTube…) thì
-    // mọi người sẽ không nghe gì trong khi đèn vẫn nháy, nên chặn từ đây.
+    // Bật nhạc / đổi link: thử link ngay trong trình duyệt admin. YouTube: dùng kết quả của trình phát xem trước
+    // (tắt nhúng / không tồn tại → chặn); link file: thử tải metadata bằng <audio>. Link trang Zing MP3… chặn từ đây.
     if (playing && url.trim() && url.trim() !== (music.playing ? music.url : null)) {
       setMsg({ text: "Đang thử link nhạc…", ok: true });
-      const problem = musicLinkProblem(url) ?? await probeAudio(url.trim());
+      let problem = musicLinkProblem(url);
+      if (!problem && ytId) problem = probe.current?.id === ytId ? await probe.current.result : "Trình phát xem trước chưa sẵn sàng, thử lại sau giây lát.";
+      else if (!problem) problem = await probeAudio(url.trim());
       if (problem) { setMsg({ text: problem, ok: false }); setBusy(false); return; }
     }
     try {
@@ -166,11 +195,14 @@ function MusicCard({ initial }: { initial: StageMusic }) {
     <div class="card">
       <h3>Nhạc sân khấu</h3>
       <p>${music.playing ? html`<b class="ok">● Đang phát</b> <span class="muted">từ ${since}</span>` : html`<span class="muted">○ Đang tắt</span>`}</p>
-      <label>Link trực tiếp tới file nhạc (.mp3…). Link trang Zing MP3, YouTube, Spotify… không phát được
-        <input type="url" placeholder="https://…/bai-hat.mp3" value=${url} maxLength=${STAGE_URL_MAX} onInput=${(e: Event) => setUrl(val(e))} />
+      <label>Link YouTube hoặc link trực tiếp tới file .mp3. Link trang Zing MP3, NhacCuaTui, Spotify… không phát được
+        <input type="url" placeholder="https://www.youtube.com/watch?v=… hoặc https://…/bai-hat.mp3" value=${url} maxLength=${STAGE_URL_MAX}
+          onInput=${(e: Event) => setUrl(val(e))} />
       </label>
-      ${url.trim() && musicLinkProblem(url) && html`<p class="err"><small>${musicLinkProblem(url)}</small></p>`}
-      ${url.trim() && !musicLinkProblem(url) && html`<audio class="preview" controls preload="none" src=${url.trim()}></audio>`}
+      ${linkProblem && html`<p class="err"><small>${linkProblem}</small></p>`}
+      ${ytId && html`<${YouTubePreview} key=${ytId} id=${ytId} onProbe=${onProbe} />`}
+      ${ytId && ytProblem?.id === ytId && ytProblem.text && html`<p class="err"><small>${ytProblem.text}</small></p>`}
+      ${url.trim() && !linkProblem && !ytId && html`<audio class="preview" controls preload="none" src=${url.trim()}></audio>`}
       <label>Âm lượng: ${Math.round(volume * 100)}%
         <input type="range" min="0" max="1" step="0.05" value=${volume} onInput=${(e: Event) => setVolume(Number(val(e)))} />
       </label>
@@ -181,6 +213,9 @@ function MusicCard({ initial }: { initial: StageMusic }) {
       <p class="muted"><small>Bật nhạc: mọi người phát cùng một vị trí trong bài (lặp lại), to nhất ở gần sân khấu, xa hơn 60 m thì không nghe.
         Đèn, laze, loa nhún theo nhịp khi nhạc bật. Đổi link khi đang phát thì phát lại từ đầu; chỉ đổi âm lượng thì không.
         Trình duyệt chặn tự phát nhạc cho tới khi người chơi bấm vào trang; ai muốn có thể tắt tiếng bằng nút 🔊 trong chợ.</small></p>
+      <p class="muted"><small>Link YouTube: người ở gần sân khấu thấy một khung video nhỏ "🎵 Nhạc sân khấu" ở góc màn hình (điều khoản
+        của YouTube bắt buộc trình phát phải hiện rõ, nên không phát ẩn được); video có thể có quảng cáo của YouTube. Nhiều video ca nhạc
+        của hãng đĩa tắt phát nhúng — khung xem trước ở trên báo lỗi thì chọn video khác. Hiệu ứng đèn dùng nhịp giả lập 124 BPM.</small></p>
       ${msg && html`<p class=${msg.ok ? "ok" : "err"}>${msg.text}</p>`}
     </div>`;
 }

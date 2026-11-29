@@ -101,6 +101,30 @@ describe("cài đặt sân khấu: nhạc", () => {
       { url, playing: true, startedAt: "hôm qua" }, null, [],
     ]) expect(parseSettingsPatch({ stageMusic: m }).ok, JSON.stringify(m)).toBe(false);
   });
+  it("link YouTube: nhận, lưu dạng chuẩn watch?v=ID (bỏ si=, list=, t=); đổi cách viết cùng video không phát lại", () => {
+    const want = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+    for (const yt of [
+      "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://youtu.be/dQw4w9WgXcQ?si=abc123",
+      "https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RDAMVM", "https://www.youtube.com/shorts/dQw4w9WgXcQ",
+      "https://m.youtube.com/watch?v=dQw4w9WgXcQ&t=42s",
+    ]) {
+      const r = parseSettingsPatch({ stageMusic: { url: yt, playing: true } });
+      expect(r.ok && r.value.stageMusic!.url, yt).toBe(want);
+    }
+    const on = resolveStageMusic(DEFAULT_STAGE_MUSIC, { ...DEFAULT_STAGE_MUSIC, url: want, playing: true }, "2026-11-29T12:00:00.000Z");
+    expect(resolveStageMusic(on, { ...on, url: want }, "2026-11-29T12:05:00.000Z").startedAt).toBe(on.startedAt);
+  });
+  it("từ chối link trang nghe nhạc khác (Zing MP3, NhacCuaTui, Spotify) và link YouTube không có mã video", () => {
+    for (const bad of [
+      "https://zingmp3.vn/bai-hat/Abc/ZW123.html", "https://www.nhaccuatui.com/bai-hat/abc.xyz.html",
+      "https://open.spotify.com/track/abc", "https://www.youtube.com/@kenh", "https://www.youtube.com/playlist?list=PL123",
+      "https://www.youtube.com/watch?v=ngan",
+    ]) {
+      const r = parseSettingsPatch({ stageMusic: { url: bad, playing: true } });
+      expect(r.ok, bad).toBe(false);
+      if (!r.ok) expect(r.error).toMatch(/^Link nhạc: /);
+    }
+  });
   it("resolveStageMusic: vừa bật hoặc đổi bài → bây giờ; chỉ đổi âm lượng → giữ; tắt → null", () => {
     const off = { ...DEFAULT_STAGE_MUSIC, url };
     const now = "2026-11-29T12:00:00.000Z";

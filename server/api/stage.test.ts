@@ -131,6 +131,24 @@ describe("PUT /api/admin/settings: sân khấu", () => {
     expect(off.settings.stageMusic).toEqual({ url, playing: false, volume: 0.2, startedAt: null });
   });
 
+  it("nhạc: nhận link YouTube (lưu dạng chuẩn), từ chối link Zing MP3 / NhacCuaTui", async () => {
+    const r = await call("admin", "PUT", "/api/admin/settings", {
+      stageMusic: { url: "https://youtu.be/dQw4w9WgXcQ?si=xyz", playing: true, volume: 0.5 },
+    });
+    expect(r.status).toBe(200);
+    const m = (await r.json()).settings.stageMusic;
+    expect(m).toMatchObject({ url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", playing: true, volume: 0.5 });
+    expect(catalog.current.catalog.settings.stageMusic).toEqual(m);
+    const before = catalog.current.catalog.settings;
+    for (const url of ["https://zingmp3.vn/bai-hat/Abc/ZW123.html", "https://www.nhaccuatui.com/bai-hat/abc.xyz.html"]) {
+      const bad = await call("admin", "PUT", "/api/admin/settings", { stageMusic: { url, playing: true } });
+      expect(bad.status, url).toBe(400);
+      expect((await bad.json()).error).toMatch(/YouTube/);
+    }
+    expect(catalog.current.catalog.settings).toEqual(before);
+    await call("admin", "PUT", "/api/admin/settings", { stageMusic: { url: null, playing: false } });
+  });
+
   it("400: slide sai, quá nhiều slide, link nhạc scheme lạ / quá dài, bật khi chưa có link, trường lạ; không ghi gì", async () => {
     const before = catalog.current.catalog.settings;
     for (const body of [

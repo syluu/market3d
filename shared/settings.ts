@@ -10,6 +10,8 @@
  * Không cần migration: khóa chưa có dòng trong DB thì dùng giá trị mặc định; giá trị hỏng trong DB cũng về mặc định.
  */
 
+import { musicLinkProblem, parseYouTubeId, youTubeWatchUrl } from "./musicLink.ts";
+
 export const GATE_THEMES = [
   { id: "default", label: "Mặc định" },
   { id: "christmas", label: "Giáng sinh" },
@@ -41,7 +43,8 @@ export interface StageSlide {
 }
 
 /**
- * Nhạc sân khấu: admin dán URL (MP3 / audio bất kỳ) rồi bật/tắt. `startedAt` do SERVER đặt lúc bật (ISO) — mọi client
+ * Nhạc sân khấu: admin dán URL (video YouTube — lưu dạng https://www.youtube.com/watch?v=ID — hoặc link trực tiếp tới
+ * file âm thanh) rồi bật/tắt. Link trang Zing MP3, NhacCuaTui, Spotify… bị từ chối (shared/musicLink.ts). `startedAt` do SERVER đặt lúc bật (ISO) — mọi client
  * phát cùng vị trí (giờ server − startedAt) và cùng nhịp hiệu ứng; tắt thì null.
  */
 export interface StageMusic {
@@ -176,7 +179,11 @@ function parseMusic(v: unknown): ParseResult<StageMusic> {
   if (v.url !== undefined && v.url !== null && v.url !== "") {
     const u = parseHttpUrl(v.url, "Link nhạc");
     if (!u.ok) return u;
-    url = u.value;
+    const problem = musicLinkProblem(u.value);
+    if (problem) return { ok: false, error: `Link nhạc: ${problem}` };
+    // Link YouTube lưu ở dạng chuẩn (bỏ si=, list=, t=…): dán lại cùng video theo cách khác không phát lại từ đầu.
+    const yt = parseYouTubeId(u.value);
+    url = yt ? youTubeWatchUrl(yt) : u.value;
   }
   const playing = v.playing ?? false;
   if (typeof playing !== "boolean") return { ok: false, error: "Trạng thái bật nhạc không hợp lệ" };

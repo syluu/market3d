@@ -1,5 +1,5 @@
 import {
-  BAG_TYPES, BOTTOM_TYPES, CLOTH_COLORS, HAIR_BALD, HAIR_COLORS, HAIR_STYLES, OUTFIT_SETS, PATTERNS, SHOE_COLORS, SKIN_COLORS,
+  ACCESSORIES, BAG_TYPES, BLUSH_TYPES, BOTTOM_TYPES, CLOTH_COLORS, EYE_STYLES, FACE_KEYS, MOUTH_STYLES, PASTEL_FROM, HAIR_BALD, HAIR_COLORS, HAIR_STYLES, OUTFIT_SETS, PATTERNS, SHOE_COLORS, SKIN_COLORS,
   TOP_DRESS, TOP_ROBE, TOP_SET, TOP_SUIT, TOP_TYPES, randomLook, sanitizeLook, type Look,
 } from "../../shared/config.ts";
 
@@ -65,6 +65,13 @@ export function openCustomizer(root: HTMLElement, o: Opts) {
       look.hairStyle === HAIR_BALD ? null : swatches("Màu tóc", HAIR_COLORS, "hairColor"),
     ]);
     section("Da", [swatches("Màu da", SKIN_COLORS, "skin")]);
+    // Khuôn mặt chỉ chọn lần đầu (về sau "Đổi trang phục" giữ nguyên mặt). Lông mày, chớp mắt luôn có.
+    if (o.firstTime) section("Khuôn mặt", [
+      choice("Mắt", EYE_STYLES, "eyes"),
+      choice("Má hồng", BLUSH_TYPES, "blush"),
+      choice("Miệng", MOUTH_STYLES, "mouth"),
+      note("Chỉ chọn một lần khi vào chợ lần đầu. Mặt tự đổi theo động tác: cười tít, ngạc nhiên, mắt sao khi nhảy múa"),
+    ]);
     section("Áo / Váy", [
       choice("Loại", TOP_TYPES, "topType"),
       swatches(suit ? "Màu áo vest" : look.topType === TOP_ROBE ? "Màu áo tu" : "Màu", CLOTH_COLORS, "topColor"),
@@ -77,6 +84,7 @@ export function openCustomizer(root: HTMLElement, o: Opts) {
     ]);
     section("Giày", [swatches("Màu giày", SHOE_COLORS, "shoeColor")]);
     section("Túi", [choice("Mang", BAG_TYPES, "bag")]);
+    section("Phụ kiện", [choice("Đeo", ACCESSORIES, "accessory")]);
   };
 
   function set<K extends keyof Look>(k: K, v: number) {
@@ -136,6 +144,13 @@ export function openCustomizer(root: HTMLElement, o: Opts) {
   function swatches(label: string, colors: number[], key: keyof Look) {
     const [r, opts] = row(label);
     colors.forEach((c, i) => {
+      // Bảng màu áo: nhóm pastel xuống một hàng riêng có nhãn.
+      if (colors === CLOTH_COLORS && i === PASTEL_FROM) {
+        const t = document.createElement("span");
+        t.className = "cz-group";
+        t.textContent = "Pastel";
+        opts.appendChild(t);
+      }
       const b = document.createElement("button");
       b.type = "button";
       b.className = "cz-sw" + (look[key] === i ? " on" : "");
@@ -163,7 +178,12 @@ export function openCustomizer(root: HTMLElement, o: Opts) {
 
   panel.querySelector(".cz-foot")!.addEventListener("click", (e) => {
     const act = (e.target as HTMLElement).dataset.act;
-    if (act === "random") { look = randomLook(); o.onChange(look); render(); }
+    if (act === "random") {
+      const r = randomLook();
+      // Lần sau chỉ đổi trang phục: giữ nguyên khuôn mặt đã chọn.
+      if (!o.firstTime) for (const k of FACE_KEYS) r[k] = look[k];
+      look = r; o.onChange(look); render();
+    }
     if (act === "cancel") { close(); o.onCancel(); }
     if (act === "done") { close(); o.onDone(look); }
   });

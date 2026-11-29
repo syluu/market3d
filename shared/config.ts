@@ -129,7 +129,11 @@ export const CLOTH_COLORS = [
   0xffffff, 0x2b2f36, 0xf0735a, 0xe84d4d, 0xf2b33d, 0x3fb57b,
   0x2fb5c2, 0x4f8fe8, 0x24304a, 0x9b6ee8, 0xe85d9a, 0xb98a5a,
   0x8d9198, 0x5d6168, 0xe0912f,
+  // Màu pastel (thêm sau): hồng phấn, đào, vàng bơ, xanh bạc hà, xanh da trời nhạt, tím oải hương, san hô nhạt, xanh baby.
+  0xf8bbd0, 0xffd3b6, 0xfff1a8, 0xbdecc8, 0xb9dcf5, 0xd5c6f2, 0xffb3a7, 0xa8c8ff,
 ];
+/** Chỉ số màu pastel đầu tiên trong CLOTH_COLORS (bảng chọn tách riêng nhóm pastel). */
+export const PASTEL_FROM = 15;
 export const SHOE_COLORS = [0xffffff, 0x2b2f36, 0x8a5a2b, 0xe84d4d, 0x4f8fe8, 0xf2b33d];
 // Chỉ thêm vào CUỐI các bảng: chỉ số đã lưu (DB, localStorage) giữ nguyên nghĩa.
 export const HAIR_STYLES = ["Ngắn", "Dài", "Búi", "Xù", "Đầu đinh", "Trọc"];
@@ -153,6 +157,19 @@ export const BAG_NONE = 1;
 export const BAG_SUITCASE = 2;
 export const BAG_CHEST = 3;
 export const BAG_BACKPACK = 4;
+/** Khuôn mặt (chọn lần đầu vào chợ; lông mày và chớp mắt luôn có). */
+export const EYE_STYLES = ["Thường", "To tròn"];
+export const BLUSH_TYPES = ["Không", "Có"];
+export const MOUTH_STYLES = ["Cười", "Cười mỉm", "Mèo :3", "Cười tươi"];
+export const MOUTH_OPEN = 3;
+/** Phụ kiện đội / đeo trên đầu. */
+export const ACCESSORIES = ["Không", "Nơ", "Tai mèo", "Kính"];
+export const ACC_NONE = 0;
+export const ACC_BOW = 1;
+export const ACC_CAT_EARS = 2;
+export const ACC_GLASSES = 3;
+/** Các trường khuôn mặt: chỉ chọn lần đầu (bảng "Đổi trang phục" về sau giữ nguyên). */
+export const FACE_KEYS = ["eyes", "blush", "mouth"] as const;
 
 export interface Look {
   hairStyle: number;
@@ -166,6 +183,10 @@ export interface Look {
   bottomColor: number;
   shoeColor: number;
   bag: number;
+  eyes: number;
+  blush: number;
+  mouth: number;
+  accessory: number;
 }
 
 /** Số lựa chọn của từng trường — dùng để kiểm tra và random. */
@@ -181,10 +202,14 @@ export const LOOK_LIMITS: Record<keyof Look, number> = {
   bottomColor: CLOTH_COLORS.length,
   shoeColor: SHOE_COLORS.length,
   bag: BAG_TYPES.length,
+  eyes: EYE_STYLES.length,
+  blush: BLUSH_TYPES.length,
+  mouth: MOUTH_STYLES.length,
+  accessory: ACCESSORIES.length,
 };
 export const LOOK_KEYS = Object.keys(LOOK_LIMITS) as (keyof Look)[];
 /** Trường thêm sau: dữ liệu cũ (DB, localStorage, client cũ) không có thì lấy giá trị này thay vì coi là sai. */
-const LOOK_ADDED: Partial<Look> = { bag: BAG_CROSS };
+const LOOK_ADDED: Partial<Look> = { bag: BAG_CROSS, eyes: 0, blush: 0, mouth: 0, accessory: ACC_NONE };
 
 /** Trả về Look hợp lệ, hoặc null nếu dữ liệu sai (server dùng để chặn dữ liệu bậy). */
 export function sanitizeLook(input: unknown): Look | null {
@@ -209,6 +234,8 @@ export function randomLook(): Look {
   // Đa số mặc đồ trơn cho tự nhiên.
   if (Math.random() < 0.55) look.pattern = 0;
   if (look.patternColor === look.topColor) look.patternColor = (look.topColor + 1) % CLOTH_COLORS.length;
+  // Phụ kiện: đa số không đeo.
+  if (Math.random() < 0.6) look.accessory = ACC_NONE;
   return look;
 }
 

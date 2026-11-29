@@ -2,17 +2,21 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import {
-  BAG_BACKPACK, BAG_CHEST, BAG_CROSS, BAG_SUITCASE, CLOTH_COLORS, HAIR_BALD, HAIR_COLORS, POSE_GROUND, POSE_SIT, SHOE_COLORS, SKIN_COLORS, TOP_DRESS, TOP_ROBE, TOP_SET, TOP_SUIT, type Look,
+  ACC_BOW, ACC_CAT_EARS, ACC_GLASSES, BAG_BACKPACK, BAG_CHEST, BAG_CROSS, BAG_SUITCASE, CLOTH_COLORS, HAIR_BALD, HAIR_COLORS, MOUTH_OPEN, POSE_GROUND,
+  POSE_SIT, SHOE_COLORS, SKIN_COLORS, TOP_DRESS, TOP_ROBE, TOP_SET, TOP_SUIT, type Look,
 } from "../../shared/config.ts";
 import type { BodyPose } from "./emotePose.ts";
 import type { Avatar } from "./avatars.ts";
 import { disposeMeshes, growScale, type AvatarRenderer } from "./avatarRenderer.ts";
 import { setPattern, withPattern, withPatternAttrs } from "./avatarPattern.ts";
+import { blinkScale, faceFor, type Face } from "./face.ts";
 
 /**
  * Nhân vật "chibi bo tròn" dựng hoàn toàn bằng code (không file model): đầu cầu to, mắt chấm, miệng cười,
  * tóc ghép khối tròn, tay chân con nhộng có khớp khuỷu / gối, giày bo góc, túi (đeo chéo / đeo ngực / ba lô / vali kéo).
- * Mỗi bộ phận là MỘT InstancedMesh dùng chung (~27 draw call cố định); tư thế nhận BodyPose của emotePose.ts.
+ * Mặt: lông mày + chớp mắt cho mọi người; mắt / má hồng / miệng theo Look; nét mặt đổi theo động tác (face.ts). Phụ kiện: nơ, tai mèo, kính.
+ * Mỗi bộ phận là MỘT InstancedMesh dùng chung (~45 draw call cố định, không tăng theo số người); tư thế nhận BodyPose của emotePose.ts.
+ * Bước đi nảy nhẹ: BodyPose.squash co giãn cả người theo trục đứng.
  * Một bộ khung (rig) Object3D dùng chung: đặt tư thế cho từng người rồi đọc ma trận các khớp.
  * Bộ phận tùy chọn (kiểu tóc, váy, áo tu, cổ vest + cà vạt, túi) chỉ cấp instance cho người dùng nó → người khác không tốn tam giác.
  */
@@ -29,7 +33,8 @@ const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
 type Slot =
   | "skin" | "top" | "bottom" | "seat" | "thigh" | "shin" | "shoes" | "hair" | "black" | "white" | "mouth" | "bag" | "strap"
-  | "forearm" | "upperArm" | "shirt" | "tie" | "pouch" | "pack" | "case" | "dark";
+  | "forearm" | "upperArm" | "shirt" | "tie" | "pouch" | "pack" | "case" | "dark"
+  | "brow" | "blush" | "star" | "tongue" | "bow" | "ear" | "earIn";
 /** "ground": đứng trên mặt đất cạnh người, chỉ xoay theo hướng nhìn (vali kéo không ngồi / nằm / xoay theo người). */
 type Joint = "ground" | "hips" | "body" | "neck" | "shoulderL" | "shoulderR" | "elbowL" | "elbowR" | "hipL" | "hipR" | "kneeL" | "kneeR";
 interface PartDef {
@@ -39,6 +44,10 @@ interface PartDef {
   pattern?: boolean; smooth?: boolean; caster?: boolean;
   /** Phần quần: chỉ có hoa văn khi mặc bộ đồ (TOP_SET). */
   pants?: boolean;
+  /** Nét mặt theo động tác (face.ts): false → ẩn ở khung hình này (instance vẫn giữ). */
+  face?: (f: Face, l: Look) => boolean;
+  /** Biến đổi thêm trong hệ khớp (chớp mắt: co theo trục đứng quanh tâm mắt; nhướng mày khi ngạc nhiên). null = không. */
+  local?: (f: Face, blink: number) => THREE.Matrix4 | null;
 }
 
 /** Tam giác / đa giác phẳng hướng ra trước (+z) ở độ sâu z, từ các điểm (x, y). */
@@ -88,6 +97,130 @@ function hairGeometries(): THREE.BufferGeometry[] {
   // Đầu trọc (HAIR_BALD, kiểu cuối) không có mesh tóc.
   if (list.length !== HAIR_BALD) throw new Error("Số kiểu tóc chibi không khớp HAIR_STYLES");
   return list;
+}
+
+// ---------- Khuôn mặt ----------
+/** Mặt đầu (cầu 0.36 co 0.95 theo y, z): độ nhô z của điểm (x, y) — y tính từ tâm đầu. */
+const HEAD_R = 0.36, HEAD_RY = 0.36 * 0.95, HEAD_RZ = 0.36 * 0.95;
+const headZ = (x: number, y: number) => HEAD_RZ * Math.sqrt(Math.max(0, 1 - (x / HEAD_R) ** 2 - (y / HEAD_RY) ** 2));
+const _blinkM = new THREE.Matrix4();
+const _tmpM = new THREE.Matrix4();
+/** Chớp mắt: co theo trục đứng quanh đường ngang y0 (hai mắt cùng độ cao nên một ma trận cho cả hai). */
+const blinkAt = (y0: number) => (_f: Face, b: number) =>
+  b < 1 ? _blinkM.makeTranslation(0, y0, 0).multiply(_tmpM.makeScale(1, b, 1)).multiply(_tmpM.makeTranslation(0, -y0, 0)) : null;
+const eyesOpen = (f: Face) => f === "normal" || f === "wow";
+/** Một bên lông mày: vạch bo tròn nằm ngang, hơi xếch lên phía ngoài. */
+const brow = (s: 1 | -1) => new THREE.CapsuleGeometry(0.013, 0.064, 2, 6).rotateZ(Math.PI / 2 - s * 0.12);
+const browLift = (f: Face) => (f === "wow" ? _blinkM.makeTranslation(0, 0.03, 0) : null);
+const styleMouth = (f: Face) => f === "normal" || f === "sleep";
+/** Miệng cười tươi (chữ D + lưỡi): kiểu miệng số 3, hoặc khi cười tít / nhảy múa (mọi kiểu miệng). */
+const openMouth = (f: Face, l: Look) => f === "happy" || f === "star" || (l.mouth === MOUTH_OPEN && styleMouth(f));
+/** Ngôi sao 5 cánh phẳng (mắt khi nhảy múa) tâm (cx, cy), bán kính ngoài r. */
+const star = (cx: number, cy: number, r: number, z: number) =>
+  flatShape(Array.from({ length: 10 }, (_, i): [number, number] => {
+    const a = Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? r * 0.45 : r;
+    return [cx + Math.cos(a) * rr, cy + Math.sin(a) * rr];
+  }), z);
+
+/**
+ * Nét mặt: lông mày + chớp mắt cho mọi người; mắt (thường / to tròn), má hồng, miệng (cười / mỉm / mèo / tươi) theo Look;
+ * biểu cảm theo động tác (face.ts) cho mọi người: mắt ^ ^, mắt sao, mắt ngủ, miệng chữ O, miệng cười tươi.
+ */
+function faceParts(eye: (x: number) => THREE.BufferGeometry, mouth: THREE.BufferGeometry): PartDef[] {
+  const N: Joint[] = ["neck"];
+  const both = (f: (s: 1 | -1) => THREE.BufferGeometry) => merge([f(-1), f(1)]);
+  const at = (x: number, y: number, out = 0) => headZ(x, y) + out;
+  // Mắt to tròn: thấp hơn tâm đầu một chút, cách xa hơn (mặt "em bé").
+  const BX = 0.13, BY = -0.035, bz = at(BX, BY);
+  const EX = 0.125;
+  return [
+    // Mắt thường (kiểu 0, như trước).
+    { geo: merge([eye(-0.12), eye(0.12)]), slot: "black", joints: N, caster: false, show: (l) => l.eyes === 0, face: eyesOpen, local: blinkAt(HY) },
+    {
+      geo: merge([sphere(0.016, -0.105, HY + 0.03, 0.355), sphere(0.016, 0.135, HY + 0.03, 0.355)]),
+      slot: "white", joints: N, caster: false, show: (l) => l.eyes === 0, face: eyesOpen, local: blinkAt(HY),
+    },
+    // Mắt to tròn (kiểu 1): tròng đen bầu dục + hai đốm sáng.
+    {
+      geo: both((s) => sphere(0.072, s * BX, HY + BY, bz - 0.006, 0.95, 1.3, 0.35)),
+      slot: "black", joints: N, caster: false, show: (l) => l.eyes === 1, face: eyesOpen, local: blinkAt(HY + BY),
+    },
+    {
+      geo: merge([
+        ...[-1, 1].map((s) => sphere(0.028, s * BX + 0.022, HY + BY + 0.04, bz + 0.016)),
+        ...[-1, 1].map((s) => sphere(0.013, s * BX - 0.022, HY + BY - 0.035, bz + 0.014)),
+      ]),
+      slot: "white", joints: N, caster: false, show: (l) => l.eyes === 1, face: eyesOpen, local: blinkAt(HY + BY),
+    },
+    // Cười tít ^ ^ / ngủ ‿ ‿ / mắt sao (mọi người, chỉ hiện theo động tác).
+    {
+      geo: both((s) => new THREE.TorusGeometry(0.048, 0.013, 5, 12, Math.PI).translate(s * EX, HY - 0.025, at(EX, -0.025, 0.004))),
+      slot: "black", joints: N, caster: false, face: (f) => f === "happy",
+    },
+    {
+      geo: both((s) => new THREE.TorusGeometry(0.045, 0.012, 5, 12, Math.PI).rotateZ(Math.PI).translate(s * EX, HY + 0.01, at(EX, 0.01, 0.004))),
+      slot: "black", joints: N, caster: false, face: (f) => f === "sleep",
+    },
+    { geo: both((s) => star(s * EX, HY - 0.015, 0.07, at(EX, -0.015, 0.012))), slot: "star", joints: N, caster: false, face: (f) => f === "star" },
+    // Lông mày (mọi người), nhướng lên khi ngạc nhiên. Mái tóc phủ xuống tới ngang trán nên lông mày vẽ NỔI trên tóc
+    // (như anime, màu tóc sẫm hơn); đầu trọc thì nằm trên da.
+    {
+      geo: both((s) => brow(s).translate(s * EX, HY + 0.1, 0.352)),
+      slot: "brow", joints: N, caster: false, show: (l) => l.hairStyle !== HAIR_BALD, local: browLift,
+    },
+    {
+      geo: both((s) => brow(s).translate(s * EX, HY + 0.1, at(EX, 0.1, 0.006))),
+      slot: "brow", joints: N, caster: false, show: (l) => l.hairStyle === HAIR_BALD, local: browLift,
+    },
+    // Má hồng.
+    {
+      geo: both((s) => new THREE.SphereGeometry(0.05, 10, 6).scale(1.35, 0.7, 0.25).rotateY(s * 0.66).translate(s * 0.225, HY - 0.1, at(0.225, -0.1, -0.004))),
+      slot: "blush", joints: N, caster: false, show: (l) => l.blush === 1,
+    },
+    // Miệng theo kiểu: 0 cười (như trước), 1 cười mỉm, 2 mèo :3.
+    { geo: mouth, slot: "mouth", joints: N, caster: false, show: (l) => l.mouth === 0, face: styleMouth },
+    {
+      geo: new THREE.TorusGeometry(0.028, 0.011, 6, 12, Math.PI).rotateZ(Math.PI).translate(0, HY - 0.105, at(0, -0.105, 0.004)),
+      slot: "mouth", joints: N, caster: false, show: (l) => l.mouth === 1, face: styleMouth,
+    },
+    {
+      geo: both((s) => new THREE.TorusGeometry(0.022, 0.009, 6, 12, Math.PI).rotateZ(Math.PI).translate(s * 0.022, HY - 0.105, at(0.022, -0.105, 0.004))),
+      slot: "mouth", joints: N, caster: false, show: (l) => l.mouth === 2, face: styleMouth,
+    },
+    // Cười tươi chữ D + lưỡi (kiểu 3, hoặc khi cười tít / nhảy múa).
+    {
+      geo: new THREE.SphereGeometry(0.048, 12, 5, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).scale(1, 0.85, 0.35).translate(0, HY - 0.095, at(0, -0.095, -0.004)),
+      slot: "mouth", joints: N, caster: false, face: openMouth,
+    },
+    { geo: sphere(0.02, 0, HY - 0.124, at(0, -0.124, -0.002), 1.3, 0.6, 0.35), slot: "tongue", joints: N, caster: false, face: openMouth },
+    // Ngạc nhiên: miệng chữ O.
+    { geo: sphere(0.045, 0, HY - 0.12, at(0, -0.12, -0.006), 0.85, 1.2, 0.3), slot: "mouth", joints: N, caster: false, face: (f) => f === "wow" },
+  ];
+}
+
+/** Phụ kiện trên đầu: nơ, tai mèo (màu tóc, lòng tai hồng), kính. */
+function accessoryParts(): PartDef[] {
+  const N: Joint[] = ["neck"];
+  const acc = (k: number) => (l: Look) => l.accessory === k;
+  const wing = (s: 1 | -1) => new THREE.ConeGeometry(0.075, 0.15, 7).rotateZ(s * Math.PI / 2).translate(s * 0.075, 0, 0).scale(1, 1, 0.45);
+  const ear = (s: 1 | -1, r: number, h: number, dz: number) =>
+    new THREE.ConeGeometry(r, h, 8).scale(1, 1, 0.55).rotateZ(-s * 0.4).translate(s * 0.22, HY + 0.38, dz);
+  return [
+    {
+      geo: merge([wing(1), wing(-1), sphere(0.04, 0, 0, 0, 1, 1, 0.8)]).scale(1.35, 1.35, 1.35).rotateZ(-0.35).translate(0.2, HY + 0.3, 0.12),
+      slot: "bow", joints: N, show: acc(ACC_BOW), smooth: true,
+    },
+    { geo: merge([ear(1, 0.12, 0.24, -0.02), ear(-1, 0.12, 0.24, -0.02)]), slot: "ear", joints: N, show: acc(ACC_CAT_EARS), smooth: true },
+    { geo: merge([ear(1, 0.068, 0.15, 0.03), ear(-1, 0.068, 0.15, 0.03)]).translate(0, -0.025, 0), slot: "earIn", joints: N, show: acc(ACC_CAT_EARS), caster: false },
+    {
+      geo: merge([
+        ...[-1, 1].map((s) => new THREE.TorusGeometry(0.082, 0.012, 6, 18).translate(s * 0.125, HY - 0.015, 0.352)),
+        new THREE.BoxGeometry(0.06, 0.014, 0.014).translate(0, HY - 0.005, 0.36),
+        ...[-1, 1].map((s) => new THREE.BoxGeometry(0.012, 0.012, 0.3).translate(s * 0.205, HY - 0.005, 0.2)),
+      ]),
+      slot: "dark", joints: N, show: acc(ACC_GLASSES), caster: false,
+    },
+  ];
 }
 
 function partDefs(): PartDef[] {
@@ -150,9 +283,8 @@ function partDefs(): PartDef[] {
     // Đầu
     { geo: sphere(0.36, 0, HY, 0, 1, 0.95, 0.95), slot: "skin", joints: ["neck"], smooth: true },
     { geo: merge([sphere(0.075, -0.35, HY - 0.02, 0), sphere(0.075, 0.35, HY - 0.02, 0)]), slot: "skin", joints: ["neck"], smooth: true },
-    { geo: merge([eye(-0.12), eye(0.12)]), slot: "black", joints: ["neck"], caster: false },
-    { geo: merge([sphere(0.016, -0.105, HY + 0.03, 0.355), sphere(0.016, 0.135, HY + 0.03, 0.355)]), slot: "white", joints: ["neck"], caster: false },
-    { geo: mouth, slot: "mouth", joints: ["neck"], caster: false },
+    ...faceParts(eye, mouth),
+    ...accessoryParts(),
     ...hairGeometries().map((geo, i): PartDef => ({ geo, slot: "hair", joints: ["neck"], show: (l: Look) => l.hairStyle === i, smooth: true })),
     // Tay: tay áo + bắp tay theo vai, cẳng tay + bàn tay theo khuỷu
     { geo: capsule(0.095, 0.05, -0.06), slot: "top", joints: ["shoulderL", "shoulderR"] },
@@ -169,12 +301,16 @@ function partDefs(): PartDef[] {
 const FIXED = {
   black: 0x1c1a1a, white: 0xffffff, mouth: 0x8a2b2b, bag: 0x9c7a55, strap: 0x5a3f2a, shirt: 0xf6f6f2,
   pouch: 0x3a3f47, pack: 0xd0503f, case: 0x2f9fb5, dark: 0x2a2d33,
+  blush: 0xff9fb0, star: 0xffc83d, tongue: 0xff7a8a, bow: 0xff5d8f, earIn: 0xffb3c6,
 };
 
 /**
  * Màu từng nhóm bộ phận theo trang phục (cùng quy tắc với hình hộp): váy → chân trần, quần short → ống chân trần,
  * bộ đồ → quần cùng màu áo, vest / áo tu → tay áo dài (bắp tay, cẳng tay cùng màu áo), cà vạt = màu hoa văn.
  */
+const _dk = new THREE.Color();
+const darken = (hex: number, k: number) => _dk.setHex(hex).multiplyScalar(k).getHex();
+
 export function chibiColors(l: Look): Record<Slot, number> {
   const skin = SKIN_COLORS[l.skin], top = CLOTH_COLORS[l.topColor];
   const bottom = l.topType === TOP_SET ? top : CLOTH_COLORS[l.bottomColor];
@@ -183,7 +319,10 @@ export function chibiColors(l: Look): Record<Slot, number> {
   return {
     skin, top, bottom, seat: dress ? top : bottom, thigh: dress ? skin : bottom, shin: dress || shorts ? skin : bottom,
     forearm: longSleeve ? top : skin, upperArm: longSleeve ? top : skin, tie: CLOTH_COLORS[l.patternColor],
-    shoes: SHOE_COLORS[l.shoeColor], hair: HAIR_COLORS[l.hairColor], ...FIXED,
+    shoes: SHOE_COLORS[l.shoeColor], hair: HAIR_COLORS[l.hairColor],
+    // Lông mày: màu tóc sẫm đi (nổi trên mái tóc); đầu trọc: nâu sẫm.
+    brow: l.hairStyle === HAIR_BALD ? 0x3a2a22 : darken(HAIR_COLORS[l.hairColor], 0.55),
+    ear: HAIR_COLORS[l.hairColor], ...FIXED,
   };
 }
 
@@ -311,6 +450,9 @@ export class ChibiRenderer implements AvatarRenderer {
     this.root.scale.setScalar(growScale(a.grow));
     this.tilt.rotation.x = o.lie ? -Math.PI / 2 : 0;
     this.content.position.y = o.lie ? -LIE_CENTER : 0;
+    // Bước đi nảy nhẹ: co giãn theo trục đứng, giữ thể tích (bề ngang ngược lại).
+    const wide = 1 / Math.sqrt(o.squash);
+    this.content.scale.set(wide, o.squash, wide);
     j.body.rotation.set(o.pitch, 0, o.roll, "XYZ");
     j.neck.rotation.set(o.head, o.headYaw, 0, "YXZ");
     const arms = [j.shoulderL, j.shoulderR], elbows = [j.elbowL, j.elbowR];
@@ -328,10 +470,17 @@ export class ChibiRenderer implements AvatarRenderer {
     this.ground.rotation.set(0, a.yaw, 0);
     this.ground.scale.copy(this.root.scale);
     this.ground.updateMatrixWorld(true);
+    const face = faceFor(a.pose, a.emote);
+    const blink = face === "normal" || face === "wow" ? blinkScale(performance.now() / 1000, a.slot) : 1;
     for (const p of this.parts) {
       const b = this.base(p, a.slot);
       if (b === undefined) continue;
-      for (let k = 0; k < p.joints.length; k++) p.mesh.setMatrixAt(b * p.joints.length + k, j[p.joints[k]].matrixWorld);
+      const off = p.face !== undefined && !p.face(face, a.look);
+      const local = off ? null : p.local?.(face, blink) ?? null;
+      for (let k = 0; k < p.joints.length; k++) {
+        const mw = j[p.joints[k]].matrixWorld;
+        p.mesh.setMatrixAt(b * p.joints.length + k, off ? ZERO : local ? this.m.multiplyMatrices(mw, local) : mw);
+      }
     }
     // Bóng tròn dưới chân: nằm thì kéo dài theo thân, nhảy thì thu nhỏ.
     this.m.makeRotationY(a.yaw + o.spin).scale(this.s.set(o.shadow, 1, o.shadow * (o.lie ? 2.2 : 1))).setPosition(a.x, gy, a.z);

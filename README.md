@@ -35,6 +35,15 @@ Chi phí:
 
 Khi đã đăng nhập, trang phục còn được lưu theo tài khoản trong DB (`PATCH /api/me`) và server dùng bản trong DB khi vào phòng; `localStorage` chỉ là bản dự phòng cho khách.
 
+**Khuôn mặt, phụ kiện, biểu cảm** (nhân vật chibi):
+- **Mọi người** có lông mày (vẽ nổi trên mép tóc, màu tóc sẫm hơn; đầu trọc thì nằm trên da) và **chớp mắt** (mỗi người lệch pha, chu kỳ 3.4–4.6 s, thỉnh thoảng chớp đôi; `face.ts`).
+- **Chọn lần đầu vào chợ** (mục "Khuôn mặt" chỉ có trong bảng lần đầu; về sau "Đổi trang phục" và nút "Ngẫu nhiên" giữ nguyên mặt): mắt **Thường / To tròn** (tròng đen bầu dục, hai đốm sáng, đặt thấp hơn), **má hồng**, miệng **Cười / Cười mỉm / Mèo :3 / Cười tươi**.
+- **Phụ kiện** (luôn đổi được): **Nơ**, **Tai mèo** (màu tóc, lòng tai hồng), **Kính**.
+- **Mặt đổi theo động tác:** Cười và Hoan hô → mắt `^ ^` + miệng cười tươi; **Ngạc nhiên** (động tác mới 😮, lệnh `/wow`) → miệng chữ O, nhướng mày, hai tay đưa lên má; Nhảy múa → mắt sao; Nằm → mắt nhắm ngủ.
+- **Bước đi nảy nhẹ** (squash & stretch): chạm đất thì người hơi bẹt, giữa bước thì vươn cao (`BodyPose.squash`, giữ thể tích).
+- **Màu pastel:** 8 màu áo / quần / hoa văn mới (hồng phấn, đào, vàng bơ, bạc hà, xanh da trời nhạt, oải hương, san hô nhạt, xanh baby), hàng riêng trong bảng chọn.
+- **Dữ liệu:** thêm 4 trường uint8 vào `Look` (`eyes`, `blush`, `mouth`, `accessory`); trang phục lưu trước đó (DB, `localStorage`, client cũ) không có thì lấy mặc định (mắt thường, không má hồng, miệng cười, không phụ kiện). Mỗi bộ phận mặt / phụ kiện là một InstancedMesh: ~18 draw call cố định thêm, không tăng theo số người; bộ phận theo lựa chọn (mắt to, má hồng, phụ kiện…) chỉ cấp instance cho người chọn. Nhân vật hình hộp (chất lượng Thấp) giữ mặt đơn giản như cũ.
+
 ### Chụp ảnh và selfie
 
 Nút **📷** cạnh ô chat (hoặc phím **P**) mở thanh máy ảnh, các bảng trên màn hình tạm ẩn để dễ ngắm.
@@ -449,6 +458,7 @@ client/
   src/cardLayout.ts    vị trí thẻ ảnh sản phẩm, ô atlas, chọn sạp gần (hàm thuần)
   src/counterCards.ts  tải ảnh, vẽ atlas mỗi sạp, giải phóng theo khoảng cách
   src/counterModels.ts mô hình low-poly 8 loại sản phẩm (màu đỉnh)
+  src/face.ts          nét mặt chibi theo động tác (cười tít, ngạc nhiên, mắt sao, ngủ) + chớp mắt
   src/plants.ts        chậu cây / hoa trước sạp: 7 loại (bụi, hoa, quất, cau, xương rồng, tulip, lưỡi hổ), mỗi ô một kiểu, gộp 1 draw call
   src/picking.ts       hộp va chạm, chọn vật tia–hộp trong 8 m, tô sáng
   src/stallData.ts     nhóm sản phẩm, thứ tự ‹ ›, cache chi tiết sạp theo version

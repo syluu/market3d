@@ -34,6 +34,7 @@ export const EMOTE_NOPE = 11;
 export const EMOTE_BECKON = 12;
 export const EMOTE_PRAY = 13;
 export const EMOTE_KNEEL = 14;
+export const EMOTE_WOW = 15;
 
 export const EMOTES: readonly Emote[] = [
   { id: EMOTE_RAISE, icon: "🙋", label: "Giơ tay", cmds: ["giotay", "raise"], dur: 2.5 },
@@ -50,6 +51,7 @@ export const EMOTES: readonly Emote[] = [
   { id: EMOTE_BECKON, icon: "👐", label: "Mời khách", cmds: ["moi", "moikhach", "come"], dur: 2.6, seated: true },
   { id: EMOTE_PRAY, icon: "🙏", label: "Chắp tay lạy", cmds: ["lay", "chaptay", "pray"], dur: 3.8 },
   { id: EMOTE_KNEEL, icon: "🧎", label: "Quỳ gối", cmds: ["quy", "quygoi", "kneel"], dur: 0, pose: POSE_KNEEL },
+  { id: EMOTE_WOW, icon: "😮", label: "Ngạc nhiên", cmds: ["ngacnhien", "wow", "oa"], dur: 2 },
 ];
 
 /** Phím tắt theo thứ tự trong bảng: 1–9, 0, -, =. Động tác sau phím cuối chỉ có trong bảng và lệnh chat. */

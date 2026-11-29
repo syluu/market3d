@@ -33,8 +33,8 @@ import { CatalogStore } from "../catalog.ts";
 import { startRoomServer } from "../test/roomServer.ts";
 import { catalogChanged, sellerPing, setRows } from "../world.ts";
 
-const LOOK_A: Look = { hairStyle: 1, hairColor: 2, skin: 1, topType: 1, topColor: 10, pattern: 4, patternColor: 0, bottomType: 0, bottomColor: 8, shoeColor: 3, bag: 0 };
-const LOOK_C: Look = { hairStyle: 4, hairColor: 0, skin: 3, topType: 0, topColor: 5, pattern: 1, patternColor: 0, bottomType: 1, bottomColor: 1, shoeColor: 1, bag: 0 };
+const LOOK_A: Look = { hairStyle: 1, hairColor: 2, skin: 1, topType: 1, topColor: 10, pattern: 4, patternColor: 0, bottomType: 0, bottomColor: 8, shoeColor: 3, bag: 0, eyes: 1, blush: 1, mouth: 2, accessory: 1 };
+const LOOK_C: Look = { hairStyle: 4, hairColor: 0, skin: 3, topType: 0, topColor: 5, pattern: 1, patternColor: 0, bottomType: 1, bottomColor: 1, shoeColor: 1, bag: 0, eyes: 0, blush: 0, mouth: 0, accessory: 3 };
 
 /**
  * Món trên quầy: ảnh là đường dẫn "trong bucket" `demo-img/…`; imageBaseUrl của demo là `/api/` nên client tải

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { sanitizeLook } from "../../shared/config.ts";
 import { AWAY_SUFFIX, SELLER_SUFFIX, fallbackLook, planKey, seatPlan, sellerLabel } from "./sellerSeats.ts";
 
-const LOOK = { hairStyle: 1, hairColor: 2, skin: 3, topType: 0, topColor: 4, pattern: 0, patternColor: 5, bottomType: 1, bottomColor: 6, shoeColor: 2, bag: 0 };
+const LOOK = { hairStyle: 1, hairColor: 2, skin: 3, topType: 0, topColor: 4, pattern: 0, patternColor: 5, bottomType: 1, bottomColor: 6, shoeColor: 2, bag: 0, eyes: 0, blush: 0, mouth: 0, accessory: 0 };
 const stalls = [
   { id: 1, slot: 0, seller: { name: "Chị Ba", look: LOOK } },
   { id: 2, slot: 1, seller: { name: "Anh Tư", look: null } },

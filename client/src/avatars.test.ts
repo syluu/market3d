@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { BAG_NONE, BAG_SUITCASE, CLOTH_COLORS, HAIR_BALD, SKIN_COLORS, sanitizeLook, POSE_SIT, POSE_STAND, TOP_ROBE, TOP_SET, TOP_SUIT, randomLook } from "../../shared/config.ts";
+import { ACC_CAT_EARS, ACC_GLASSES, POSE_DANCE, BAG_NONE, BAG_SUITCASE, CLOTH_COLORS, HAIR_BALD, SKIN_COLORS, sanitizeLook, POSE_SIT, POSE_STAND, TOP_ROBE, TOP_SET, TOP_SUIT, randomLook } from "../../shared/config.ts";
+import { EMOTE_LAUGH } from "../../shared/emotes.ts";
 import { SEAT_TOP, SIT_DROP } from "../../shared/seat.ts";
 import { AvatarSystem } from "./avatars.ts";
 
@@ -157,5 +158,47 @@ describe("AvatarSystem: trang phục đặc biệt", () => {
     const m = new THREE.Matrix4();
     (box as any).renderer.suitcase.mesh.getMatrixAt(b.slot, m);
     expect(new THREE.Vector3().setFromMatrixPosition(m).y).toBe(0);
+  });
+
+  it("khuôn mặt + phụ kiện: dữ liệu cũ → mặc định; nét mặt đổi theo động tác; chớp mắt; phụ kiện chỉ người đeo mới có", () => {
+    // Trang phục lưu trước khi có khuôn mặt / phụ kiện: hợp lệ, lấy mặc định; ngoài phạm vi thì từ chối.
+    const { eyes: _e, blush: _b, mouth: _m, accessory: _a, ...old } = look({});
+    expect(sanitizeLook(old)).toMatchObject({ eyes: 0, blush: 0, mouth: 0, accessory: 0 });
+    expect(sanitizeLook(look({ eyes: 2 }))).toBeNull();
+    expect(sanitizeLook(look({ accessory: 9 }))).toBeNull();
+
+    const sys = new AvatarSystem(new THREE.Scene(), "chibi");
+    const r = (sys as any).renderer;
+    const a = sys.add(0, 0, look({ eyes: 1, blush: 1, mouth: 2, accessory: ACC_CAT_EARS }));
+    const m = new THREE.Matrix4();
+    const scaleY = (slot: string, nth = 0) => {
+      const p = r.parts.filter((x: any) => x.slot === slot)[nth];
+      const b = p.show ? p.at.get(a.slot) : a.slot;
+      if (b === undefined) return null;
+      p.mesh.getMatrixAt(b * p.joints.length, m);
+      return new THREE.Vector3().setFromMatrixScale(m).y;
+    };
+    const visible = (slot: string, nth = 0) => (scaleY(slot, nth) ?? 0) > 0.05;
+    sys.update(1, 0, 0); // hết hiệu ứng "mọc lên" (grow)
+    // Bình thường: mắt to (bộ phận "black" chỉ số 1; 0 = mắt thường, 2 = ^ ^), không có mắt ^ ^ / sao; có tai mèo, không có nơ.
+    expect(visible("black", 1)).toBe(true);
+    expect(visible("black", 2)).toBe(false); // ^ ^
+    expect(visible("star")).toBe(false);
+    expect(r.parts.find((p: any) => p.slot === "ear").at.has(a.slot)).toBe(true);
+    expect(r.parts.find((p: any) => p.slot === "bow").at.has(a.slot)).toBe(false);
+    expect(r.parts.find((p: any) => p.slot === "blush").at.has(a.slot)).toBe(true);
+    // Cười → mắt ^ ^, miệng cười tươi (lưỡi).
+    sys.playEmote(a, EMOTE_LAUGH);
+    sys.update(0.01, 0, 0);
+    expect(visible("black", 2)).toBe(true);
+    expect(visible("black", 1)).toBe(false);
+    expect(visible("tongue")).toBe(true);
+    // Nhảy múa → mắt sao.
+    sys.setPose(a, POSE_DANCE);
+    sys.update(0.01, 0, 0);
+    expect(visible("star")).toBe(true);
+    // Đổi phụ kiện → kính, bỏ tai mèo.
+    sys.setLook(a, look({ eyes: 1, accessory: ACC_GLASSES }));
+    expect(r.parts.find((p: any) => p.slot === "ear").at.has(a.slot)).toBe(false);
   });
 });

@@ -103,6 +103,7 @@ body.customizing .hint, body.customizing .where { display: none; }
 .cz-chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .cz-sw { width: 28px; height: 28px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.18); cursor: pointer; padding: 0; }
 .cz-sw.on { outline: 2px solid var(--accent); outline-offset: 2px; border-color: #fff; }
+.cz-group { flex-basis: 100%; margin-top: 2px; font-size: 11px; color: var(--muted); }
 .cz-note { margin: 4px 0; font-size: 13px; color: var(--muted); }
 .cz-foot { display: flex; gap: 8px; padding: 12px 18px 16px; border-top: 1px solid var(--panel-line); }
 .cz-foot button { flex: 1; padding: 11px; border-radius: 10px; font: inherit; font-weight: 600; cursor: pointer; }

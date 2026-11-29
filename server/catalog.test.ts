@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { CatalogStore, loadCatalog, loadCatalogAndOwners, loadStallDetail } from "./catalog.ts";
 import { createTestDb, type TestDb } from "./test/db.ts";
+import { DEFAULT_SETTINGS } from "../shared/settings.ts";
 
 const IMG = "https://x.supabase.co/storage/v1/object/public/public-images/";
 let db: TestDb;
@@ -57,6 +58,15 @@ describe("loadCatalog", () => {
     expect(b.bannerUrl).toBeNull();
   });
 
+describe("loadCatalog: cài đặt công khai", () => {
+  it("chưa có dòng nào → mặc định; có dòng → theo DB", async () => {
+    expect((await loadCatalog(db.sql, IMG)).settings).toEqual(DEFAULT_SETTINGS);
+    await db.sql`insert into market_settings (key, value) values ('gate_theme', '"christmas"'), ('gate_title', '"CHỢ NOEL"')`;
+    expect((await loadCatalog(db.sql, IMG)).settings).toEqual({ gateTheme: "christmas", gateTitle: "CHỢ NOEL" });
+    await db.sql`delete from market_settings`;
+  });
+});
+
 describe("loadCatalogAndOwners", () => {
   it("trả chủ sạp (chỉ sạp đã có seller_id), không đưa user id vào catalog công khai", async () => {
     const { catalog, owners } = await loadCatalogAndOwners(db.sql, IMG);
@@ -82,7 +92,7 @@ describe("CatalogStore", () => {
   it("không có DB: catalog rỗng 5 hàng", async () => {
     const store = new CatalogStore(null);
     await store.start();
-    expect(store.current.catalog).toEqual({ rows: 5, stalls: [] });
+    expect(store.current.catalog).toEqual({ rows: 5, stalls: [], settings: DEFAULT_SETTINGS });
     store.stop();
   });
 
@@ -92,7 +102,7 @@ describe("CatalogStore", () => {
     const store = new CatalogStore(async () => {
       calls++;
       if (calls === 1) throw new Error("db down");
-      return { rows: 12, stalls: [] };
+      return { rows: 12, stalls: [], settings: DEFAULT_SETTINGS };
     }, 30_000);
     const seen: number[] = [];
     store.onChange((c) => seen.push(c.rows));
@@ -108,7 +118,7 @@ describe("CatalogStore", () => {
   it("reload chồng nhau: lần tải cũ về muộn không đè bản mới", async () => {
     const resolvers: ((rows: number) => void)[] = [];
     const store = new CatalogStore(() => new Promise((res) => {
-      resolvers.push((rows) => res({ rows, stalls: [] }));
+      resolvers.push((rows) => res({ rows, stalls: [], settings: DEFAULT_SETTINGS }));
     }));
     const p1 = store.reload();
     const p2 = store.reload();
@@ -123,7 +133,7 @@ describe("CatalogStore", () => {
 
   it("ETag đổi khi nội dung đổi", async () => {
     let rows = 12;
-    const store = new CatalogStore(async () => ({ rows, stalls: [] }));
+    const store = new CatalogStore(async () => ({ rows, stalls: [], settings: DEFAULT_SETTINGS }));
     await store.start();
     const e1 = store.current.etag;
     rows = 13;

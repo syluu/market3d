@@ -1,5 +1,6 @@
 import { AWNING_COLORS, NAME_MAX_LEN, sanitizeLook, type Look } from "../shared/config.ts";
 import { MAX_SLOT, STALL_NAME_MAX } from "../shared/admin.ts";
+import { parseSettingsPatch, type MarketSettings } from "../shared/settings.ts";
 
 /** Lỗi dữ liệu đầu vào → HTTP 400 với message này. */
 export class ValidationError extends Error {}
@@ -115,4 +116,11 @@ export function parseMePatch(body: unknown): MePatch {
   }
   if (Object.keys(out).length === 0) throw new ValidationError("Không có gì để cập nhật");
   return out;
+}
+
+/** PUT /api/admin/settings: một phần cài đặt, chỉ các trường đã biết (shared/settings.ts). */
+export function parseSettingsInput(body: unknown): Partial<MarketSettings> {
+  const r = parseSettingsPatch(body);
+  if (!r.ok) throw new ValidationError(r.error);
+  return r.value;
 }

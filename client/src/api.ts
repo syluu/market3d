@@ -1,4 +1,5 @@
 import { EMPTY_CATALOG, type AppConfig, type Catalog, type MeView } from "../../shared/catalog.ts";
+import { normalizeSettings } from "../../shared/settings.ts";
 import { accessToken } from "./auth.ts";
 
 export class ApiError extends Error {
@@ -49,16 +50,19 @@ export async function getMe(): Promise<MeView | null> {
 
 const CATALOG_KEY = "cho3d.catalog";
 
+/** Bản lưu cũ (trước khi có cài đặt) hoặc server cũ không có `settings`: điền mặc định cho trường thiếu/hỏng. */
+const withSettings = (c: Catalog): Catalog => ({ ...c, settings: normalizeSettings(c.settings) });
+
 /** Catalog từ server; lỗi thì dùng bản lưu lần trước; không có nữa thì chợ rỗng. */
 export async function loadCatalog(): Promise<Catalog> {
   try {
-    const c = await api<Catalog>("/api/stalls", { auth: false });
+    const c = withSettings(await api<Catalog>("/api/stalls", { auth: false }));
     try { localStorage.setItem(CATALOG_KEY, JSON.stringify(c)); } catch { /* bỏ qua */ }
     return c;
   } catch {
     try {
       const saved = localStorage.getItem(CATALOG_KEY);
-      if (saved) return JSON.parse(saved) as Catalog;
+      if (saved) return withSettings(JSON.parse(saved) as Catalog);
     } catch { /* bỏ qua */ }
     return EMPTY_CATALOG;
   }

@@ -1,5 +1,7 @@
 import { MIN_ROWS, STALL_OFFSET_X, STALL_SPACING, type Look } from "./config.ts";
 
+import { DEFAULT_SETTINGS, type PublicSettings } from "./settings.ts";
+
 export { MIN_ROWS };
 
 export const CATEGORIES = [
@@ -78,8 +80,11 @@ export interface CatalogStall {
 export interface CounterItem { productId: number; category: CategoryId; image: string | null }
 
 export interface Catalog {
+  /** Số hàng sạp đang dựng (rowsFor): tối thiểu MIN_ROWS, dài thêm theo ô xa nhất. */
   rows: number;
   stalls: CatalogStall[];
+  /** Cài đặt công khai của chợ (cổng chào…), shared/settings.ts. Đổi cài đặt = catalog đổi → client tải lại. */
+  settings: PublicSettings;
 }
 
 export interface ProductView {
@@ -113,4 +118,4 @@ export interface AppConfig {
   imageBaseUrl: string;
 }
 
-export const EMPTY_CATALOG: Catalog = { rows: MIN_ROWS, stalls: [] };
+export const EMPTY_CATALOG: Catalog = { rows: MIN_ROWS, stalls: [], settings: DEFAULT_SETTINGS };

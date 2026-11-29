@@ -4,12 +4,13 @@ import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { publicRoutes } from "./public.ts";
 import { CatalogStore } from "../catalog.ts";
+import { DEFAULT_SETTINGS } from "../../shared/settings.ts";
 
 /** /api/stalls trả 503 tới khi catalog tải thành công lần đầu (client dùng bản lưu thay vì chợ rỗng). */
 describe("/api/stalls khi catalog chưa sẵn sàng", () => {
   let server: Server, base = "", release: () => void = () => {};
   const store = new CatalogStore(() => new Promise((resolve) => {
-    release = () => resolve({ rows: 13, stalls: [] });
+    release = () => resolve({ rows: 13, stalls: [], settings: DEFAULT_SETTINGS });
   }));
 
   beforeAll(() => {

@@ -100,6 +100,48 @@ describe("/api/admin/stalls: chợ 5 hàng, dài ra / ngắn lại theo từng h
   });
 });
 
+describe("/api/admin/settings", () => {
+  it("401 không token, 403 user thường", async () => {
+    expect((await fetch(base + "/api/admin/settings")).status).toBe(401);
+    expect((await call("GET", "/api/admin/settings", userH)).status).toBe(403);
+    expect((await call("PUT", "/api/admin/settings", userH, { gateTheme: "tet" })).status).toBe(403);
+  });
+
+  it("mặc định; lưu → GET thấy, catalog công khai có ngay (version đổi), lưu một phần giữ phần còn lại", async () => {
+    const g = await (await call("GET", "/api/admin/settings", adminH)).json();
+    expect(g.settings).toEqual({ gateTheme: "default", gateTitle: "CHỢ 3D" });
+    expect(catalog.current.catalog.settings).toEqual(g.settings);
+    const etag = catalog.current.etag;
+
+    const p = await call("PUT", "/api/admin/settings", adminH, { gateTheme: "tet", gateTitle: "  CHỢ TẾT  " });
+    expect(p.status).toBe(200);
+    expect((await p.json()).settings).toEqual({ gateTheme: "tet", gateTitle: "CHỢ TẾT" });
+    expect(catalog.current.catalog.settings).toEqual({ gateTheme: "tet", gateTitle: "CHỢ TẾT" });
+    expect(catalog.current.etag).not.toBe(etag);
+
+    await call("PUT", "/api/admin/settings", adminH, { gateTheme: "midautumn" });
+    expect((await (await call("GET", "/api/admin/settings", adminH)).json()).settings).toEqual({ gateTheme: "midautumn", gateTitle: "CHỢ TẾT" });
+    const [row] = await db.sql`select updated_by from market_settings where key = 'gate_theme'`;
+    expect(row.updated_by).toBe(ADMIN);
+  });
+
+  it("400: chủ đề lạ, tên quá dài, NUL, trường lạ, body rỗng; không ghi gì", async () => {
+    const before = catalog.current.catalog.settings;
+    for (const body of [{ gateTheme: "halloween" }, { gateTitle: "x".repeat(41) }, { gateTitle: "A\u0000B" }, { gateTitle: "OK", hack: 1 }, {}]) {
+      const r = await call("PUT", "/api/admin/settings", adminH, body);
+      expect(r.status).toBe(400);
+      expect(typeof (await r.json()).error).toBe("string");
+    }
+    expect(catalog.current.catalog.settings).toEqual(before);
+  });
+
+  it("giá trị hỏng trong DB (sửa tay) → mặc định, không lỗi", async () => {
+    await db.sql`update market_settings set value = '"không-có"'::jsonb where key = 'gate_theme'`;
+    expect((await (await call("GET", "/api/admin/settings", adminH)).json()).settings.gateTheme).toBe("default");
+    await call("PUT", "/api/admin/settings", adminH, { gateTheme: "default", gateTitle: "CHỢ 3D" });
+  });
+});
+
 describe("/api/admin/users", () => {
   it("liệt kê, cấp admin, không tự khóa mình", async () => {
     await call("GET", "/api/admin/stalls", userH); // tạo user khach@x.vn

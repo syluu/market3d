@@ -6,7 +6,8 @@ import type { Sql } from "../db/index.ts";
 import { AOI_LIMITS, aoiSettings, updateAoiSettings } from "../aoiSettings.ts";
 import { createStall, deleteStall, listStalls, updateStall } from "../admin/stalls.ts";
 import { listUsers, updateUser } from "../admin/users.ts";
-import { parseId, parseStallInput, parseUserPatch, parseUuid, ValidationError } from "../validate.ts";
+import { parseId, parseSettingsInput, parseStallInput, parseUserPatch, parseUuid, ValidationError } from "../validate.ts";
+import { loadSettings, saveSettings } from "../settings.ts";
 import { handle } from "./handle.ts";
 import { adminOrderRoutes } from "./orders.ts";
 import { PENDING_BUCKET, PUBLIC_BUCKET, type ImageStore } from "../imageStore.ts";
@@ -85,6 +86,16 @@ export function adminApiRoutes(app: Application, d: AdminDeps) {
     if (!result.ok) throw new ValidationError(result.error);
     console.log(`[admin] AOI → ${JSON.stringify(result.settings)}`);
     res.json(await aoiStatus());
+  }));
+
+  // Cài đặt chung của chợ (cổng chào…; sân khấu sau này): lưu DB, phần công khai đi theo catalog → mọi người thấy sau ~1 s.
+  r.get("/settings", handle(async (_req, res) => { res.json({ settings: await loadSettings(d.sql) }); }));
+  r.put("/settings", handle(async (req, res) => {
+    const patch = parseSettingsInput(req.body);
+    const settings = await saveSettings(d.sql, patch, (req as AuthedRequest).user.id);
+    console.log(`[admin] Cài đặt chợ → ${JSON.stringify(patch)}`);
+    await changed();
+    res.json({ settings });
   }));
 
   adminBannerRoutes(r, { sql: d.sql, catalog: d.catalog, images: d.images ?? null, imageBase: d.imageBase ?? "" });

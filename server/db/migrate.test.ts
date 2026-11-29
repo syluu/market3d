@@ -10,7 +10,7 @@ describe("migrate", () => {
   it("tạo đủ bảng và không chạy lại lần hai", async () => {
     const tables = await db.sql<{ table_name: string }[]>`
       select table_name from information_schema.tables where table_schema = current_schema() order by table_name`;
-    expect(tables.map((t) => t.table_name)).toEqual(["order_items", "orders", "products", "schema_migrations", "stalls", "users"]);
+    expect(tables.map((t) => t.table_name)).toEqual(["market_settings", "order_items", "orders", "products", "schema_migrations", "stalls", "users"]);
     expect(await migrate(db.sql)).toEqual([]);
   });
 

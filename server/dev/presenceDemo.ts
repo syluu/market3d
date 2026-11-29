@@ -8,14 +8,20 @@
  * người ngồi tĩnh, nhãn "Cô Năm · Chủ sạp" không có "(vắng)". Có thể chạy `npm run bots` vào server này để đo băng thông.
  * Đồ trên quầy có ảnh giả (SVG do chính server này vẽ ở /api/demo-img/…) để xem thẻ ảnh sản phẩm, bảng menu, banner;
  * một ảnh cố ý lỗi 404 (sạp B01) để thấy thẻ đó không hiện và được thử lại sau 60 s.
+ *
+ * Số sạp và cổng chào (để xem chợ 10 / 12+ sạp và 4 chủ đề cổng):
+ *   DEMO_STALLS=12 GATE_THEME=tet GATE_TITLE="CHỢ TẾT" npm run demo:presence
+ *   curl 'http://localhost:2567/api/demo/set?stalls=12&theme=christmas&title=CH%E1%BB%A2%203D'   → đổi lúc đang chạy
+ * (sạp thêm vào lấy ô trống nhỏ nhất như admin "+ Thêm sạp"; mọi tab đang mở thấy thay đổi sau ~1 s, như admin sửa).
  */
 import { Client } from "@colyseus/sdk";
 import { ROOM_NAME, SELLER_PING_MS, SERVER_PORT, type Look } from "../../shared/config.ts";
-import type { Catalog, CategoryId, CounterItem } from "../../shared/catalog.ts";
+import { rowsForStalls, type Catalog, type CatalogStall, type CategoryId, type CounterItem } from "../../shared/catalog.ts";
+import { DEFAULT_SETTINGS, parseSettingsPatch } from "../../shared/settings.ts";
 import { apiFallbacks, publicRoutes } from "../api/public.ts";
 import { CatalogStore } from "../catalog.ts";
 import { startRoomServer } from "../test/roomServer.ts";
-import { sellerPing } from "../world.ts";
+import { catalogChanged, sellerPing, setRows } from "../world.ts";
 
 const LOOK_A: Look = { hairStyle: 1, hairColor: 2, skin: 1, topType: 1, topColor: 10, pattern: 4, patternColor: 0, bottomType: 0, bottomColor: 8, shoeColor: 3 };
 const LOOK_C: Look = { hairStyle: 4, hairColor: 0, skin: 3, topType: 0, topColor: 5, pattern: 1, patternColor: 0, bottomType: 1, bottomColor: 1, shoeColor: 1 };
@@ -25,9 +31,7 @@ let nextId = 100;
 const goods = (...list: [CategoryId, string | null][]): CounterItem[] =>
   list.map(([category, label]) => ({ productId: nextId++, category, image: label === null ? null : `/api/demo-img/${label}.webp` }));
 
-const catalog: Catalog = {
-  rows: 12,
-  stalls: [
+const BASE_STALLS: CatalogStall[] = [
     { id: 1, slot: 0, name: "SẠP CHỊ BA", awningColor: 0, seller: { name: "Chị Ba", look: LOOK_A }, bannerUrl: "/api/demo-img/banner-1.webp",
       counter: goods(["phone", "phone-1"], ["headphones", "tai-nghe"], ["laptop", "laptop"], ["drink", "tra-sua"], ["food", "burger"]), version: 1 },
     { id: 2, slot: 1, name: "SẠP BOT B", awningColor: 1, seller: { name: "Bot B", look: null }, bannerUrl: null,
@@ -38,8 +42,31 @@ const catalog: Catalog = {
       counter: goods(["laptop", "laptop-2"], ["headphones", "loa"]), version: 1 },
     { id: 5, slot: 5, name: "SẠP CÔ NĂM", awningColor: 5, seller: { name: "Cô Năm", look: LOOK_A }, bannerUrl: null,
       counter: goods(["drink", "nuoc-cam"], ["food", "banh-bao"]), version: 1 },
-  ],
-};
+];
+
+const FILLER_NAMES = ["SẠP ĐỒ CHƠI", "TRÀ SỮA MÂY", "PHỤ KIỆN SỐ", "BÁNH NGỌT", "THỜI TRANG", "CÀ PHÊ SÁNG", "SÁCH CŨ", "LAPTOP XỊN"];
+const FILLER_GOODS: CategoryId[][] = [["toy", "other"], ["drink", "food"], ["headphones", "phone"], ["food", "drink"], ["clothing"], ["drink"], ["other"], ["laptop", "headphones"]];
+
+/** n sạp: 5 sạp mẫu ở trên, thêm sạp phụ ở các ô trống nhỏ nhất (như admin bấm "+ Thêm sạp"), bớt thì bỏ sạp có ô lớn nhất. */
+function demoStalls(n: number): CatalogStall[] {
+  const list = [...BASE_STALLS].sort((a, b) => a.slot - b.slot).slice(0, Math.max(0, n));
+  const used = new Set(list.map((s) => s.slot));
+  for (let i = 0, slot = 0; list.length < n; i++) {
+    while (used.has(slot)) slot++;
+    used.add(slot);
+    list.push({ id: 1000 + slot, slot, name: FILLER_NAMES[i % FILLER_NAMES.length], awningColor: (slot * 5) % 6, seller: null, bannerUrl: null,
+      counter: goods(...FILLER_GOODS[i % FILLER_GOODS.length].map((c) => [c, null] as [CategoryId, null])), version: 1 });
+  }
+  return list.sort((a, b) => a.slot - b.slot);
+}
+
+const envSettings = parseSettingsPatch({
+  ...(process.env.GATE_THEME ? { gateTheme: process.env.GATE_THEME } : {}),
+  ...(process.env.GATE_TITLE ? { gateTitle: process.env.GATE_TITLE } : {}),
+});
+let stalls = demoStalls(Number(process.env.DEMO_STALLS ?? BASE_STALLS.length));
+let settings = { ...DEFAULT_SETTINGS, ...(envSettings.ok ? envSettings.value : {}) };
+const currentCatalog = (): Catalog => ({ rows: rowsForStalls(stalls), stalls, settings });
 
 /** Ảnh giả: SVG vuông (hoặc 2:1 cho banner) màu theo tên, kèm tên. Chỉ cho demo; "loi-404" trả 404. */
 function demoImage(file: string): { type: string; body: string } | null {
@@ -59,7 +86,9 @@ function demoImage(file: string): { type: string; body: string } | null {
   return { type: "image/svg+xml", body };
 }
 
-const store = new CatalogStore(async () => catalog);
+const store = new CatalogStore(async () => currentCatalog());
+// Như server/index.ts: catalog đổi → vùng đi theo số hàng mới, báo room (client tải lại /api/stalls).
+store.onChange((c) => { setRows(c.rows); catalogChanged(); });
 await store.start();
 await startRoomServer({
   port: Number(process.env.PORT ?? SERVER_PORT),
@@ -77,6 +106,17 @@ await startRoomServer({
       res.setHeader("Access-Control-Allow-Origin", "*");
       res.setHeader("Cache-Control", "public, max-age=3600");
       res.send(img.body);
+    });
+    // Chỉ cho demo trên máy dev: đổi số sạp / chủ đề / tên cổng lúc đang chạy.
+    app.get("/api/demo/set", async (req, res) => {
+      const q = req.query as Record<string, string | undefined>;
+      if (q.stalls !== undefined) stalls = demoStalls(Math.min(60, Math.max(0, Number(q.stalls) || 0)));
+      const patch = parseSettingsPatch({
+        ...(q.theme !== undefined ? { gateTheme: q.theme } : {}), ...(q.title !== undefined ? { gateTitle: q.title } : {}),
+      });
+      if (patch.ok) settings = { ...settings, ...patch.value };
+      await store.reload();
+      res.json({ rows: store.current.catalog.rows, stalls: stalls.length, settings });
     });
     publicRoutes(app, { auth: null, catalog: store, sql: null, config: { supabaseUrl: "", supabaseAnonKey: "", imageBaseUrl: "" } });
     apiFallbacks(app);

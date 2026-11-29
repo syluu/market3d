@@ -6,6 +6,8 @@ import {
 } from "../shared/catalog.ts";
 import type { Sql } from "./db/index.ts";
 import type { StallOwner } from "./world.ts";
+import { loadSettings } from "./settings.ts";
+import { publicSettings } from "../shared/settings.ts";
 
 interface StallRow {
   id: number; slot: number; name: string; awning_color: number; banner_path: string | null;
@@ -51,6 +53,7 @@ export async function loadCatalogAndOwners(sql: Sql, imageBase: string): Promise
     list.push({ productId: it.id, category: it.category, image: it.image });
     counters.set(it.stall_id, list);
   }
+  const settings = publicSettings(await loadSettings(sql));
   const maxSlot = rows.length ? rows[rows.length - 1].slot : -1;
   const owners = new Map<number, StallOwner>();
   for (const r of rows) if (r.seller_id) owners.set(r.id, { slot: r.slot, userId: r.seller_id });
@@ -58,6 +61,7 @@ export async function loadCatalogAndOwners(sql: Sql, imageBase: string): Promise
     catalog: {
       rows: rowsFor(maxSlot),
       stalls: rows.map((r) => toStall(r, imageBase, counters.get(r.id) ?? [])),
+      settings,
     },
     owners,
   };

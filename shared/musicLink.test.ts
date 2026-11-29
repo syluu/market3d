@@ -32,6 +32,9 @@ describe("parseYouTubeId", () => {
   it("chọn cách phát: YouTube → trình phát YouTube, còn lại → <audio>", () => {
     expect(musicSource(`https://youtu.be/${ID}`)).toEqual({ kind: "youtube", id: ID });
     expect(musicSource("https://cdn.example.com/a.mp3")).toEqual({ kind: "audio", url: "https://cdn.example.com/a.mp3" });
+    const track = "stage-audio/0b7a3c1e-1234-4abc-8def-0123456789ab.mp3";
+    expect(musicSource(track, "https://x.supabase.co/storage/v1/object/public/public-images/"))
+      .toEqual({ kind: "audio", url: `https://x.supabase.co/storage/v1/object/public/public-images/${track}`, track: true });
   });
 });
 

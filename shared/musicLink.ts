@@ -2,8 +2,11 @@
  * Link nhạc sân khấu: link YouTube (phát bằng trình phát nhúng chính thức — YouTube IFrame Player API) hoặc link trỏ
  * thẳng tới file âm thanh (…/bai-hat.mp3, phát bằng thẻ <audio>). Link trang nghe nhạc khác (Zing MP3, NhacCuaTui,
  * Spotify…) là trang HTML, trình duyệt không phát được → báo lỗi rõ ràng từ trang admin và server cũng không nhận.
+ * Ngoài link, cài đặt còn có thể trỏ tới một bài trong thư viện nhạc đã upload (`stage-audio/{uuid}.mp3`, shared/stageAudio.ts).
  * Hàm thuần, dùng chung cho server (kiểm tra cài đặt), trang admin và client trong chợ.
  */
+
+import { isStageAudioPath } from "./stageAudio.ts";
 
 /** Mã video YouTube: đúng 11 ký tự [A-Za-z0-9_-]. */
 export const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
@@ -36,10 +39,15 @@ export function parseYouTubeId(raw: string): string | null {
 /** Dạng chuẩn để lưu: https://www.youtube.com/watch?v=ID (bỏ si=, list=, t=… — đổi cách viết cùng một video không phát lại). */
 export const youTubeWatchUrl = (id: string) => `https://www.youtube.com/watch?v=${id}`;
 
-export type MusicSource = { kind: "youtube"; id: string } | { kind: "audio"; url: string };
+/** `track`: bài trong thư viện nhạc của chợ (file đã upload lên bucket của mình, có CORS). */
+export type MusicSource = { kind: "youtube"; id: string } | { kind: "audio"; url: string; track?: boolean };
 
-/** Phát bằng gì: link YouTube có mã video → trình phát YouTube; còn lại → <audio>. */
-export function musicSource(url: string): MusicSource {
+/**
+ * Phát bằng gì: bài trong thư viện (`stage-audio/…`) → <audio> với URL = imageBase + đường dẫn; link YouTube có mã video
+ * → trình phát YouTube; còn lại → <audio>.
+ */
+export function musicSource(url: string, imageBase = ""): MusicSource {
+  if (isStageAudioPath(url)) return { kind: "audio", url: imageBase + url, track: true };
   const id = parseYouTubeId(url);
   return id ? { kind: "youtube", id } : { kind: "audio", url };
 }

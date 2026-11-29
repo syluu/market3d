@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_EFFECTS, DEFAULT_SETTINGS, DEFAULT_STAGE_MUSIC, GATE_THEMES, GATE_TITLE_MAX, STAGE_SLIDES_MAX, STAGE_URL_MAX,
-  normalizeSettings, parseSettingsPatch, publicSettings, resolveStageMusic,
+  mergeTrackEdits, normalizeSettings, parseSettingsPatch, publicSettings, resolveStageMusic, stageMusicTrackProblem,
 } from "./settings.ts";
+import { STAGE_AUDIO_MAX_BYTES, STAGE_TRACKS_MAX } from "./stageAudio.ts";
 
 describe("parseSettingsPatch", () => {
   it("nhận một phần cài đặt, chuẩn hóa tên cổng (khoảng trắng, NFC)", () => {
@@ -38,9 +39,12 @@ describe("normalizeSettings / publicSettings", () => {
     expect(normalizeSettings(undefined)).toEqual(DEFAULT_SETTINGS);
     expect(normalizeSettings({ gateTheme: "christmas", gateTitle: "" })).toEqual({ ...DEFAULT_SETTINGS, gateTheme: "christmas" });
   });
-  it("phần công khai có chủ đề và tên cổng", () => {
-    const all = { ...DEFAULT_SETTINGS, gateTheme: "tet" as const, gateTitle: "X" };
-    expect(publicSettings(all)).toEqual(all);
+  it("phần công khai có chủ đề và tên cổng; không có thư viện nhạc", () => {
+    const track = { path: "stage-audio/0b7a3c1e-1234-4abc-8def-0123456789ab.mp3", title: "Bài A", size: 10 };
+    const all = { ...DEFAULT_SETTINGS, gateTheme: "tet" as const, gateTitle: "X", stageTracks: [track] };
+    const { stageTracks: _, ...rest } = all;
+    expect(publicSettings(all)).toEqual(rest);
+    expect(normalizeSettings(publicSettings(all)).stageTracks).toEqual([]);
   });
 });
 
@@ -138,6 +142,53 @@ describe("cài đặt sân khấu: nhạc", () => {
   it("giá trị hỏng (catalog cũ) → mặc định", () => {
     expect(normalizeSettings({ stageMusic: { url: "ftp://x" }, stageSlides: [{}], stageSlideSeconds: 0 }))
       .toEqual(DEFAULT_SETTINGS);
+  });
+});
+
+describe("cài đặt sân khấu: thư viện nhạc", () => {
+  const P = (i: number) => `stage-audio/${i}b7a3c1e-1234-4abc-8def-0123456789ab.mp3`;
+  const tr = (i: number, extra = {}) => ({ path: P(i), title: `Bài ${i}`, size: 1000 + i, ...extra });
+
+  it("nhận mảng bài (tên chuẩn hóa, độ dài làm tròn 0.1 s, không bắt buộc)", () => {
+    expect(parseSettingsPatch({ stageTracks: [{ ...tr(1), title: "  Lạc   trôi " }, tr(2, { durationSec: 215.345 })] }))
+      .toEqual({ ok: true, value: { stageTracks: [{ ...tr(1), title: "Lạc trôi" }, tr(2, { durationSec: 215.3 })] } });
+    expect(parseSettingsPatch({ stageTracks: [] })).toEqual({ ok: true, value: { stageTracks: [] } });
+  });
+
+  it("từ chối: không phải mảng, quá số bài, trùng, đường dẫn lạ, tên rỗng / quá dài, cỡ sai, trường lạ", () => {
+    for (const stageTracks of [
+      {}, Array.from({ length: STAGE_TRACKS_MAX + 1 }, (_, i) => tr(i)), [tr(1), tr(1)],
+      [{ ...tr(1), path: "stage-audio/x.mp3" }], [{ ...tr(1), path: "https://x.co/a.mp3" }], [{ ...tr(1), path: P(1).replace(".mp3", ".flac") }],
+      [{ ...tr(1), title: "  " }], [{ ...tr(1), title: "a".repeat(81) }], [{ ...tr(1), title: "A\u202eB" }],
+      [{ ...tr(1), size: -1 }], [{ ...tr(1), size: STAGE_AUDIO_MAX_BYTES + 1 }], [{ ...tr(1), size: 1.5 }],
+      [{ ...tr(1), durationSec: -3 }], [{ ...tr(1), url: "x" }],
+    ]) {
+      expect(parseSettingsPatch({ stageTracks }).ok, JSON.stringify(stageTracks).slice(0, 80)).toBe(false);
+    }
+  });
+
+  it("nhạc trỏ tới bài trong thư viện: lưu nguyên đường dẫn; đường dẫn lạ không phải URL thì từ chối", () => {
+    expect(parseSettingsPatch({ stageMusic: { url: P(1), playing: true } }))
+      .toEqual({ ok: true, value: { stageMusic: { url: P(1), playing: true, startedAt: null, volume: 0.8 } } });
+    for (const url of ["stage-audio/x.mp3", "stage/0b7a3c1e-1234-4abc-8def-0123456789ab.webp", "/stage-audio/a.mp3"]) {
+      expect(parseSettingsPatch({ stageMusic: { url, playing: true } }).ok, url).toBe(false);
+    }
+  });
+
+  it("stageMusicTrackProblem: bài đang chọn phải còn trong thư viện (kể cả khi tắt); link thường thì thôi", () => {
+    const m = { ...DEFAULT_STAGE_MUSIC, url: P(1), playing: true };
+    expect(stageMusicTrackProblem(m, [tr(1)])).toBeNull();
+    expect(stageMusicTrackProblem(m, [tr(2)])).toMatch(/thư viện/);
+    expect(stageMusicTrackProblem({ ...m, playing: false }, [])).toMatch(/thư viện/);
+    expect(stageMusicTrackProblem({ ...m, url: "https://x.co/a.mp3" }, [])).toBeNull();
+    expect(stageMusicTrackProblem(DEFAULT_STAGE_MUSIC, [])).toBeNull();
+  });
+
+  it("mergeTrackEdits: đổi tên / sắp xếp / xóa được; thêm bài mới thì không; cỡ / độ dài lấy từ bản đã lưu", () => {
+    const saved = [tr(1, { durationSec: 60 }), tr(2), tr(3)];
+    expect(mergeTrackEdits(saved, [{ ...tr(3), size: 1 }, { ...tr(1), title: "Mới" }]))
+      .toEqual({ ok: true, value: [tr(3), { ...tr(1, { durationSec: 60 }), title: "Mới" }] });
+    expect(mergeTrackEdits(saved, [tr(4)])).toMatchObject({ ok: false });
   });
 });
 

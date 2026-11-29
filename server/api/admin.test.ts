@@ -7,6 +7,7 @@ import { apiFallbacks } from "./public.ts";
 import { Auth } from "../auth.ts";
 import { CatalogStore, loadCatalog } from "../catalog.ts";
 import { aoiSettings } from "../aoiSettings.ts";
+import { publicSettings } from "../../shared/settings.ts";
 import { createTestDb, type TestDb } from "../test/db.ts";
 import { createTestSigner, TEST_ISSUER, type TestSigner } from "../test/jwt.ts";
 
@@ -110,7 +111,7 @@ describe("/api/admin/settings", () => {
   it("mặc định; lưu → GET thấy, catalog công khai có ngay (version đổi), lưu một phần giữ phần còn lại", async () => {
     const g = await (await call("GET", "/api/admin/settings", adminH)).json();
     expect(g.settings).toMatchObject({ gateTheme: "default", gateTitle: "CHỢ 3D" });
-    expect(catalog.current.catalog.settings).toEqual(g.settings);
+    expect(catalog.current.catalog.settings).toEqual(publicSettings(g.settings)); // thư viện nhạc không công khai
     const etag = catalog.current.etag;
 
     const p = await call("PUT", "/api/admin/settings", adminH, { gateTheme: "tet", gateTitle: "  CHỢ TẾT  " });

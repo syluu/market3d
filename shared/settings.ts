@@ -11,6 +11,11 @@
  */
 
 import { musicLinkProblem, parseYouTubeId, youTubeWatchUrl } from "./musicLink.ts";
+import {
+  isStageAudioPath, STAGE_AUDIO_MAX_BYTES, STAGE_TRACK_DURATION_MAX, STAGE_TRACK_TITLE_MAX, STAGE_TRACKS_MAX, type StageTrack,
+} from "./stageAudio.ts";
+
+export type { StageTrack } from "./stageAudio.ts";
 
 export const GATE_THEMES = [
   { id: "default", label: "Mặc định" },
@@ -44,10 +49,12 @@ export interface StageSlide {
 
 /**
  * Nhạc sân khấu: admin dán URL (video YouTube — lưu dạng https://www.youtube.com/watch?v=ID — hoặc link trực tiếp tới
- * file âm thanh) rồi bật/tắt. Link trang Zing MP3, NhacCuaTui, Spotify… bị từ chối (shared/musicLink.ts). `startedAt` do SERVER đặt lúc bật (ISO) — mọi client
- * phát cùng vị trí (giờ server − startedAt) và cùng nhịp hiệu ứng; tắt thì null.
+ * file âm thanh) hoặc chọn một bài trong thư viện đã upload (`url` = đường dẫn `stage-audio/{uuid}.mp3`, phải có trong
+ * `stageTracks`) rồi bật/tắt. Link trang Zing MP3, NhacCuaTui, Spotify… bị từ chối (shared/musicLink.ts). `startedAt` do SERVER
+ * đặt lúc bật (ISO) — mọi client phát cùng vị trí (giờ server − startedAt) và cùng nhịp hiệu ứng; tắt thì null.
  */
 export interface StageMusic {
+  /** Link http/https, hoặc đường dẫn bài trong thư viện (`stage-audio/…`), hoặc null. */
   url: string | null;
   playing: boolean;
   startedAt: string | null;
@@ -102,6 +109,8 @@ export interface MarketSettings {
   /** Mỗi slide hiện chừng này giây. */
   stageSlideSeconds: number;
   stageMusic: StageMusic;
+  /** Thư viện nhạc đã upload (tối đa STAGE_TRACKS_MAX). Chỉ admin cần (không gửi trong catalog). */
+  stageTracks: StageTrack[];
   avatarStyle: AvatarStyle;
   effects: Effects;
 }
@@ -110,12 +119,12 @@ export const DEFAULT_STAGE_MUSIC: StageMusic = { url: null, playing: false, star
 
 export const DEFAULT_SETTINGS: MarketSettings = {
   gateTheme: "default", gateTitle: "CHỢ 3D",
-  stageSlides: [], stageSlideSeconds: STAGE_SLIDE_SECONDS.default, stageMusic: DEFAULT_STAGE_MUSIC,
+  stageSlides: [], stageSlideSeconds: STAGE_SLIDE_SECONDS.default, stageMusic: DEFAULT_STAGE_MUSIC, stageTracks: [],
   avatarStyle: "chibi", effects: DEFAULT_EFFECTS,
 };
 
-/** Phần gửi cho mọi người (trong catalog). Cài đặt không công khai (nếu sau này có) bị bỏ ra. */
-export type PublicSettings = MarketSettings;
+/** Phần gửi cho mọi người (trong catalog): bỏ các cài đặt không công khai (thư viện nhạc). */
+export type PublicSettings = Omit<MarketSettings, "stageTracks">;
 
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -216,7 +225,8 @@ function parseMusic(v: unknown): ParseResult<StageMusic> {
   const bad = onlyKeys(v, ["url", "playing", "startedAt", "volume"], "Nhạc sân khấu");
   if (bad) return { ok: false, error: bad };
   let url: string | null = null;
-  if (v.url !== undefined && v.url !== null && v.url !== "") {
+  if (isStageAudioPath(v.url)) url = v.url; // bài trong thư viện (có trong stageTracks: kiểm tra ở stageMusicTrackProblem)
+  else if (v.url !== undefined && v.url !== null && v.url !== "") {
     const u = parseHttpUrl(v.url, "Link nhạc");
     if (!u.ok) return u;
     const problem = musicLinkProblem(u.value);
@@ -237,6 +247,64 @@ function parseMusic(v: unknown): ParseResult<StageMusic> {
     startedAt = new Date(ms).toISOString();
   }
   return { ok: true, value: { url, playing, startedAt: playing ? startedAt : null, volume: Math.round(volume * 100) / 100 } };
+}
+
+function parseTrack(v: unknown, i: number): ParseResult<StageTrack> {
+  const what = `Bài ${i + 1} trong thư viện nhạc`;
+  if (!isObj(v)) return { ok: false, error: `${what} không hợp lệ` };
+  const bad = onlyKeys(v, ["path", "title", "size", "durationSec"], what);
+  if (bad) return { ok: false, error: bad };
+  if (!isStageAudioPath(v.path)) return { ok: false, error: `${what}: đường dẫn file không hợp lệ` };
+  const title = parseLine(v.title, `${what}: tên bài`, STAGE_TRACK_TITLE_MAX);
+  if (!title.ok) return title;
+  if (!title.value) return { ok: false, error: `${what}: tên bài không được để trống` };
+  const size = v.size;
+  if (typeof size !== "number" || !Number.isInteger(size) || size < 0 || size > STAGE_AUDIO_MAX_BYTES) {
+    return { ok: false, error: `${what}: cỡ file không hợp lệ` };
+  }
+  const out: StageTrack = { path: v.path, title: title.value, size };
+  if (v.durationSec !== undefined && v.durationSec !== null) {
+    const d = v.durationSec;
+    if (typeof d !== "number" || !Number.isFinite(d) || d < 0 || d > STAGE_TRACK_DURATION_MAX) return { ok: false, error: `${what}: độ dài bài không hợp lệ` };
+    out.durationSec = Math.round(d * 10) / 10;
+  }
+  return { ok: true, value: out };
+}
+
+function parseTracks(v: unknown): ParseResult<StageTrack[]> {
+  if (!Array.isArray(v)) return { ok: false, error: "Thư viện nhạc phải là mảng" };
+  if (v.length > STAGE_TRACKS_MAX) return { ok: false, error: `Thư viện nhạc tối đa ${STAGE_TRACKS_MAX} bài` };
+  const out: StageTrack[] = [];
+  for (const [i, x] of v.entries()) {
+    const r = parseTrack(x, i);
+    if (!r.ok) return r;
+    if (out.some((t) => t.path === r.value.path)) return { ok: false, error: `Bài ${i + 1} trong thư viện nhạc bị trùng` };
+    out.push(r.value);
+  }
+  return { ok: true, value: out };
+}
+
+/**
+ * Nhạc trỏ tới bài trong thư viện thì bài đó phải còn trong thư viện (cả khi đang tắt nhạc: link vẫn hiện cho admin và
+ * file phải còn để bật lại). Xóa bài đang chọn → trang admin gửi kèm nhạc tắt + url null trong cùng một lần lưu.
+ */
+export function stageMusicTrackProblem(music: StageMusic, tracks: StageTrack[]): string | null {
+  if (!isStageAudioPath(music.url) || tracks.some((t) => t.path === music.url)) return null;
+  return "Bài nhạc đang chọn không có trong thư viện nhạc (đã bị xóa?). Chọn bài khác hoặc tắt nhạc.";
+}
+
+/**
+ * PUT /api/admin/settings với stageTracks: chỉ được đổi tên, sắp xếp, xóa bài — bài mới chỉ vào thư viện qua bước xác nhận
+ * upload (server đo cỡ file). Đường dẫn chưa có trong thư viện → lỗi; cỡ file / độ dài lấy lại từ bản đã lưu.
+ */
+export function mergeTrackEdits(saved: StageTrack[], next: StageTrack[]): ParseResult<StageTrack[]> {
+  const out: StageTrack[] = [];
+  for (const t of next) {
+    const old = saved.find((s) => s.path === t.path);
+    if (!old) return { ok: false, error: "Thư viện nhạc: chỉ thêm bài bằng cách tải file lên" };
+    out.push({ ...old, title: t.title });
+  }
+  return { ok: true, value: out };
 }
 
 /**
@@ -284,6 +352,7 @@ export const SETTING_FIELDS: { [K in keyof MarketSettings]: FieldDef<K> } = {
   stageSlides: { key: "stage_slides", public: true, parse: parseSlides },
   stageSlideSeconds: { key: "stage_slide_seconds", public: true, parse: parseSlideSeconds },
   stageMusic: { key: "stage_music", public: true, parse: parseMusic },
+  stageTracks: { key: "stage_tracks", public: false, parse: parseTracks },
   avatarStyle: { key: "avatar_style", public: true, parse: parseAvatarStyle },
   effects: { key: "effects", public: true, parse: parseEffects },
 };
@@ -309,14 +378,17 @@ export function parseSettingsPatch(body: unknown): ParseResult<Partial<MarketSet
   return { ok: true, value: out as Partial<MarketSettings> };
 }
 
-/** Giữ lại phần công khai. */
+/** Giữ lại phần công khai (bỏ thư viện nhạc). */
 export function publicSettings(s: MarketSettings): PublicSettings {
   const out: Partial<Record<keyof MarketSettings, unknown>> = {};
   for (const k of SETTING_NAMES) if (SETTING_FIELDS[k].public) out[k] = s[k];
   return out as PublicSettings;
 }
 
-/** Đọc settings từ dữ liệu không tin cậy (catalog cũ trong localStorage, server cũ): trường thiếu/hỏng → mặc định. */
+/**
+ * Đọc settings từ dữ liệu không tin cậy (catalog cũ trong localStorage, server cũ): trường thiếu/hỏng → mặc định.
+ * (Catalog không có stageTracks → [] — client trong chợ không cần thư viện, chỉ cần stageMusic.url.)
+ */
 export function normalizeSettings(v: unknown): MarketSettings {
   const src = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
   const out = { ...DEFAULT_SETTINGS } as Record<keyof MarketSettings, unknown>;

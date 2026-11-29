@@ -57,8 +57,18 @@ export function lanternPositions(s: SlotLike): [number, number, number][] {
   return [-1.2, 1.2].map((dz) => [stallFront(s) + s.side * 0.4, 2.3, s.z + dz]);
 }
 
-/** Camera đi theo sau lưng người chơi (main.ts): lùi 7.5 m, cao 4.4 m. */
+/**
+ * Camera đi theo sau lưng người chơi (main.ts): lùi 7.5 m, cao 4.4 m, nhìn vào điểm 3 m trước mặt.
+ * Người bán ngồi trong sạp cũng dùng camera này (kéo để xoay như khi đứng).
+ */
 export const FOLLOW_CAM = { back: 7.5, height: 4.4 };
+
+/**
+ * Hướng camera mặc định khi vừa ngồi vào sạp ở x: sau lưng người ngồi, nhìn cùng hướng với họ (ra lối đi).
+ * Sạp không có vách sau và mái cao dần về phía sau, nên từ đó vẫn thấy người ngồi và cả lối đi.
+ * Quy ước như main.ts: hướng nhìn = (sin yaw, cos yaw).
+ */
+export const seatedCamYaw = (x: number) => (x < 0 ? Math.PI / 2 : -Math.PI / 2);
 
 /** Nhãn tên dạng sprite (labels.ts): cao 0.42 m; tâm nhãn người đứng ở 2.25 m. */
 export const LABEL_H = 0.42;

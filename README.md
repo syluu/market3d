@@ -165,7 +165,7 @@ Người bán đăng nhập Google bằng đúng email mà admin đã gán cho s
 
 ### Người bán trong chợ
 
-- **Ngồi vào sạp:** người bán đứng cách mép trước quầy sạp mình ≤ 3 m thì thấy nút **Ngồi vào sạp (E)**. Bấm nút hoặc phím E: nhân vật ngồi lên ghế sau quầy, quay mặt ra lối đi, camera chuyển ra lối đi nhìn vào. Bấm phím di chuyển, chạm mặt đất hoặc E lần nữa để đứng dậy ở mép lối đi trước sạp. Đang ngồi vẫn chat và bấm món trên quầy được.
+- **Ngồi vào sạp:** người bán đứng cách mép trước quầy sạp mình ≤ 3 m thì thấy nút **Ngồi vào sạp (E)**. Bấm nút hoặc phím E: nhân vật ngồi lên ghế sau quầy, quay mặt ra lối đi; camera ra sau lưng người bán, nhìn qua vai ra lối đi (sạp không có vách sau, mái cao dần về phía sau nên vẫn thấy người ngồi). Đang ngồi, camera điều khiển y như khi đứng: kéo để xoay quanh nhân vật (nhìn khách xung quanh, nhìn lại sạp mình từ lối đi). Kéo (hay vuốt, kể cả vuốt dọc) không làm đứng dậy; bấm phím di chuyển, chạm/nhấp mặt đất hoặc E lần nữa mới đứng dậy ở mép lối đi trước sạp, và camera giữ nguyên hướng. Đang ngồi vẫn chat và bấm món trên quầy được.
 - **Server quyết định vị trí:** client chỉ gửi `sit`/`stand`. Server kiểm tra sạp có đúng của người gửi không (theo catalog mới nhất) và khoảng cách ≤ 3.5 m, rồi tự đặt ghế (ngoài vùng đi được) và gửi `correct` kèm tư thế. Khi đang ngồi, server bỏ qua `move`.
 - **Người khác thấy gì** (`presence`, gửi cho mọi người, vài byte mỗi lần đổi):
 

@@ -17,7 +17,7 @@ import { stockOf } from "./stockCache.ts";
 import { StallDetailCache } from "./stallData.ts";
 import { BannerManager } from "./banners.ts";
 import { CounterCards } from "./counterCards.ts";
-import { FOLLOW_CAM, SEATED_LABEL_Y, labelYUnderSign } from "./stallLayout.ts";
+import { FOLLOW_CAM, SEATED_LABEL_Y, labelYUnderSign, seatedCamYaw } from "./stallLayout.ts";
 import { onUiLockChange, uiLocked } from "./uiLock.ts";
 import { SIT_RANGE, counterFrontMid, seatYawForX } from "../../shared/seat.ts";
 import { SellerSeats, seatPlan, sellerLabel } from "./sellerSeats.ts";
@@ -170,6 +170,9 @@ let lastCorrectT = 0;
 const MOVE_KEYS = ["w", "s", "a", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"];
 
 function setSitting(v: boolean) {
+  // Vừa ngồi xuống: camera ra sau lưng người bán, nhìn qua vai ra lối đi (thấy khách qua lại).
+  // Sau đó kéo để xoay / cuộn để zoom như khi đứng; đứng dậy thì giữ nguyên hướng camera.
+  if (v && !sitting) camYaw = seatedCamYaw(my.x);
   sitting = v;
   if (me) avatars.setPose(me, v ? POSE_SIT : POSE_STAND, seatYawForX(my.x));
   renderSeatBtn();
@@ -645,16 +648,18 @@ $("chatForm").addEventListener("submit", (e) => {
 // Kéo để xoay camera, chạm/nhấp để đi tới điểm đó.
 let camYaw = 0;
 let moveTarget: { x: number; z: number } | null = null;
-let drag: { x: number; moved: number } | null = null;
+let drag: { x: number; y: number; moved: number } | null = null;
 const raycaster = new THREE.Raycaster();
 const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const canvas = renderer.domElement;
-canvas.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, moved: 0 }; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, y: e.clientY, moved: 0 }; canvas.setPointerCapture(e.pointerId); });
 canvas.addEventListener("pointermove", (e) => {
   if (!drag) return;
   const dx = e.clientX - drag.x;
+  // Tính cả chiều dọc: vuốt dọc không phải là chạm (không đi tới đó, người bán đang ngồi không bị đứng dậy).
+  drag.moved += Math.abs(dx) + Math.abs(e.clientY - drag.y);
   drag.x = e.clientX;
-  drag.moved += Math.abs(dx);
+  drag.y = e.clientY;
   if (drag.moved > 6) {
     if (customizing) previewYaw += dx * 0.01; // xoay nhân vật để xem trang phục
     else camYaw -= dx * 0.005;
@@ -763,6 +768,9 @@ const perf = { fps: 0, frameP95: 0, drawCalls: 0, triangles: 0, ping: NaN, playe
     return { x: Math.round(((v.x + 1) / 2) * innerWidth), y: Math.round(((1 - v.y) / 2) * innerHeight) };
   },
   get sitting() { return sitting; },
+  /** Hướng camera (rad); gán để xoay camera như khi kéo chuột. */
+  get camYaw() { return camYaw; },
+  set camYaw(v: number) { camYaw = v; },
   get myStall() { return myStall; },
   /** presence đã đồng bộ: { "id sạp": 1 | 2 } */
   get presence() { return room ? Object.fromEntries(room.state.presence.entries()) : {}; },
@@ -888,14 +896,8 @@ function frame(now: number) {
     camera.position.lerp(camPos, 1 - Math.exp(-6 * dt));
     lookAt.set(my.x - fz * side, narrow ? 0.35 : 1.0, my.z + fx * side);
     camera.lookAt(lookAt);
-  } else if (sitting && me) {
-    // Ngồi: camera đứng ngoài lối đi nhìn vào người bán, thấp hơn biển tên sạp (biển treo ở 1.9–3.0 m).
-    const s = Math.sign(my.x) || 1;
-    camPos.set(my.x - s * 5, 2.0, my.z);
-    camera.position.lerp(camPos, 1 - Math.exp(-6 * dt));
-    lookAt.set(my.x, 1.2, my.z);
-    camera.lookAt(lookAt);
   } else {
+    // Đứng hay ngồi trong sạp đều dùng camera đi theo này: kéo để xoay quanh nhân vật.
     const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
     const target = camPos.set(my.x - fx * FOLLOW_CAM.back, FOLLOW_CAM.height, my.z - fz * FOLLOW_CAM.back);
     camera.position.lerp(target, 1 - Math.exp(-8 * dt));

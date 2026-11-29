@@ -6,7 +6,7 @@ import { STALL_W, stallFront } from "./counterLayout.ts";
 import {
   AWAY_SIGN_Y, BULB_R, FLAP_H, FLAP_Y, FOLLOW_CAM, LABEL_H, LABEL_MIN_Y, LANTERN_R, ROOF_FRONT_Y, SEATED_LABEL_Y,
   SIGN_BOTTOM, SIGN_LABEL_GAP, SIGN_TOP, SIGN_W, SIGN_Y, bulbPositions, flapX, heightOnSignPlane, labelYUnderSign,
-  lanternPositions, signBoardX, signX, signXAt,
+  lanternPositions, seatedCamYaw, signBoardX, signX, signXAt,
 } from "./stallLayout.ts";
 
 const A = slotPosition(4); // A03: x = −8.6, z = 13
@@ -80,8 +80,12 @@ describe("nhãn người bán ngồi trong sạp không che biển tên", () => 
         }
       }
     }
-    // Camera khi người bán tự ngồi: ngoài lối đi 5 m, cao 2.0 m, ngay trước ghế.
-    yield { cx: seatPosition(s.slot).x - s.side * 5, cy: 2.0, dist: 5 };
+    // Người bán tự ngồi: camera đi theo xoay quanh ghế, mọi hướng.
+    const seat = seatPosition(s.slot);
+    for (let k = 0; k < 48; k++) {
+      const cx = seat.x - Math.sin((k / 48) * Math.PI * 2) * FOLLOW_CAM.back;
+      if (s.side * (cx - sx) < 0) yield { cx, cy: FOLLOW_CAM.height, dist: Math.abs(cx - sx) };
+    }
   }
 
   it("nhãn người ngồi và bảng 'đang dạo': hoặc hiện dưới mép dưới biển, hoặc ẩn — không bao giờ đè lên biển", () => {
@@ -111,9 +115,19 @@ describe("nhãn người bán ngồi trong sạp không che biển tên", () => 
         const cx = px + s.side * -FOLLOW_CAM.back; // quay mặt vào sạp: camera lùi về phía bên kia lối đi
         expect(labelYUnderSign(SEATED_LABEL_Y, cx, FOLLOW_CAM.height, seat.x)).toBe(SEATED_LABEL_Y);
       }
-      expect(labelYUnderSign(SEATED_LABEL_Y, seat.x - s.side * 5, 2.0, seat.x)).toBe(SEATED_LABEL_Y);
     }
     expect(SEATED_LABEL_Y - LABEL_H / 2).toBeGreaterThan(1.72); // đỉnh đầu người ngồi ≈ 1.72 m
+  });
+
+  it("vừa ngồi: camera sau lưng người ngồi (ngoài vách sau sạp), nhìn ra lối đi", () => {
+    for (const s of [A, B]) {
+      const seat = seatPosition(s.slot);
+      const yaw = seatedCamYaw(seat.x);
+      expect(Math.sign(Math.sin(yaw))).toBe(-s.side); // hướng nhìn về lối đi (x = 0)
+      expect(Math.abs(Math.cos(yaw))).toBeLessThan(1e-9);
+      const cx = seat.x - Math.sin(yaw) * FOLLOW_CAM.back;
+      expect(Math.abs(cx)).toBeGreaterThan(Math.abs(seat.x)); // camera ở phía sau ghế
+    }
   });
 
   it("dãy A và B dùng cùng mặt biển với signX của từng ô", () => {

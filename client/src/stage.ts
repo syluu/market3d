@@ -32,6 +32,8 @@ const SCREEN_LIFT = 0.6;
 /** Cột LED (VU) hai bên: sát cột giàn chính, chừa chỗ cho màn hình lớn. */
 const LED_COL_X = TOWER_X - 0.9;
 const EFFECT_FAR = 85;
+/** Màu màng loa (tự phát sáng): sub cam đỏ, mid / line array xanh ngọc; độ sáng khi yên và bừng lên theo nhịp. */
+const CONE_SUB = 0xff5a1f, CONE_MID = 0x22d3ee, CONE_IDLE = 0.4;
 const GROUP_FAR = 125;
 
 const C = {
@@ -264,28 +266,29 @@ export function buildStage(rows: number, quality: "high" | "low"): Stage {
   // ---- Loa đài: chồng loa hai bên sân khấu + dàn line array treo ----
   const cones: { p: V3; r: number; sub: boolean }[] = [];
   for (const s of [-1, 1]) {
-    const x = s * 13.4, zFace = F + 0.2;
-    // 2 loa sub (mỗi thùng 1 màng lớn), 3 thùng loa mid/high (2 màng nhỏ + họng còi).
-    for (let i = 0; i < 2; i++) {
-      const y = 0.48 + i * 0.95;
-      P.box(C.cab, [x, y, zFace + 0.55], [1.4, 0.92, 1.1]);
-      P.box(C.grille, [x, y, zFace - 0.01], [1.3, 0.82, 0.02]);
-      cones.push({ p: [x, y, zFace - 0.03], r: 0.36, sub: true });
+    // Chồng loa to hai bên (mép trong 12.7 m: không chạm cột giàn 12.4 ± 0.2; nằm sau mép trước sàn, ngoài lối đi).
+    const x = s * 13.6, zFace = F + 0.2;
+    // 3 loa sub (mỗi thùng 1 màng lớn), 3 thùng loa mid/high (2 màng + họng còi).
+    for (let i = 0; i < 3; i++) {
+      const y = 0.58 + i * 1.17;
+      P.box(C.cab, [x, y, zFace + 0.7], [1.8, 1.15, 1.4]);
+      P.box(C.grille, [x, y, zFace - 0.01], [1.68, 1.03, 0.02]);
+      cones.push({ p: [x, y, zFace - 0.03], r: 0.48, sub: true });
     }
     for (let i = 0; i < 3; i++) {
-      const y = 2.35 + i * 0.78;
-      P.box(C.cab, [x, y, zFace + 0.5], [1.2, 0.74, 1.0], [i === 2 ? 0.08 : 0, 0, 0]);
-      P.box(C.grille, [x, y, zFace - 0.01], [1.1, 0.64, 0.02], [i === 2 ? 0.08 : 0, 0, 0]);
-      cones.push({ p: [x - 0.27, y, zFace - 0.03], r: 0.17, sub: false }, { p: [x + 0.27, y, zFace - 0.03], r: 0.17, sub: false });
-      P.box(0x0d0d10, [x, y + 0.2, zFace - 0.03], [0.34, 0.12, 0.04]);
+      const y = 4.05 + i * 0.97;
+      P.box(C.cab, [x, y, zFace + 0.6], [1.6, 0.95, 1.2], [i === 2 ? 0.08 : 0, 0, 0]);
+      P.box(C.grille, [x, y, zFace - 0.01], [1.48, 0.83, 0.02], [i === 2 ? 0.08 : 0, 0, 0]);
+      cones.push({ p: [x - 0.38, y - 0.04, zFace - 0.03], r: 0.24, sub: false }, { p: [x + 0.38, y - 0.04, zFace - 0.03], r: 0.24, sub: false });
+      P.box(0x0d0d10, [x, y + 0.3, zFace - 0.03], [0.46, 0.14, 0.04]);
     }
     // Line array treo dưới thanh chìa ra từ đỉnh cột trước, cong chữ J.
     rod(P, [s * TOWER_X, TRUSS_Y - 0.2, zf], [x, TRUSS_Y - 0.2, zf], 0.12, C.truss);
-    let y = TRUSS_Y - 0.9, tilt = 0.02;
+    let y = TRUSS_Y - 0.95, tilt = 0.02;
     for (let i = 0; i < 6; i++) {
-      P.box(C.cab, [x, y, zf], [1.3, 0.44, 0.75], [tilt, 0, 0]);
-      cones.push({ p: [x - 0.3, y, zf - 0.39 - Math.sin(tilt) * 0.2], r: 0.15, sub: false }, { p: [x + 0.3, y, zf - 0.39 - Math.sin(tilt) * 0.2], r: 0.15, sub: false });
-      y -= 0.46; tilt += 0.05 + i * 0.025;
+      P.box(C.cab, [x, y, zf], [1.6, 0.55, 0.9], [tilt, 0, 0]);
+      cones.push({ p: [x - 0.38, y, zf - 0.46 - Math.sin(tilt) * 0.25], r: 0.2, sub: false }, { p: [x + 0.38, y, zf - 0.46 - Math.sin(tilt) * 0.25], r: 0.2, sub: false });
+      y -= 0.57; tilt += 0.05 + i * 0.025;
     }
     rod(P, [x, TRUSS_Y - 0.2, zf], [x, TRUSS_Y - 0.65, zf], 0.05, C.metal);
   }
@@ -319,10 +322,13 @@ export function buildStage(rows: number, quality: "high" | "low"): Stage {
   const coneGeo = unit.cyl(14).rotateX(Math.PI / 2);
   coneGeo.scale(2, 2, 0.08);
   const dome = new THREE.ConeGeometry(0.75, 0.5, 12).rotateX(Math.PI / 2).translate(0, 0, -0.2);
-  const coneParts = new Parts().add(coneGeo, 0x3a3d44).add(dome, 0x22242a).build()!;
-  const coneMesh = new THREE.InstancedMesh(coneParts, new THREE.MeshLambertMaterial({ vertexColors: true }), cones.length);
+  // Màng loa tự phát sáng (không phụ thuộc đèn): sub cam đỏ, mid / line array xanh ngọc; nhịp trống làm bừng sáng
+  // đúng lúc màng phồng ra → nhìn từ xa vẫn thấy loa đang "đập". Mũ chụp giữa tối hơn.
+  const coneParts = new Parts().add(coneGeo, 0xffffff).add(dome, 0x5a5a5a).build()!;
+  const coneMesh = new THREE.InstancedMesh(coneParts, new THREE.MeshBasicMaterial({ vertexColors: true }), cones.length);
   const coneBase = cones.map((c) => new THREE.Matrix4().compose(_p.set(...c.p), _q.identity(), _s.set(c.r, c.r, c.r)));
   coneBase.forEach((m, i) => coneMesh.setMatrixAt(i, m));
+  cones.forEach((c, i) => coneMesh.setColorAt(i, _c.setHex(c.sub ? CONE_SUB : CONE_MID).multiplyScalar(CONE_IDLE)));
   coneMesh.computeBoundingSphere();
   group.add(coneMesh);
 
@@ -559,12 +565,15 @@ export function buildStage(rows: number, quality: "high" | "low"): Stage {
 
   const updateCones = (b: BeatState | null) => {
     for (let i = 0; i < cones.length; i++) {
-      const pump = b ? (cones[i].sub ? b.kick * b.energy : (b.kick * 0.5 + b.hat * 0.5) * 0.7) : 0;
+      const pump = b ? (cones[i].sub ? b.kick * Math.max(0.6, b.energy) : (b.kick * 0.5 + b.hat * 0.5) * 0.8) : 0;
       _m.copy(coneBase[i]);
-      if (pump > 0.001) _m.multiply(_m2.makeScale(1 + 0.05 * pump, 1 + 0.05 * pump, 1 + 2.2 * pump));
+      // Rung rõ: màng phồng ra phía trước và nở nhẹ theo nhịp.
+      if (pump > 0.001) _m.multiply(_m2.makeScale(1 + 0.12 * pump, 1 + 0.12 * pump, 1 + 4.5 * pump));
       coneMesh.setMatrixAt(i, _m);
+      coneMesh.setColorAt(i, _c.setHex(cones[i].sub ? CONE_SUB : CONE_MID).multiplyScalar(CONE_IDLE + 0.9 * pump));
     }
     coneMesh.instanceMatrix.needsUpdate = true;
+    coneMesh.instanceColor!.needsUpdate = true;
   };
   const _m2 = new THREE.Matrix4();
 

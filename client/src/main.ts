@@ -31,7 +31,10 @@ import { StallDetailCache } from "./stallData.ts";
 import { BannerManager } from "./banners.ts";
 import { CounterCards } from "./counterCards.ts";
 import { CAM_PIVOT_Y, LABEL_Y, SEATED_LABEL_Y, clipCameraToRoofs, seatedCamYaw, seatedLabelY } from "./stallLayout.ts";
-import { ZOOM_STORAGE_KEY, followCamOffset, parseZoom, pinchZoom, wheelZoom, zoomStep } from "./cameraZoom.ts";
+import {
+  PITCH_PER_PX, SEATED_CAM_MIN_HEIGHT, CAM_MIN_HEIGHT, ZOOM_STORAGE_KEY, clampPitch, followCamOffset, parseZoom, pinchZoom,
+  pitchedCam, wheelZoom, zoomStep,
+} from "./cameraZoom.ts";
 import { onUiLockChange, uiLocked } from "./uiLock.ts";
 import { SIT_RANGE, counterFrontMid, seatYawForX } from "../../shared/seat.ts";
 import { SellerSeats, seatPlan, sellerLabel } from "./sellerSeats.ts";
@@ -979,6 +982,8 @@ addEventListener("pointerdown", (e) => {
 
 // Kéo để xoay camera, cuộn chuột / chụm hai ngón để zoom, chạm/nhấp để đi tới điểm đó.
 let camYaw = 0;
+/** Góc nhìn lên / xuống (kéo dọc), giới hạn trong cameraZoom.ts (PITCH_MIN..PITCH_MAX). */
+let camPitch = 0;
 let moveTarget: { x: number; z: number } | null = null;
 let drag: { x: number; y: number; moved: number } | null = null;
 const raycaster = new THREE.Raycaster();
@@ -1034,13 +1039,17 @@ canvas.addEventListener("pointermove", (e) => {
   }
   if (!drag) return;
   const dx = e.clientX - drag.x;
+  const dy = e.clientY - drag.y;
   // Tính cả chiều dọc: vuốt dọc không phải là chạm (không đi tới đó, người bán đang ngồi không bị đứng dậy).
   drag.moved += Math.abs(dx) + Math.abs(e.clientY - drag.y);
   drag.x = e.clientX;
   drag.y = e.clientY;
   if (drag.moved > 6) {
     if (customizing) previewYaw += dx * 0.01; // xoay nhân vật để xem trang phục
-    else camYaw -= dx * 0.005;
+    else {
+      camYaw -= dx * 0.005;
+      camPitch = clampPitch(camPitch + dy * PITCH_PER_PX); // kéo xuống: nhìn xuống; kéo lên: nhìn lên
+    }
   }
 });
 canvas.addEventListener("pointerup", (e) => {
@@ -1316,7 +1325,8 @@ function frame(now: number) {
   } else {
     // Đứng hay ngồi trong sạp đều dùng camera đi theo này: kéo để xoay quanh nhân vật, cuộn để zoom.
     zoom = zoomStep(zoom, zoomTarget, dt);
-    const cam = followCamOffset(zoom, sitting);
+    const base = followCamOffset(zoom, sitting);
+    const cam = pitchedCam(base.back, base.height, CAM_PIVOT_Y, camPitch, sitting ? SEATED_CAM_MIN_HEIGHT : CAM_MIN_HEIGHT);
     const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
     // Không để camera xuyên lên trên mái sạp (ngồi trong sạp xoay ngang, hoặc đứng sát mép quay chéo ra ngoài).
     const c = clipCameraToRoofs(my.x, CAM_PIVOT_Y, my.z, my.x - fx * cam.back, cam.height, my.z - fz * cam.back);
@@ -1324,7 +1334,7 @@ function frame(now: number) {
     const k = stage ? stageCameraClip(stage.layout, my.x, my.z, c.x, c.z) : 1;
     const target = camPos.set(my.x + (c.x - my.x) * k, CAM_PIVOT_Y + (c.y - CAM_PIVOT_Y) * k + camLift, my.z + (c.z - my.z) * k);
     camera.position.lerp(target, 1 - Math.exp(-8 * dt));
-    lookAt.set(my.x + fx * 3, 1.3 + camLift, my.z + fz * 3);
+    lookAt.set(my.x + fx * 3, 1.3 + cam.lookUp + camLift, my.z + fz * 3);
     camera.lookAt(lookAt);
   }
 

@@ -6,7 +6,7 @@ import { POSE_GROUND, POSE_LIE } from "./config.ts";
  *    cho người đang nhìn thấy, không lưu lại.
  *  - Tư thế giữ (pose = POSE_GROUND / POSE_LIE): lưu trong Player.pose để người đến sau vẫn thấy.
  *    Bấm lại lần nữa hoặc đi tiếp thì đứng dậy.
- * Phím tắt là số thứ tự trong danh sách (1–8). `cmds`: lệnh chat, so sánh sau khi bỏ dấu và khoảng trắng.
+ * Phím tắt theo thứ tự trong danh sách (EMOTE_KEYS). `cmds`: lệnh chat, so sánh sau khi bỏ dấu và khoảng trắng.
  */
 export interface Emote {
   id: number;
@@ -16,6 +16,8 @@ export interface Emote {
   /** Thời lượng (giây) của động tác ngắn. */
   dur: number;
   pose?: number;
+  /** Làm được cả khi đang ngồi ghế người bán (mời khách). */
+  seated?: boolean;
 }
 
 export const EMOTE_RAISE = 1;
@@ -26,6 +28,10 @@ export const EMOTE_JUMP = 5;
 export const EMOTE_BOW = 6;
 export const EMOTE_GROUND = 7;
 export const EMOTE_LIE = 8;
+export const EMOTE_DANCE = 9;
+export const EMOTE_LAUGH = 10;
+export const EMOTE_NOPE = 11;
+export const EMOTE_BECKON = 12;
 
 export const EMOTES: readonly Emote[] = [
   { id: EMOTE_RAISE, icon: "🙋", label: "Giơ tay", cmds: ["giotay", "raise"], dur: 2.5 },
@@ -36,7 +42,30 @@ export const EMOTES: readonly Emote[] = [
   { id: EMOTE_BOW, icon: "🙇", label: "Cúi chào", cmds: ["cuichao", "chao", "bow"], dur: 2.2 },
   { id: EMOTE_GROUND, icon: "🧘", label: "Ngồi bệt", cmds: ["ngoi", "ngoibet", "sit"], dur: 0, pose: POSE_GROUND },
   { id: EMOTE_LIE, icon: "🛌", label: "Nằm", cmds: ["nam", "lie"], dur: 0, pose: POSE_LIE },
+  { id: EMOTE_DANCE, icon: "💃", label: "Nhảy múa", cmds: ["mua", "nhaymua", "dance"], dur: 4 },
+  { id: EMOTE_LAUGH, icon: "😂", label: "Cười", cmds: ["cuoi", "haha", "laugh"], dur: 2.5 },
+  { id: EMOTE_NOPE, icon: "🙅", label: "Thôi khỏi", cmds: ["thoi", "khong", "lacdau", "no"], dur: 2.2 },
+  { id: EMOTE_BECKON, icon: "👐", label: "Mời khách", cmds: ["moi", "moikhach", "come"], dur: 2.6, seated: true },
 ];
+
+/** Phím tắt theo thứ tự trong bảng: 1–9, 0, -, =. */
+export const EMOTE_KEYS = "1234567890-=";
+
+/**
+ * Bong bóng cảm xúc: emoji bay lên trên đầu rồi mờ đi. Không đổi tư thế, làm được cả khi đang ngồi ghế.
+ * Server chỉ chuyển tiếp tin "react" cho người đang nhìn thấy.
+ */
+export const REACTIONS: readonly { id: number; icon: string; label: string }[] = [
+  { id: 1, icon: "❤️", label: "Thả tim" },
+  { id: 2, icon: "😂", label: "Buồn cười" },
+  { id: 3, icon: "😮", label: "Ngạc nhiên" },
+  { id: 4, icon: "👍", label: "Thích" },
+  { id: 5, icon: "🔥", label: "Đỉnh" },
+  { id: 6, icon: "🎉", label: "Chúc mừng" },
+];
+export const reactionById = (id: unknown) => (typeof id === "number" ? REACTIONS.find((r) => r.id === id) : undefined);
+/** Bong bóng cảm xúc: tối đa 1 lần mỗi chừng này ms (bấm liên tục vẫn ra từng tim một). */
+export const REACT_COOLDOWN_MS = 250;
 
 /** Mỗi người tối đa 1 động tác mỗi chừng này ms (server bỏ qua phần dư). */
 export const EMOTE_COOLDOWN_MS = 700;

@@ -200,15 +200,16 @@ export class AvatarSystem {
   /** Đổi tư thế; khi ngồi thì đứng yên và quay theo `yaw` (hướng ra lối đi). */
   setPose(a: Avatar, pose: number, yaw?: number) {
     a.pose = pose;
-    if (pose !== POSE_STAND) a.emote = 0;
+    if (pose !== POSE_STAND) a.emote = 0; // ngồi ghế / ngồi bệt / nằm: dừng động tác đang diễn
     if (pose === POSE_SIT) { a.speed = 0; if (yaw !== undefined) a.yaw = yaw; }
     this.writeAvatar(a, a.dist > FAR_DIST);
     this.markDirty();
   }
 
-  /** Diễn động tác ngắn (vẫy, nhảy…); đang ngồi/nằm thì bỏ qua (người gọi tự đứng dậy trước). */
+  /** Diễn động tác ngắn (vẫy, nhảy…); đang ngồi/nằm thì bỏ qua (người gọi tự đứng dậy trước), trừ động tác `seated` khi ngồi ghế. */
   playEmote(a: Avatar, id: number) {
-    if (a.pose !== POSE_STAND || !emoteById(id)) return;
+    const e = emoteById(id);
+    if (!e || !(a.pose === POSE_STAND || (a.pose === POSE_SIT && e.seated))) return;
     a.emote = id;
     a.emoteT = 0;
   }
@@ -322,15 +323,21 @@ export class AvatarSystem {
     const dress = a.look.topType === 1;
 
     // Gốc: vị trí + hướng (+ "mọc lên" khi mới vào tầm nhìn); nằm thì xoay ngửa quanh giữa người.
-    _root.makeRotationY(a.yaw);
+    _root.makeRotationY(a.yaw + o.spin);
     if (a.grow < 1) { const g = 1 - (1 - a.grow) ** 3; _root.scale(_scale.set(g, g, g)); }
     _root.setPosition(a.x, o.y, a.z);
     if (o.lie) _root.multiply(_rot.makeRotationX(-Math.PI / 2)).multiply(_rot.makeTranslation(0, -LIE_CENTER, 0));
-    // Thân trên cúi quanh hông, đầu cúi quanh cổ.
+    // Thân trên cúi / nghiêng quanh hông, đầu cúi / quay quanh cổ.
     _body.copy(_root);
-    if (o.pitch) _body.multiply(_rot.makeTranslation(0, HIP_Y, 0)).multiply(_m.makeRotationX(o.pitch)).multiply(_rot.makeTranslation(0, -HIP_Y, 0));
+    if (o.pitch || o.roll) {
+      _m.makeRotationFromEuler(_euler.set(o.pitch, 0, o.roll, "XYZ"));
+      _body.multiply(_rot.makeTranslation(0, HIP_Y, 0)).multiply(_m).multiply(_rot.makeTranslation(0, -HIP_Y, 0));
+    }
     _headM.copy(_body);
-    if (o.head) _headM.multiply(_rot.makeTranslation(0, NECK_Y, 0)).multiply(_m.makeRotationX(o.head)).multiply(_rot.makeTranslation(0, -NECK_Y, 0));
+    if (o.head || o.headYaw) {
+      _m.makeRotationFromEuler(_euler.set(o.head, o.headYaw, 0, "YXZ"));
+      _headM.multiply(_rot.makeTranslation(0, NECK_Y, 0)).multiply(_m).multiply(_rot.makeTranslation(0, -NECK_Y, 0));
+    }
 
     this.torso.mesh.setMatrixAt(a.slot, _body);
     this.bag.mesh.setMatrixAt(a.slot, _body);
@@ -338,7 +345,7 @@ export class AvatarSystem {
     this.skirt.mesh.setMatrixAt(a.slot, dress ? _root : ZERO);
 
     // Bóng: nằm thì kéo dài theo thân, nhảy thì thu nhỏ.
-    _m.makeRotationY(a.yaw).scale(_scale.set(o.shadow, 1, o.shadow * (o.lie ? 2.2 : 1))).setPosition(a.x, 0, a.z);
+    _m.makeRotationY(a.yaw + o.spin).scale(_scale.set(o.shadow, 1, o.shadow * (o.lie ? 2.2 : 1))).setPosition(a.x, 0, a.z);
     this.shadow.mesh.setMatrixAt(a.slot, _m);
 
     for (let k = 0; k < 2; k++) {

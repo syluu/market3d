@@ -49,6 +49,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #dfe7ee; fon
 .emote-menu button:hover, .emote-menu button:focus-visible { background: rgba(255, 255, 255, 0.16); outline: none; }
 .emote-menu button.on { background: rgba(58, 160, 255, 0.3); }
 .emote-menu .ico { font-size: 24px; line-height: 1.1; }
+.emote-menu button.off { opacity: 0.4; }
+.emote-menu .react-row { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; padding-bottom: 6px; margin-bottom: 2px; border-bottom: 1px solid var(--panel-line); }
+.emote-menu .react-row button { padding: 6px 0; font-size: 22px; line-height: 1.1; }
+.emote-menu .react-row button:active { transform: scale(1.2); }
 .emote-menu kbd { position: absolute; top: 3px; left: 5px; font: 600 10px "Be Vietnam Pro", system-ui, sans-serif; color: var(--muted); }
 .chatlog { position: fixed; left: 8px; bottom: 56px; width: min(360px, calc(100% - 16px)); display: flex; flex-direction: column; gap: 4px; z-index: 5; pointer-events: none; }
 .chatlog div { background: var(--panel); padding: 6px 10px; border-radius: 8px; font-size: 13px; animation: fade 8s forwards; }

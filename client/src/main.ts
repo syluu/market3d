@@ -4,7 +4,10 @@ import {
   POS_SCALE, ROOM_NAME, SEND_HZ, SERVER_PORT, WALK_SPEED,
   boundsForRows, clamp, type ChatMsg, type CorrectMsg, type EmoteMsg, type Look,
 } from "../../shared/config.ts";
-import { EMOTES, EMOTE_COOLDOWN_MS, emoteById, emoteFromCommand, isRestPose } from "../../shared/emotes.ts";
+import {
+  EMOTES, EMOTE_COOLDOWN_MS, EMOTE_KEYS, EMOTE_LAUGH, REACTIONS, REACT_COOLDOWN_MS, emoteById, emoteFromCommand, isRestPose,
+} from "../../shared/emotes.ts";
+import { ReactionFloats } from "./reactions.ts";
 import { labelDrop } from "./emotePose.ts";
 import { buildMarket, disposeMarket, nearestStall } from "./scene.ts";
 import { api, ApiError, getConfig, loadCatalog } from "./api.ts";
@@ -88,6 +91,9 @@ let market = await buildMarket(scene, catalog);
 const avatars = new AvatarSystem(scene);
 const labels = new NameLabels(scene);
 const bubbles = new ChatBubbles(scene);
+const reactions = new ReactionFloats(scene);
+/** 😂 bay lên cùng động tác "Cười". */
+const LAUGH_REACTION = 2;
 const sellerSeats = new SellerSeats(avatars);
 applyQuality();
 /** Chi tiết sạp cho popup: tải khi bấm lần đầu, giữ theo version của sạp trong catalog. */
@@ -537,7 +543,12 @@ async function join() {
   room.onMessage("catalog", () => scheduleCatalogReload());
   room.onMessage("emote", (m: EmoteMsg) => {
     const r = remotes.get(m.from);
-    if (r) avatars.playEmote(r.avatar, m.id);
+    if (!r) return;
+    avatars.playEmote(r.avatar, m.id);
+    if (m.id === EMOTE_LAUGH) reactions.spawn(m.from, LAUGH_REACTION, performance.now());
+  });
+  room.onMessage("react", (m: EmoteMsg) => {
+    if (remotes.has(m.from)) reactions.spawn(m.from, m.id, performance.now());
   });
   room.onMessage("chat", (m: ChatMsg) => {
     const who = m.from === myKey ? myName : remotes.get(m.from)?.name ?? "?";
@@ -640,10 +651,10 @@ addEventListener("keydown", (e) => {
     return;
   }
   if (e.key === "Escape" && emoteMenuOpen()) { toggleEmoteMenu(false); return; }
-  // Phím 1–8: động tác thứ 1–8 trong bảng (không nhận Ctrl/Alt/Cmd + số của trình duyệt).
-  const n = Number(e.key);
-  if (!e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && Number.isInteger(n) && n >= 1 && n <= EMOTES.length) {
-    doEmote(EMOTES[n - 1].id);
+  // Phím 1–9, 0, -, =: động tác theo thứ tự trong bảng (không nhận Ctrl/Alt/Cmd + phím của trình duyệt).
+  const n = e.key.length === 1 ? EMOTE_KEYS.indexOf(e.key) : -1;
+  if (n >= 0 && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    doEmote(EMOTES[n].id);
     return;
   }
   keys.add(e.key.toLowerCase());
@@ -677,7 +688,7 @@ let lastLocalPoseT = -Infinity;
 function doEmote(id: number) {
   const e = emoteById(id);
   if (!e || !me || !room || customizing) return;
-  if (sitting) { note("Đứng dậy khỏi ghế (E) rồi mới làm động tác được"); return; }
+  if (sitting && !e.seated) { note("Đang ngồi ghế chỉ mời khách được. Đứng dậy (E) để làm động tác khác"); return; }
   const now = performance.now();
   if (now - lastEmoteT < EMOTE_COOLDOWN_MS) return;
   lastEmoteT = lastLocalPoseT = now;
@@ -685,24 +696,50 @@ function doEmote(id: number) {
     moveTarget = null;
     avatars.setPose(me, me.pose === e.pose ? POSE_STAND : e.pose);
   } else {
-    if (me.pose !== POSE_STAND) avatars.setPose(me, POSE_STAND);
+    if (!sitting && me.pose !== POSE_STAND) avatars.setPose(me, POSE_STAND);
     avatars.playEmote(me, id);
+    if (id === EMOTE_LAUGH) reactions.spawn(myKey, LAUGH_REACTION, now);
   }
   room.send("emote", id);
   renderEmoteMenu();
 }
 
+let lastReactT = -Infinity;
+/** Thả bong bóng cảm xúc: hiện ngay trên đầu mình, server chuyển cho người xung quanh. Ngồi ghế vẫn thả được. */
+function doReact(id: number) {
+  if (!me || !room || customizing) return;
+  const now = performance.now();
+  if (now - lastReactT < REACT_COOLDOWN_MS) return;
+  lastReactT = now;
+  reactions.spawn(myKey, id, now);
+  room.send("react", id);
+}
+
 const emoteMenu = $("emoteMenu");
 const emoteBtn = $("emoteBtn");
 const emoteMenuOpen = () => !emoteMenu.classList.contains("hidden");
+// Hàng đầu: bong bóng cảm xúc. Bấm không đóng bảng, để thả liên tục.
+const reactRow = document.createElement("div");
+reactRow.className = "react-row";
+for (const r of REACTIONS) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.setAttribute("role", "menuitem");
+  b.title = r.label;
+  b.setAttribute("aria-label", r.label);
+  b.textContent = r.icon;
+  b.addEventListener("click", () => doReact(r.id));
+  reactRow.append(b);
+}
+emoteMenu.append(reactRow);
 for (const [i, e] of EMOTES.entries()) {
   const b = document.createElement("button");
   b.type = "button";
   b.setAttribute("role", "menuitem");
   b.dataset.id = String(e.id);
-  b.title = `${e.label} — phím ${i + 1} hoặc gõ /${e.cmds[0]}`;
+  b.title = `${e.label} — phím ${EMOTE_KEYS[i]} hoặc gõ /${e.cmds[0]}${e.seated ? " (làm được cả khi ngồi ghế)" : ""}`;
   const kbd = document.createElement("kbd");
-  kbd.textContent = String(i + 1);
+  kbd.textContent = EMOTE_KEYS[i];
   const ico = document.createElement("span");
   ico.className = "ico";
   ico.textContent = e.icon;
@@ -717,9 +754,10 @@ for (const [i, e] of EMOTES.entries()) {
 }
 /** Tư thế đang giữ được tô sáng (bấm lại để đứng dậy). */
 function renderEmoteMenu() {
-  for (const b of emoteMenu.querySelectorAll<HTMLButtonElement>("button")) {
-    const pose = emoteById(Number(b.dataset.id))?.pose;
-    b.classList.toggle("on", pose !== undefined && me?.pose === pose);
+  for (const b of emoteMenu.querySelectorAll<HTMLButtonElement>("button[data-id]")) {
+    const e = emoteById(Number(b.dataset.id));
+    b.classList.toggle("on", e?.pose !== undefined && me?.pose === e.pose);
+    b.classList.toggle("off", sitting && !e?.seated); // ngồi ghế: chỉ mời khách
   }
 }
 function toggleEmoteMenu(open = !emoteMenuOpen()) {
@@ -1076,10 +1114,12 @@ function frame(now: number) {
   }
   labels.update(customizing ? [] : people);
   // Bong bóng chat ngay trên nhãn tên (người ngồi: trên nhãn đã đặt tránh biển), vẽ đè lên sạp.
-  bubbles.update(now, (key) => {
+  const anchor = (key: string) => {
     const a = key === myKey ? me : remotes.get(key)?.avatar;
     return a ? { x: a.x, z: a.z, labelY: seatedY.get(key) ?? LABEL_Y - labelDrop(a.pose) } : null;
-  });
+  };
+  bubbles.update(now, anchor);
+  reactions.update(now, anchor, LABEL_Y);
 
   const st = nearestStall(market.slots, my.x, my.z);
   const where = `Gần ${st.name.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase())} (${st.code})`;

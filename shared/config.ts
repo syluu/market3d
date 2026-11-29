@@ -166,7 +166,7 @@ export const MSG_REPLACED = "Bạn đã vào chợ ở tab khác";
 // ---- Kiểu message ----
 export interface MoveMsg { x: number; z: number }
 export interface ChatMsg { from: string; text: string }
-/** Động tác ngắn của người khác (server chỉ gửi cho người đang nhìn thấy họ). */
+/** Động tác ngắn / bong bóng cảm xúc của người khác (server chỉ gửi cho người đang nhìn thấy họ). */
 export interface EmoteMsg { from: string; id: number }
 /** pose có mặt khi server đặt chỗ vì ngồi/đứng; client đổi tư thế cùng lúc với vị trí. */
 export interface CorrectMsg { x: number; z: number; pose?: number }

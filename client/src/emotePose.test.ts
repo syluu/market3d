@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { POSE_GROUND, POSE_LIE, POSE_SIT, POSE_STAND } from "../../shared/config.ts";
-import { EMOTES, EMOTE_BOW, EMOTE_CLAP, EMOTE_JUMP, EMOTE_RAISE } from "../../shared/emotes.ts";
+import {
+  EMOTES, EMOTE_BECKON, EMOTE_BOW, EMOTE_CLAP, EMOTE_DANCE, EMOTE_JUMP, EMOTE_LAUGH, EMOTE_NOPE, EMOTE_RAISE,
+} from "../../shared/emotes.ts";
 import { GROUND_DROP, bodyPose, envelope, labelDrop, newBodyPose } from "./emotePose.ts";
 
 const pose = (p: number, emote = 0, t = 0) => bodyPose(newBodyPose(), p, emote, t, 0, 0);
@@ -50,5 +52,27 @@ describe("emotePose", () => {
     expect(pose(POSE_LIE).lie).toBe(true);
     expect(labelDrop(POSE_STAND)).toBe(0);
     expect(labelDrop(POSE_LIE)).toBeGreaterThan(labelDrop(POSE_GROUND));
+  });
+
+  it("nhảy múa: xoay đúng một vòng, kết thúc về đứng thẳng", () => {
+    const dur = EMOTES.find((e) => e.id === EMOTE_DANCE)!.dur;
+    expect(pose(POSE_STAND, EMOTE_DANCE, 0).spin).toBe(0);
+    expect(pose(POSE_STAND, EMOTE_DANCE, dur).spin).toBeCloseTo(2 * Math.PI);
+    expect(pose(POSE_STAND, EMOTE_DANCE, dur).roll).toBeCloseTo(0);
+  });
+
+  it("cười ngả ra sau; thôi khỏi lắc đầu", () => {
+    expect(pose(POSE_STAND, EMOTE_LAUGH, 1).pitch).toBeLessThan(0);
+    const yaws = [0.9, 1, 1.1, 1.2].map((t) => pose(POSE_STAND, EMOTE_NOPE, t).headYaw);
+    expect(Math.max(...yaws) - Math.min(...yaws)).toBeGreaterThan(0.3);
+  });
+
+  it("mời khách khi ngồi ghế: chân vẫn ngồi, tay chìa ra trước và vẫy", () => {
+    const a = pose(POSE_SIT, EMOTE_BECKON, 1.0), b = pose(POSE_SIT, EMOTE_BECKON, 1.17);
+    expect(a.leg[0].knee).toBeCloseTo(Math.PI / 2);
+    expect(a.arm[0].x).toBeLessThan(-1.1);
+    expect(Math.abs(a.arm[0].x - b.arm[0].x)).toBeGreaterThan(0.2);
+    // động tác khác không áp lên người ngồi ghế
+    expect(pose(POSE_SIT, EMOTE_DANCE, 1).spin).toBe(0);
   });
 });

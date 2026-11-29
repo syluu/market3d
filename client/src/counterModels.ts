@@ -9,14 +9,14 @@ import type { CategoryId } from "../../shared/catalog.ts";
 
 export const MODEL_TRIS_MAX = 150;
 
-type V3 = [number, number, number];
+export type V3 = [number, number, number];
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
 const _c = new THREE.Color();
 
 /** Một khối của mô hình: đưa về non-indexed (để gộp được với khối 20 mặt), đặt vị trí, gắn màu đỉnh. */
-function part(geo: THREE.BufferGeometry, color: number, p: V3, r: V3 = [0, 0, 0], s: V3 = [1, 1, 1]): THREE.BufferGeometry {
+export function part(geo: THREE.BufferGeometry, color: number, p: V3, r: V3 = [0, 0, 0], s: V3 = [1, 1, 1]): THREE.BufferGeometry {
   const g = geo.index ? geo.toNonIndexed() : geo;
   if (g !== geo) geo.dispose();
   g.applyMatrix4(_m.compose(new THREE.Vector3(...p), _q.setFromEuler(_e.set(...r)), new THREE.Vector3(...s)));

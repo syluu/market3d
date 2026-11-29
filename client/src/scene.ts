@@ -4,6 +4,7 @@ import { AWNING_COLORS, GATE_Z, STREET_HALF_WIDTH, marketEndZ, stageZone, street
 import { slotPosition, type Catalog, type CatalogStall, type CategoryId } from "../../shared/catalog.ts";
 import { STALL_D, STALL_W, counterPlacements, menuBoardPlacement, pickAnchor, skipLegacyItemRand } from "./counterLayout.ts";
 import { counterMaterial, counterModel } from "./counterModels.ts";
+import { plantsGeometry, type PlantPlacement } from "./plants.ts";
 import { menuBoardGeometry, menuBoardTexture } from "./menuBoard.ts";
 import { SEAT_TOP, seatPosition } from "../../shared/seat.ts";
 import { instanceBox, type StallPicks } from "./picking.ts";
@@ -192,7 +193,7 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
   // ---- Sạp hàng ----
   const posts: Xf[] = [], counters: Xf[] = [], tops: Xf[] = [], shelves: Xf[] = [];
   const awnings: Xf[] = [], stripes: Xf[] = [], flaps: Xf[] = [], boards: Xf[] = [];
-  const pots: Xf[] = [], bushes: Xf[] = [];
+  const plants: PlantPlacement[] = [];
   const stools: Xf[] = [];
   // Bước 4: bảng menu và đồ trên quầy chỉ có ở sạp có người thuê; mỗi loại sản phẩm một InstancedMesh.
   const menuBoards: (Xf & { stallId: number })[] = [];
@@ -262,8 +263,11 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
       // Bảng menu (giá chữ A) ở góc quầy phía lối đi, đầu không có chậu cây.
       menuBoards.push({ ...menuBoardPlacement(st, potEnd === 1 ? -1 : 1), c: 0xffffff, stallId: st.stall.id });
     }
-    pots.push({ p: [front - s * 0.45, 0.25, potZ] });
-    bushes.push({ p: [front - s * 0.45, 0.75, potZ], r: [rand(), rand(), rand()], s: [1, 0.9 + rand() * 0.3, 1] });
+    // Chậu cây / hoa mỗi ô một kiểu (plants.ts). Vẫn gọi rand() 4 lần như bụi cây cũ để đèn, đồ ở các ô sau giữ chỗ.
+    const yaw = rand() * Math.PI * 2;
+    rand(); rand();
+    // Mô hình ≤ 0.42 m bán kính × 1.25–1.4 ≈ bụi cây cũ (0.55 m), cao ngang / hơn mặt quầy.
+    plants.push({ slot: st.slot, x: front - s * 0.45, z: potZ, yaw, scale: 1.25 + rand() * 0.15 });
 
     // Dây đèn dọc diềm + lồng đèn (đều thấp hơn mép dưới biển tên)
     for (const p of bulbPositions(st)) bulbs.push({ p });
@@ -319,8 +323,13 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
       });
     });
   }
-  add(instanced(new THREE.CylinderGeometry(0.28, 0.2, 0.5, 7), lambert(0xc0623d), pots), true);
-  add(instanced(new THREE.IcosahedronGeometry(0.55, 0), lambert(0x4caf6a), bushes), true);
+  // Chậu cây: mọi ô gộp một geometry màu đỉnh → 1 draw call (decor: ẩn ở chất lượng Thấp).
+  const plantGeo = plantsGeometry(plants);
+  if (plantGeo) {
+    const plantMesh = new THREE.Mesh(plantGeo, counterMaterial());
+    root.add(plantMesh);
+    decor.push(plantMesh);
+  }
   const bulbMesh = add(instanced(new THREE.SphereGeometry(BULB_R, 6, 4), new THREE.MeshBasicMaterial({ color: 0xfff1c9 }), bulbs), true);
   const lanternMesh = add(instanced(new THREE.IcosahedronGeometry(LANTERN_R, 1), new THREE.MeshBasicMaterial({ color: 0xffb98a }), lanterns), true);
 

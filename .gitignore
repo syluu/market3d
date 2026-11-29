@@ -11,3 +11,6 @@ google_client*.json
 
 # Demo ánh sáng / nhân vật chibi (chỉ chạy dev ở /demo/): giữ trên máy, không đưa lên repo
 client/demo/
+
+# Ảnh chụp / snapshot của Playwright MCP khi kiểm tra giao diện
+.playwright-mcp/

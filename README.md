@@ -301,6 +301,7 @@ Người bán đăng nhập Google bằng đúng email mà admin đã gán cho s
 
 - **Đồ trên quầy:** mỗi sạp có người thuê bày tối đa 5 món mà người bán đã chọn "Bày trên quầy" ở `/seller/`, theo thứ tự người bán sắp xếp. Mỗi loại có một mô hình riêng: điện thoại, tai nghe, laptop, bánh burger trên đĩa, ly trà sữa trân châu, gấu bông, áo thun trên giá, và hộp quà cho loại Khác.
 - **Bảng menu:** giá vẽ chữ A (bảng đen chữ **MENU**, khung gỗ, khay phấn, hai chân sau) đứng trước góc quầy phía lối đi, ở đầu quầy không có chậu cây. Ô "Cho thuê" không có bảng.
+- **Chậu cây / hoa** ở góc trước mỗi sạp (`plants.ts`): 7 loại (bụi tròn chậu đất nung, chậu sứ men có hoa, cây quất, cau cảnh, xương rồng, hộp tulip, lưỡi hổ). Loại theo số ô (7 ô liên tiếp đủ 7 loại, hai ô liền nhau không trùng); màu hoa, màu chậu, độ cao, góc xoay đổi theo ô nhưng cố định giữa các lần dựng chợ. Mọi chậu gộp một geometry màu đỉnh: **1 draw call**, ~300 tam giác mỗi chậu; ẩn ở chất lượng Thấp như cũ.
 - **Thẻ ảnh sản phẩm:** món trên quầy có ảnh thì có một thẻ ảnh nhỏ (0.34 m, ảnh đầu tiên của sản phẩm, bản 400 px) lơ lửng ngay trên mô hình, ngả ra sau một chút, quay ra lối đi. Món chưa có ảnh hoặc ảnh lỗi thì không có thẻ. Xem chi phí bên dưới.
 - **Biển tên sạp** dựng trên mép trước mái, cao hơn diềm mái, dây đèn và lồng đèn, nên đứng trong lối đi (gần, xa, nhìn chéo) luôn đọc được cả tên và mã ô.
 - **Chọn:** đứng cách quầy ≤ 8 m, rê chuột lên bảng menu hoặc một món: con trỏ thành bàn tay và vật đó sáng lên. Bấm (trên điện thoại thì chạm) để mở popup. Bấm vào vật thì nhân vật không đi tới đó. Kéo để xoay camera vẫn như cũ và không mở popup.
@@ -437,6 +438,7 @@ client/
   src/cardLayout.ts    vị trí thẻ ảnh sản phẩm, ô atlas, chọn sạp gần (hàm thuần)
   src/counterCards.ts  tải ảnh, vẽ atlas mỗi sạp, giải phóng theo khoảng cách
   src/counterModels.ts mô hình low-poly 8 loại sản phẩm (màu đỉnh)
+  src/plants.ts        chậu cây / hoa trước sạp: 7 loại (bụi, hoa, quất, cau, xương rồng, tulip, lưỡi hổ), mỗi ô một kiểu, gộp 1 draw call
   src/picking.ts       hộp va chạm, chọn vật tia–hộp trong 8 m, tô sáng
   src/stallData.ts     nhóm sản phẩm, thứ tự ‹ ›, cache chi tiết sạp theo version
   src/stallPopup.ts    popup menu / sản phẩm (DOM thuần)

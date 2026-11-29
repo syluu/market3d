@@ -11,7 +11,7 @@ import { ReactionFloats } from "./reactions.ts";
 import { playCashRegister } from "./sfx.ts";
 import { createJoystick } from "./joystick.ts";
 import { labelDrop } from "./emotePose.ts";
-import { buildMarket, disposeMarket, nearestStall } from "./scene.ts";
+import { buildMarket, disposeMarket, nearestStall, type SlotView } from "./scene.ts";
 import { Ambience } from "./ambience.ts";
 import { buildGate, type Gate } from "./gate.ts";
 import { buildAltar } from "./altar.ts";
@@ -56,7 +56,7 @@ import { AuctionScreenContent } from "./auction/screenContent.ts";
 import type { AuctionMessage } from "../../shared/auction.ts";
 import { mountPhoto } from "./photo/photo.ts";
 import { RentButton } from "./rent.ts";
-import { PICK_FAR, approachPoint, atStall } from "./stallApproach.ts";
+import { PICK_FAR, atStall, chooseViewSpot, faceStallYaw, preSpot, type XZ } from "./stallApproach.ts";
 import { StageOverlay } from "./stageOverlay.ts";
 import { isGifUrl } from "./stageOverlayMath.ts";
 import { selfieCamera, selfieZoomForAspect, shotPixelRatio, turnToward } from "./photo/shot.ts";
@@ -1365,28 +1365,45 @@ function openPick(p: Pickable) {
 }
 
 /**
- * Chỉ xem / mua hàng của sạp mình đang đứng trước (stallApproach.ts). Bấm bảng menu / món của sạp khác → tự đi tới trước
- * quầy sạp đó (đối diện món vừa bấm), tới nơi mới mở popup. Bấm phím đi, chạm chỗ khác… (đổi đích đến) thì thôi.
+ * Xem / mua hàng (stallApproach.ts): bấm bảng menu / món của sạp → đi ra chỗ xem hàng trước sạp đó (sát vạch xanh, đối diện
+ * món vừa bấm), bước cuối hướng vào sạp nên đứng quay mặt vào sạp, tới nơi mới mở popup. Chưa có va chạm giữa nhân vật nên
+ * chỗ đứng tránh người khác đang đứng (đứng cạnh, rồi đứng sau); tới điểm trước bước cuối thì chọn lại một lần (người khác
+ * có thể vừa tới). Đang đứng đúng chỗ thì chỉ quay mặt rồi mở; người bán đang ngồi trong sạp mình thì mở luôn.
+ * Bấm phím đi, chạm chỗ khác… (đổi đích đến) thì thôi.
  */
-let approach: { pick: Pickable; target: { x: number; z: number } } | null = null;
+let approach: { pick: Pickable; slot: SlotView; z: number; target: XZ; final: boolean } | null = null;
 /** Đích đến vừa tới nơi (moveTarget lúc đi xong). */
-let arrivedAt: { x: number; z: number } | null = null;
+let arrivedAt: XZ | null = null;
+/** Vị trí những người khác đang thấy (để không đứng trùng chỗ). */
+const othersXZ = (): XZ[] => [...remotes.values()].map((r) => ({ x: r.avatar.x, z: r.avatar.z }));
+function arriveAndOpen(p: Pickable, slot: SlotView) {
+  approach = null;
+  arrivedAt = null;
+  if (me) me.yaw = faceStallYaw(slot);
+  if (!uiLocked() && !customizing) openPick(p);
+}
 function openOrApproach(p: Pickable) {
   const slot = market.slots.find((s) => s.stall?.id === p.stallId);
-  if (!slot || atStall(slot, my.x, my.z)) { approach = null; openPick(p); return; }
-  const a = approachPoint(slot, p.box.getCenter(new THREE.Vector3()).z);
-  moveTarget = clampWalk(walk, a.x, a.z);
-  approach = { pick: p, target: moveTarget };
+  if (!slot || (sitting && atStall(slot, my.x, my.z))) { approach = null; openPick(p); return; }
+  const z = p.box.getCenter(new THREE.Vector3()).z;
+  const spot = clampWalk(walk, ...xz(chooseViewSpot(slot, z, othersXZ())));
   setHovered(null);
+  if (Math.hypot(spot.x - my.x, spot.z - my.z) < 0.35) { arriveAndOpen(p, slot); return; }
+  const pre = preSpot(slot, spot);
+  moveTarget = clampWalk(walk, pre.x, pre.z);
+  approach = { pick: p, slot, z, target: moveTarget, final: false };
 }
-/** Mỗi khung hình, sau khi di chuyển: tới nơi thì mở popup; đích đến đã đổi thì bỏ. */
+const xz = (p: XZ): [number, number] => [p.x, p.z];
+/** Mỗi khung hình, sau khi di chuyển: tới điểm trước → bước cuối vào chỗ đứng; tới chỗ đứng → mở popup. */
 function updateApproach() {
   if (!approach) return;
   if (arrivedAt === approach.target) {
-    const p = approach.pick;
-    approach = null;
+    if (approach.final) { arriveAndOpen(approach.pick, approach.slot); return; }
+    // Chọn lại chỗ (có thể có người vừa tới đứng), rồi bước thẳng vào sạp.
+    const spot = clampWalk(walk, ...xz(chooseViewSpot(approach.slot, approach.z, othersXZ())));
     arrivedAt = null;
-    if (!uiLocked() && !customizing) openPick(p);
+    moveTarget = spot;
+    approach = { ...approach, target: spot, final: true };
   } else if (moveTarget !== approach.target) approach = null;
 }
 

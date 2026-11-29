@@ -20,6 +20,7 @@
  *   curl 'http://localhost:2567/api/demo/set?slides=0&seconds=4' → bỏ hết slide (màn hình chờ) / đổi số giây
  *   curl 'http://localhost:2567/api/demo/set?music=on&cors=0&volume=0.5'
  *   curl 'http://localhost:2567/api/demo/set?music=on&url=https%3A%2F%2Fyoutu.be%2FID'   → nhạc từ link YouTube (hoặc link .mp3 bất kỳ)
+ *   curl 'http://localhost:2567/api/demo/set?music=on&track=1'  → "bài trong thư viện nhạc" (stage-audio/….wav, như file admin tải lên)
  */
 import { createServer } from "node:http";
 import { Client } from "@colyseus/sdk";
@@ -35,10 +36,13 @@ import { catalogChanged, sellerPing, setRows } from "../world.ts";
 const LOOK_A: Look = { hairStyle: 1, hairColor: 2, skin: 1, topType: 1, topColor: 10, pattern: 4, patternColor: 0, bottomType: 0, bottomColor: 8, shoeColor: 3 };
 const LOOK_C: Look = { hairStyle: 4, hairColor: 0, skin: 3, topType: 0, topColor: 5, pattern: 1, patternColor: 0, bottomType: 1, bottomColor: 1, shoeColor: 1 };
 
-/** Món trên quầy: ảnh là đường dẫn tương đối (imageBaseUrl rỗng) tới route ảnh giả bên dưới; null = chưa có ảnh. */
+/**
+ * Món trên quầy: ảnh là đường dẫn "trong bucket" `demo-img/…`; imageBaseUrl của demo là `/api/` nên client tải
+ * /api/demo-img/… (route ảnh giả bên dưới). Bài trong thư viện nhạc `stage-audio/…` cũng vậy → /api/stage-audio/…. null = chưa có ảnh.
+ */
 let nextId = 100;
 const goods = (...list: [CategoryId, string | null][]): CounterItem[] =>
-  list.map(([category, label]) => ({ productId: nextId++, category, image: label === null ? null : `/api/demo-img/${label}.webp` }));
+  list.map(([category, label]) => ({ productId: nextId++, category, image: label === null ? null : `demo-img/${label}.webp` }));
 
 const BASE_STALLS: CatalogStall[] = [
     { id: 1, slot: 0, name: "SẠP CHỊ BA", awningColor: 0, seller: { name: "Chị Ba", look: LOOK_A }, bannerUrl: "/api/demo-img/banner-1.webp",
@@ -76,6 +80,8 @@ const envSettings = parseSettingsPatch({
 let stalls = demoStalls(Number(process.env.DEMO_STALLS ?? BASE_STALLS.length));
 const PORT = Number(process.env.PORT ?? SERVER_PORT);
 const ORIGIN = `http://localhost:${PORT}`;
+/** Bài "đã upload" của demo (đúng mẫu đường dẫn thư viện nhạc). */
+const DEMO_TRACK = "stage-audio/00000000-0000-4000-8000-0000000000a1.wav";
 /** Slide giả: ảnh SVG 16:9 do route /api/demo-img vẽ (URL tuyệt đối http như admin dán link ngoài). */
 const demoSlides = (n: number): StageSlide[] => [
   { image: `${ORIGIN}/api/demo-img/stage-iphone.webp`, title: "iPhone 15 Pro Max 256GB", caption: "Giá khởi điểm 18.900.000 ₫ · Sạp Chị Ba (A01)" },
@@ -159,6 +165,12 @@ await startRoomServer({
       res.send(WAV);
     });
     // Chỉ cho demo trên máy dev: đổi số sạp / chủ đề / tên cổng / slide / nhạc lúc đang chạy.
+    // "Bucket" giả cho bài trong thư viện nhạc: stageMusic.url = DEMO_TRACK, client ghép imageBaseUrl (/api/) → route này.
+    app.get(`/api/${DEMO_TRACK}`, (_req, res) => {
+      res.setHeader("Content-Type", "audio/wav");
+      res.setHeader("Access-Control-Allow-Origin", "*");
+      res.send(WAV);
+    });
     app.get("/api/demo/set", async (req, res) => {
       const q = req.query as Record<string, string | undefined>;
       if (q.stalls !== undefined) stalls = demoStalls(Math.min(60, Math.max(0, Number(q.stalls) || 0)));
@@ -172,7 +184,8 @@ await startRoomServer({
         const on = q.music === undefined ? settings.stageMusic.playing : q.music === "on";
         const yt = q.url ? parseYouTubeId(q.url) : null;
         // Không có url= / cors= → giữ bài đang đặt (vd. chỉ đổi âm lượng của link YouTube).
-        const url = yt ? youTubeWatchUrl(yt) : q.url ? q.url : q.cors === undefined && settings.stageMusic.url ? settings.stageMusic.url
+        const url = q.track !== undefined ? DEMO_TRACK : yt ? youTubeWatchUrl(yt) : q.url ? q.url
+          : q.cors === undefined && settings.stageMusic.url ? settings.stageMusic.url
           : q.cors === "0" ? `http://localhost:${PORT + 1}/demo-audio.wav` : `${ORIGIN}/api/demo-audio.wav`;
         settings = { ...settings, stageMusic: {
           url, playing: on, volume: q.volume !== undefined ? Math.min(1, Math.max(0, Number(q.volume) || 0)) : settings.stageMusic.volume,
@@ -182,7 +195,7 @@ await startRoomServer({
       await store.reload();
       res.json({ rows: store.current.catalog.rows, stalls: stalls.length, settings });
     });
-    publicRoutes(app, { auth: null, catalog: store, sql: null, config: { supabaseUrl: "", supabaseAnonKey: "", imageBaseUrl: "" } });
+    publicRoutes(app, { auth: null, catalog: store, sql: null, config: { supabaseUrl: "", supabaseAnonKey: "", imageBaseUrl: "/api/" } });
     apiFallbacks(app);
   },
 });

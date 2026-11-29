@@ -47,6 +47,8 @@ const PRESETS: Record<DayPeriod, Preset> = {
 const CLASSIC = { hemiSky: 0xffffff, hemiGround: 0xb7c0c8, hemiI: 2.2, sunC: 0xfff3e0, sunI: 1.6, sunDir: [-20, 30, -10] as const, fogNear: 45, fogFar: 115 };
 
 const LANTERN_LIGHTS = 4;
+const ORIGIN = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
 const PARTICLES = 400;
 const SHADOW_HALF = 20;
 
@@ -74,6 +76,9 @@ export class Ambience {
   private vignette: ShaderPass;
 
   private bg = new THREE.Color();
+  private focus = new THREE.Vector3();
+  private lightRot = new THREE.Matrix4();
+  private lightInv = new THREE.Matrix4();
 
   constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera) {
     renderer.shadowMap.enabled = true;
@@ -219,8 +224,9 @@ export class Ambience {
 
     // Bóng đổ chỉ vùng quanh người chơi (rẻ, nét); máy chất lượng thấp bỏ.
     sun.castShadow = cycle && e.shadows && high;
-    sun.target.position.set(x, 0, z);
-    sun.position.set(x, 0, z).addScaledVector(this.sunDir, 60);
+    this.snapToShadowTexel(x, z, sun.shadow.mapSize.x);
+    sun.target.position.copy(this.focus);
+    sun.position.copy(this.focus).addScaledVector(this.sunDir, 60);
 
     // Đèn điểm theo những lồng đèn gần nhất (sắp xếp lại 2 lần / giây).
     if (cycle && this.lanternPos.length && (this.lastLights < 0 || nowSec - this.lastLights > 0.5)) {
@@ -245,6 +251,20 @@ export class Ambience {
     this.renderer.info.reset();
     if (this.bloom.enabled || this.vignette.enabled) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
+  }
+
+  /**
+   * Vùng bóng đổ đi theo người chơi nhưng chỉ dịch theo từng ô điểm ảnh của bản đồ bóng (tính trong hệ toạ độ của
+   * ánh nắng). Dịch liên tục từng chút thì mép bóng nhấp nháy ("shadow shimmer") khi đi.
+   */
+  private snapToShadowTexel(x: number, z: number, mapSize: number) {
+    const texel = (2 * SHADOW_HALF) / mapSize;
+    this.lightRot.lookAt(this.sunDir, ORIGIN, UP); // trục z = hướng nắng
+    this.lightInv.copy(this.lightRot).invert();
+    this.focus.set(x, 0, z).applyMatrix4(this.lightInv);
+    this.focus.x = Math.round(this.focus.x / texel) * texel;
+    this.focus.y = Math.round(this.focus.y / texel) * texel;
+    this.focus.applyMatrix4(this.lightRot);
   }
 
   private respawnParticles(x: number, z: number) {

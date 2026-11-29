@@ -32,8 +32,11 @@ const SCREEN_LIFT = 0.6;
 /** Cột LED (VU) hai bên: sát cột giàn chính, chừa chỗ cho màn hình lớn. */
 const LED_COL_X = TOWER_X - 0.9;
 const EFFECT_FAR = 85;
-/** Màu màng loa (tự phát sáng): sub cam đỏ, mid / line array xanh ngọc; độ sáng khi yên và bừng lên theo nhịp. */
-const CONE_SUB = 0xff5a1f, CONE_MID = 0x22d3ee, CONE_IDLE = 0.4;
+/**
+ * Màu màng loa (tự phát sáng): sub cam đỏ, mid / line array xanh ngọc. Độ sáng CỐ ĐỊNH — chỉ rung (phồng ra) theo nhịp:
+ * cho bừng sáng theo kick thì cả mảng loa lớn chớp sáng liên tục, gây khó chịu.
+ */
+const CONE_SUB = 0xff5a1f, CONE_MID = 0x22d3ee, CONE_GLOW = 0.85;
 const GROUP_FAR = 125;
 
 const C = {
@@ -322,13 +325,12 @@ export function buildStage(rows: number, quality: "high" | "low"): Stage {
   const coneGeo = unit.cyl(14).rotateX(Math.PI / 2);
   coneGeo.scale(2, 2, 0.08);
   const dome = new THREE.ConeGeometry(0.75, 0.5, 12).rotateX(Math.PI / 2).translate(0, 0, -0.2);
-  // Màng loa tự phát sáng (không phụ thuộc đèn): sub cam đỏ, mid / line array xanh ngọc; nhịp trống làm bừng sáng
-  // đúng lúc màng phồng ra → nhìn từ xa vẫn thấy loa đang "đập". Mũ chụp giữa tối hơn.
+  // Màng loa tự phát sáng (không phụ thuộc đèn): sub cam đỏ, mid / line array xanh ngọc, sáng đều; mũ chụp giữa tối hơn.
   const coneParts = new Parts().add(coneGeo, 0xffffff).add(dome, 0x5a5a5a).build()!;
   const coneMesh = new THREE.InstancedMesh(coneParts, new THREE.MeshBasicMaterial({ vertexColors: true }), cones.length);
   const coneBase = cones.map((c) => new THREE.Matrix4().compose(_p.set(...c.p), _q.identity(), _s.set(c.r, c.r, c.r)));
   coneBase.forEach((m, i) => coneMesh.setMatrixAt(i, m));
-  cones.forEach((c, i) => coneMesh.setColorAt(i, _c.setHex(c.sub ? CONE_SUB : CONE_MID).multiplyScalar(CONE_IDLE)));
+  cones.forEach((c, i) => coneMesh.setColorAt(i, _c.setHex(c.sub ? CONE_SUB : CONE_MID).multiplyScalar(CONE_GLOW)));
   coneMesh.computeBoundingSphere();
   group.add(coneMesh);
 
@@ -570,10 +572,8 @@ export function buildStage(rows: number, quality: "high" | "low"): Stage {
       // Rung rõ: màng phồng ra phía trước và nở nhẹ theo nhịp.
       if (pump > 0.001) _m.multiply(_m2.makeScale(1 + 0.12 * pump, 1 + 0.12 * pump, 1 + 4.5 * pump));
       coneMesh.setMatrixAt(i, _m);
-      coneMesh.setColorAt(i, _c.setHex(cones[i].sub ? CONE_SUB : CONE_MID).multiplyScalar(CONE_IDLE + 0.9 * pump));
     }
     coneMesh.instanceMatrix.needsUpdate = true;
-    coneMesh.instanceColor!.needsUpdate = true;
   };
   const _m2 = new THREE.Matrix4();
 

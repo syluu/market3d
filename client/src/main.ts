@@ -121,7 +121,9 @@ let stageMuted = (() => { try { return localStorage.getItem(MUTE_KEY) === "1"; }
 const stageAudio = new StageAudio({
   now: () => serverNow(),
   onBlocked: (b) => $("musicHint").classList.toggle("hidden", !b),
-  onFailed: () => note("Không phát được nhạc sân khấu: link admin đặt không phải file nhạc."),
+  onFailed: (_url, reason) => note(`Không phát được nhạc sân khấu: ${reason}.`),
+  // Link YouTube: trình phát chính thức hiện trong bảng nhỏ ở góc (điều khoản YouTube: phải nhìn thấy được, ≥ 200×200).
+  youtube: { mount: $("ytFrame"), onPanel: (v) => $("ytPanel").classList.toggle("hidden", !v) },
 });
 stageAudio.setMuted(stageMuted);
 let musicStartMs = NaN;
@@ -136,12 +138,15 @@ function renderMuteBtn() {
   $("muteBtn").title = stageMuted ? "Bật tiếng nhạc sân khấu" : "Tắt tiếng nhạc sân khấu";
   $("muteBtn").setAttribute("aria-pressed", String(stageMuted));
 }
-$("muteBtn").addEventListener("click", () => {
+function toggleStageMute() {
   stageMuted = !stageMuted;
   try { localStorage.setItem(MUTE_KEY, stageMuted ? "1" : "0"); } catch { /* chế độ riêng tư */ }
   stageAudio.setMuted(stageMuted);
   renderMuteBtn();
-});
+}
+$("muteBtn").addEventListener("click", toggleStageMute);
+// Nút 🔇 trên bảng trình phát YouTube: cùng nút tắt tiếng (tắt tiếng = gỡ trình phát, bảng ẩn đi).
+$("ytMute").addEventListener("click", toggleStageMute);
 $("musicHint").addEventListener("click", () => stageAudio.resume());
 applyMusic(catalog.settings);
 const beatState = newBeatState();
@@ -760,7 +765,15 @@ addEventListener("keydown", (e) => {
   keys.add(e.key.toLowerCase());
 });
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
-addEventListener("blur", () => keys.clear());
+addEventListener("blur", () => {
+  keys.clear();
+  // Bấm vào trình phát YouTube làm iframe (trang khác) giữ focus → phím WASD không tới chợ nữa. Trả focus về trang
+  // ngay (cú bấm trong trình phát vẫn có tác dụng; trình phát đã tắt điều khiển bằng bàn phím).
+  setTimeout(() => {
+    const a = document.activeElement;
+    if (a instanceof HTMLIFrameElement && a.closest("#ytPanel")) { a.blur(); window.focus(); }
+  }, 0);
+});
 // Mở popup giữa lúc đang giữ phím hoặc đang đi tới điểm đã chạm → dừng lại.
 onUiLockChange((locked) => { if (locked) { keys.clear(); moveTarget = null; } });
 

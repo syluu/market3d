@@ -19,11 +19,13 @@
  *   curl 'http://localhost:2567/api/demo/set?music=on'          → bật nhạc (startedAt = bây giờ); music=off để tắt
  *   curl 'http://localhost:2567/api/demo/set?slides=0&seconds=4' → bỏ hết slide (màn hình chờ) / đổi số giây
  *   curl 'http://localhost:2567/api/demo/set?music=on&cors=0&volume=0.5'
+ *   curl 'http://localhost:2567/api/demo/set?music=on&url=https%3A%2F%2Fyoutu.be%2FID'   → nhạc từ link YouTube (hoặc link .mp3 bất kỳ)
  */
 import { createServer } from "node:http";
 import { Client } from "@colyseus/sdk";
 import { ROOM_NAME, SELLER_PING_MS, SERVER_PORT, type Look } from "../../shared/config.ts";
 import { rowsForStalls, type Catalog, type CatalogStall, type CategoryId, type CounterItem } from "../../shared/catalog.ts";
+import { parseYouTubeId, youTubeWatchUrl } from "../../shared/musicLink.ts";
 import { DEFAULT_SETTINGS, parseSettingsPatch, type MarketSettings, type StageSlide } from "../../shared/settings.ts";
 import { apiFallbacks, publicRoutes } from "../api/public.ts";
 import { CatalogStore } from "../catalog.ts";
@@ -168,7 +170,10 @@ await startRoomServer({
       if (q.seconds !== undefined) settings = { ...settings, stageSlideSeconds: Math.min(60, Math.max(3, Number(q.seconds) || 8)) };
       if (q.music !== undefined || q.volume !== undefined) {
         const on = q.music === undefined ? settings.stageMusic.playing : q.music === "on";
-        const url = q.cors === "0" ? `http://localhost:${PORT + 1}/demo-audio.wav` : `${ORIGIN}/api/demo-audio.wav`;
+        const yt = q.url ? parseYouTubeId(q.url) : null;
+        // Không có url= / cors= → giữ bài đang đặt (vd. chỉ đổi âm lượng của link YouTube).
+        const url = yt ? youTubeWatchUrl(yt) : q.url ? q.url : q.cors === undefined && settings.stageMusic.url ? settings.stageMusic.url
+          : q.cors === "0" ? `http://localhost:${PORT + 1}/demo-audio.wav` : `${ORIGIN}/api/demo-audio.wav`;
         settings = { ...settings, stageMusic: {
           url, playing: on, volume: q.volume !== undefined ? Math.min(1, Math.max(0, Number(q.volume) || 0)) : settings.stageMusic.volume,
           startedAt: on ? (settings.stageMusic.playing && settings.stageMusic.url === url ? settings.stageMusic.startedAt : new Date().toISOString()) : null,

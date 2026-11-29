@@ -48,6 +48,8 @@ interface Slot { s: ReturnType<typeof makeCanvasSprite>; key: string | null; dra
 
 export class NameLabels {
   private slots: Slot[] = [];
+  /** Nền + viền quanh tên (cài đặt admin nameTagBox). Tắt: chỉ chữ có viền chữ tối. Bảng "đang dạo" (sign) luôn có nền. */
+  private boxed = true;
   constructor(scene: THREE.Scene, private max = 14, private radius = 22) {
     for (let i = 0; i < max; i++) {
       const s = makeCanvasSprite(256, 56);
@@ -55,6 +57,13 @@ export class NameLabels {
       scene.add(s.sprite);
       this.slots.push({ s, key: null, drawn: "" });
     }
+  }
+
+  /** Bật / tắt nền + viền tên: vẽ lại mọi nhãn đang hiện ở lần update kế tiếp. */
+  setBoxed(v: boolean) {
+    if (v === this.boxed) return;
+    this.boxed = v;
+    for (const sl of this.slots) sl.drawn = "";
   }
 
   /** people: danh sách đã có khoảng cách; selfKey luôn được hiển thị. */
@@ -87,6 +96,18 @@ export class NameLabels {
     const { ctx: g, canvas, tex } = sl.s;
     g.clearRect(0, 0, canvas.width, canvas.height);
     g.font = `600 ${style === "sign" ? 22 : 26}px "Be Vietnam Pro", system-ui, sans-serif`;
+    if (!this.boxed && style !== "sign") {
+      // Không nền: chữ có viền tối mảnh để đọc được trên mọi nền (trời, mái sạp, sàn sáng). Mình: chữ xanh nhạt.
+      g.textAlign = "center"; g.textBaseline = "middle";
+      g.lineJoin = "round";
+      g.lineWidth = 4;
+      g.strokeStyle = style === "faded" ? "rgba(20,24,32,0.45)" : "rgba(12,16,26,0.85)";
+      g.strokeText(name, canvas.width / 2, 29, canvas.width - 30);
+      g.fillStyle = style === "self" ? "#9fd4ff" : style === "faded" ? "rgba(255,255,255,0.7)" : "#fff";
+      g.fillText(name, canvas.width / 2, 29, canvas.width - 30);
+      tex.needsUpdate = true;
+      return;
+    }
     const w = Math.min(canvas.width - 8, g.measureText(name).width + 28);
     const x = (canvas.width - w) / 2;
     roundRect(g, x, 8, w, 40, style === "sign" ? 8 : 20);

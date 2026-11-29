@@ -240,7 +240,9 @@ describe("hòm công đức và bảng độ mượt", () => {
     expect(parseSettingsPatch({ showPerf: false })).toEqual({ ok: true, value: { showPerf: false } });
     expect(parseSettingsPatch({ showPerf: "no" }).ok).toBe(false);
     expect(normalizeSettings({ donation: 5 }).donation).toEqual(DEFAULT_DONATION);
-    expect(publicSettings(DEFAULT_SETTINGS)).toMatchObject({ showPerf: true, donation: DEFAULT_DONATION });
+    expect(publicSettings(DEFAULT_SETTINGS)).toMatchObject({ showPerf: true, nameTagBox: true, donation: DEFAULT_DONATION });
+    expect(parseSettingsPatch({ nameTagBox: false })).toEqual({ ok: true, value: { nameTagBox: false } });
+    expect(parseSettingsPatch({ nameTagBox: 0 }).ok).toBe(false);
   });
   it("đèn sân khấu và video trên màn hình: mặc định đèn bật, video tắt; công khai; cộng tác viên sửa được; phải là boolean", () => {
     expect(publicSettings(DEFAULT_SETTINGS)).toMatchObject({ stageLights: true, stageVideo: false });

@@ -185,6 +185,8 @@ export interface MarketSettings {
   effects: Effects;
   /** Hiện bảng "Độ mượt" (FPS, ping…) ở góc trên bên phải cho mọi người. */
   showPerf: boolean;
+  /** Tên trên đầu nhân vật có nền + viền (viên thuốc màu). Tắt: chỉ chữ có viền chữ tối mảnh. */
+  nameTagBox: boolean;
   donation: Donation;
   /** Box thông báo / quảng cáo góc trên bên phải (tab admin "Thông báo"). */
   announcements: Announcements;
@@ -206,7 +208,7 @@ export const DEFAULT_STAGE_MUSIC: StageMusic = { url: null, playing: false, star
 export const DEFAULT_SETTINGS: MarketSettings = {
   gateTheme: "default", gateTitle: "CHỢ 3D",
   stageSlides: [], stageSlideSeconds: STAGE_SLIDE_SECONDS.default, stageMusic: DEFAULT_STAGE_MUSIC, stageVideo: false, stageLights: true, stageTracks: [],
-  avatarStyle: "chibi", effects: DEFAULT_EFFECTS, showPerf: true, donation: DEFAULT_DONATION, announcements: DEFAULT_ANNOUNCEMENTS,
+  avatarStyle: "chibi", effects: DEFAULT_EFFECTS, showPerf: true, nameTagBox: true, donation: DEFAULT_DONATION, announcements: DEFAULT_ANNOUNCEMENTS,
   auctionPayment: null, auctionChain: DEFAULT_AUCTION_CHAIN, auctionResultSec: RESULT_SEC.default,
   collaborators: [],
 };
@@ -597,6 +599,7 @@ export const SETTING_FIELDS: { [K in keyof MarketSettings]: FieldDef<K> } = {
   avatarStyle: { key: "avatar_style", public: true, parse: parseAvatarStyle },
   effects: { key: "effects", public: true, parse: parseEffects },
   showPerf: { key: "show_perf", public: true, parse: parseBool("Hiện bảng độ mượt") },
+  nameTagBox: { key: "name_tag_box", public: true, parse: parseBool("Nền + viền tên trên đầu nhân vật") },
   donation: { key: "donation", public: true, parse: parseDonation },
   announcements: { key: "announcements", public: true, parse: parseAnnouncements },
   auctionPayment: { key: "auction_payment", public: false, parse: parseAuctionPayment },

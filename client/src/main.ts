@@ -175,6 +175,8 @@ function applyDonation(s: PublicSettings, rows: number) {
 applyDonation(catalog.settings, catalog.rows);
 /** Bảng "Độ mượt" góc trên phải: admin ẩn / hiện cho mọi người (vẫn đo FPS để tự hạ chất lượng). */
 const applyPerfBox = (s: PublicSettings) => $("perf").classList.toggle("hidden", !s.showPerf);
+/** Nền + viền tên trên đầu nhân vật (cài đặt admin): labels tạo ở dưới, nên gọi lại sau khi tạo. */
+const applyNameTags = (s: PublicSettings) => labels?.setBoxed(s.nameTagBox);
 applyPerfBox(catalog.settings);
 /** Box thông báo / quảng cáo góc trên phải (announce.ts), dưới bảng Độ mượt, trên bảng đấu giá. */
 const announce = mountAnnounce($("rightCol"), appConfig.imageBaseUrl);
@@ -258,6 +260,7 @@ const avatars = new AvatarSystem(scene, avatarStyleFor(catalog.settings));
 avatars.groundAt = (x, z) => (stage ? groundHeight(stage.layout, x, z) : 0);
 const groundAt = (x: number, z: number) => (stage ? groundHeight(stage.layout, x, z) : 0);
 const labels = new NameLabels(scene);
+applyNameTags(catalog.settings);
 const bubbles = new ChatBubbles(scene);
 const reactions = new ReactionFloats(scene);
 /** 😂 bay lên cùng động tác "Cười". */
@@ -317,6 +320,7 @@ async function reloadCatalog() {
     avatars.setStyle(avatarStyleFor(next.settings));
     ambience.setEffects(next.settings.effects);
     applyPerfBox(next.settings);
+    applyNameTags(next.settings);
     announce.set(next.settings.announcements);
     applyBrand(next.settings);
     catalog = { ...catalog, settings: next.settings };

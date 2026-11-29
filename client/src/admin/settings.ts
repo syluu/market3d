@@ -181,12 +181,12 @@ function DonationCard({ imageBase }: { imageBase: string }) {
  * Ánh sáng theo giờ máy người xem: trước 12h trưa, 12–16h chiều, từ 16h tối.
  */
 function LookCard() {
-  const [form, setForm] = useState<{ avatarStyle: AvatarStyle; effects: Effects; showPerf: boolean } | null>(null);
+  const [form, setForm] = useState<{ avatarStyle: AvatarStyle; effects: Effects; showPerf: boolean; nameTagBox: boolean } | null>(null);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     api<{ settings: MarketSettings }>("/api/admin/settings").then(
-      (r) => setForm({ avatarStyle: r.settings.avatarStyle, effects: r.settings.effects, showPerf: r.settings.showPerf }),
+      (r) => setForm({ avatarStyle: r.settings.avatarStyle, effects: r.settings.effects, showPerf: r.settings.showPerf, nameTagBox: r.settings.nameTagBox }),
       (e) => setMsg({ text: errMsg(e), ok: false }),
     );
   }, []);
@@ -197,7 +197,7 @@ function LookCard() {
     setBusy(true);
     try {
       const r = await api<{ settings: MarketSettings }>("/api/admin/settings", { method: "PUT", body: JSON.stringify(form) });
-      setForm({ avatarStyle: r.settings.avatarStyle, effects: r.settings.effects, showPerf: r.settings.showPerf });
+      setForm({ avatarStyle: r.settings.avatarStyle, effects: r.settings.effects, showPerf: r.settings.showPerf, nameTagBox: r.settings.nameTagBox });
       setMsg({ text: "Đã lưu lúc " + new Date().toLocaleTimeString("vi-VN") + " — người trong chợ thấy sau khoảng 1 giây", ok: true });
     } catch (err) { setMsg({ text: errMsg(err), ok: false }); }
     setBusy(false);
@@ -238,6 +238,13 @@ function LookCard() {
         Hiện bảng "Độ mượt" (FPS, ping…) ở góc trên bên phải
       </label>
       <p class="muted"><small>Tắt thì người chơi không thấy bảng (và nút đổi chất lượng Cao / Thấp trong bảng); máy yếu vẫn tự hạ chất lượng khi FPS thấp.</small></p>
+      <label class="check">
+        <input type="checkbox" checked=${form.nameTagBox}
+          onChange=${(e: Event) => { const on = (e.currentTarget as HTMLInputElement).checked; setForm((f) => f && { ...f, nameTagBox: on }); }} />
+        Tên trên đầu nhân vật có nền + viền
+      </label>
+      <p class="muted"><small>Tắt thì tên chỉ còn chữ (chữ trắng viền tối mảnh, tên của chính mình màu xanh nhạt), nhìn thoáng hơn.
+        Bảng vàng "Chủ sạp đang dạo chợ" vẫn giữ nền.</small></p>
       <div class="row"><button class="primary" disabled=${busy}>Lưu</button></div>
       ${msg && html`<p class=${msg.ok ? "ok" : "err"}>${msg.text}</p>`}
     </form>`;

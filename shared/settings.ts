@@ -75,9 +75,20 @@ export type AvatarStyle = (typeof AVATAR_STYLES)[number]["id"];
  * Hiệu ứng không khí (client/src/ambience.ts). Ánh sáng theo giờ máy người xem: trước 12h trưa, 12–16h chiều, từ 16h tối.
  * Admin tắt/bật từng hiệu ứng; mặc định bật hết. Máy chất lượng "Thấp" tự bỏ bóng đổ và hậu kỳ (glow, viền tối).
  */
+/** Khung giờ hiển thị: theo đồng hồ máy người xem, hoặc admin chốt cố định trưa / chiều / tối. */
+export const PERIOD_MODES = [
+  { id: "auto", label: "Theo giờ máy người xem" },
+  { id: "noon", label: "Luôn buổi trưa" },
+  { id: "afternoon", label: "Luôn buổi chiều" },
+  { id: "night", label: "Luôn buổi tối" },
+] as const;
+export type PeriodMode = (typeof PERIOD_MODES)[number]["id"];
+
 export interface Effects {
   /** Trời, nắng, sương đổi theo giờ (tắt = ánh sáng ban ngày cố định như cũ; các hiệu ứng khác cũng tắt theo). */
   dayCycle: boolean;
+  /** Khung giờ khi bật dayCycle: "auto" theo giờ máy người xem, hoặc cố định một buổi. */
+  period: PeriodMode;
   /** Bóng đổ mềm quanh người chơi. */
   shadows: boolean;
   /** Đèn / lồng đèn phát sáng lan toả (chiều, tối). */
@@ -89,15 +100,16 @@ export interface Effects {
   /** Viền tối quanh màn hình. */
   vignette: boolean;
 }
-export const EFFECT_FIELDS: { key: keyof Effects; label: string }[] = [
-  { key: "dayCycle", label: "Ánh sáng theo giờ (trưa / chiều / tối)" },
+export type EffectFlag = Exclude<keyof Effects, "period">;
+export const EFFECT_FIELDS: { key: EffectFlag; label: string }[] = [
+  { key: "dayCycle", label: "Ánh sáng trưa / chiều / tối" },
   { key: "shadows", label: "Bóng đổ mềm" },
   { key: "glow", label: "Đèn phát sáng (glow)" },
   { key: "particles", label: "Bụi nắng / đom đóm" },
   { key: "leaves", label: "Lá rơi buổi chiều" },
   { key: "vignette", label: "Viền tối quanh màn hình" },
 ];
-export const DEFAULT_EFFECTS: Effects = { dayCycle: true, shadows: true, glow: true, particles: true, leaves: true, vignette: true };
+export const DEFAULT_EFFECTS: Effects = { dayCycle: true, period: "auto", shadows: true, glow: true, particles: true, leaves: true, vignette: true };
 
 export interface MarketSettings {
   /** Trang trí cổng chào ở lối vào. */
@@ -323,13 +335,17 @@ function parseAvatarStyle(v: unknown): ParseResult<AvatarStyle> {
     : { ok: false, error: "Kiểu nhân vật không hợp lệ" };
 }
 
-/** Hiệu ứng: object chỉ gồm các khóa đã biết, giá trị true/false; khóa thiếu = bật (mặc định). */
+/** Hiệu ứng: object chỉ gồm các khóa đã biết, giá trị true/false (period: một trong PERIOD_MODES); khóa thiếu = mặc định. */
 function parseEffects(v: unknown): ParseResult<Effects> {
   if (!isObj(v)) return { ok: false, error: "Hiệu ứng không hợp lệ" };
   const keys = EFFECT_FIELDS.map((f) => f.key);
-  const bad = onlyKeys(v, keys, "Hiệu ứng");
+  const bad = onlyKeys(v, [...keys, "period"], "Hiệu ứng");
   if (bad) return { ok: false, error: bad };
   const out = { ...DEFAULT_EFFECTS };
+  if (v.period !== undefined) {
+    if (!PERIOD_MODES.some((m) => m.id === v.period)) return { ok: false, error: "Khung giờ không hợp lệ" };
+    out.period = v.period as PeriodMode;
+  }
   for (const k of keys) {
     if (v[k] === undefined) continue;
     if (typeof v[k] !== "boolean") return { ok: false, error: `Hiệu ứng "${k}" phải là true/false` };

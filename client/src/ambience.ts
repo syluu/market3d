@@ -56,7 +56,9 @@ export class Ambience {
   private market: MarketScene | null = null;
   private effects: Effects = DEFAULT_EFFECTS;
   private quality: "high" | "low" = "high";
-  private period: DayPeriod = periodAt(new Date());
+  /** Khung giờ theo đồng hồ máy; `period` là khung đang hiển thị (admin có thể chốt cố định). */
+  private clock: DayPeriod = periodAt(new Date());
+  private period: DayPeriod = this.clock;
   private lastPeriodCheck = 0;
   private sunDir = new THREE.Vector3();
   private lampBase: { mesh: THREE.InstancedMesh; color: THREE.Color }[] = [];
@@ -148,7 +150,10 @@ export class Ambience {
     });
   }
 
-  setEffects(e: Effects) { this.effects = e; }
+  setEffects(e: Effects) {
+    this.effects = e;
+    this.period = e.period === "auto" ? this.clock : e.period;
+  }
   setQuality(q: "high" | "low") { this.quality = q; }
   /** Khung giờ đang hiển thị (null = admin tắt ánh sáng theo giờ). */
   get currentPeriod(): DayPeriod | null { return this.effects.dayCycle ? this.period : null; }
@@ -163,7 +168,8 @@ export class Ambience {
   update(dt: number, nowSec: number, x: number, z: number) {
     const m = this.market;
     if (!m) return;
-    if (nowSec - this.lastPeriodCheck > 30) { this.lastPeriodCheck = nowSec; this.period = periodAt(new Date()); }
+    if (nowSec - this.lastPeriodCheck > 30) { this.lastPeriodCheck = nowSec; this.clock = periodAt(new Date()); }
+    this.period = this.effects.period === "auto" ? this.clock : this.effects.period;
     const e = this.effects;
     const cycle = e.dayCycle;
     const high = this.quality === "high";

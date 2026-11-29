@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_EFFECTS, DEFAULT_SETTINGS, DEFAULT_STAGE_MUSIC, GATE_THEMES, GATE_TITLE_MAX, STAGE_SLIDES_MAX, STAGE_URL_MAX,
+  DEFAULT_EFFECTS, DEFAULT_SETTINGS, DEFAULT_STAGE_MUSIC, EFFECT_FIELDS, GATE_THEMES, GATE_TITLE_MAX, STAGE_SLIDES_MAX, STAGE_URL_MAX,
   mergeTrackEdits, normalizeSettings, parseSettingsPatch, publicSettings, resolveStageMusic, stageMusicTrackProblem,
 } from "./settings.ts";
 import { STAGE_AUDIO_MAX_BYTES, STAGE_TRACKS_MAX } from "./stageAudio.ts";
@@ -195,7 +195,8 @@ describe("cài đặt sân khấu: thư viện nhạc", () => {
 describe("nhân vật và hiệu ứng", () => {
   it("mặc định: chibi, bật mọi hiệu ứng", () => {
     expect(DEFAULT_SETTINGS.avatarStyle).toBe("chibi");
-    expect(Object.values(DEFAULT_EFFECTS).every((v) => v === true)).toBe(true);
+    expect(DEFAULT_EFFECTS.period).toBe("auto");
+    expect(EFFECT_FIELDS.every((f) => DEFAULT_EFFECTS[f.key] === true)).toBe(true);
   });
 
   it("kiểu nhân vật: chibi / box; khác → lỗi", () => {
@@ -207,6 +208,8 @@ describe("nhân vật và hiệu ứng", () => {
     expect(parseSettingsPatch({ effects: { glow: false } })).toEqual({ ok: true, value: { effects: { ...DEFAULT_EFFECTS, glow: false } } });
     expect(parseSettingsPatch({ effects: { glow: "off" } }).ok).toBe(false);
     expect(parseSettingsPatch({ effects: { snow: true } }).ok).toBe(false);
+    expect(parseSettingsPatch({ effects: { period: "night" } })).toEqual({ ok: true, value: { effects: { ...DEFAULT_EFFECTS, period: "night" } } });
+    expect(parseSettingsPatch({ effects: { period: "dawn" } }).ok).toBe(false);
     expect(parseSettingsPatch({ effects: [] }).ok).toBe(false);
   });
 

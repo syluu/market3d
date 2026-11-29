@@ -3,7 +3,8 @@ import { errMsg, html, val } from "./html.ts";
 import { api } from "../api.ts";
 import type { AoiStatus } from "../../../shared/admin.ts";
 import {
-  AVATAR_STYLES, EFFECT_FIELDS, GATE_THEMES, GATE_TITLE_MAX, type AvatarStyle, type Effects, type GateTheme, type MarketSettings,
+  AVATAR_STYLES, EFFECT_FIELDS, GATE_THEMES, GATE_TITLE_MAX, PERIOD_MODES,
+  type AvatarStyle, type EffectFlag, type Effects, type GateTheme, type MarketSettings, type PeriodMode,
 } from "../../../shared/settings.ts";
 
 /** Cài đặt chung của chợ (lưu DB): chủ đề và chữ trên cổng chào. Mọi người trong chợ thấy sau ~1 giây. */
@@ -79,7 +80,8 @@ function LookCard() {
     setBusy(false);
   };
   // Cập nhật theo giá trị mới nhất (đổi nhiều ô liền nhau không mất thay đổi trước).
-  const setEffect = (key: keyof Effects, on: boolean) => setForm((f) => f && { ...f, effects: { ...f.effects, [key]: on } });
+  const setEffect = (key: EffectFlag, on: boolean) => setForm((f) => f && { ...f, effects: { ...f.effects, [key]: on } });
+  const setPeriod = (period: PeriodMode) => setForm((f) => f && { ...f, effects: { ...f.effects, period } });
 
   return html`
     <form class="card" onSubmit=${save}>
@@ -96,9 +98,16 @@ function LookCard() {
             disabled=${f.key !== "dayCycle" && !form.effects.dayCycle}
             onChange=${(e: Event) => setEffect(f.key, (e.currentTarget as HTMLInputElement).checked)} />
           ${f.label}
-        </label>`)}
-      <p class="muted"><small>Ánh sáng theo giờ trên máy người xem: trước 12h là trưa, 12h–16h là chiều, từ 16h là tối.
-        Tắt "Ánh sáng theo giờ" thì về ánh sáng ban ngày như trước và các hiệu ứng khác cũng tắt theo.
+        </label>
+        ${f.key === "dayCycle" && html`
+          <label>Buổi
+            <select value=${form.effects.period} disabled=${!form.effects.dayCycle}
+              onChange=${(e: Event) => setPeriod(val(e) as PeriodMode)}>
+              ${PERIOD_MODES.map((m) => html`<option value=${m.id}>${m.label}</option>`)}
+            </select>
+          </label>`}`)}
+      <p class="muted"><small>"Theo giờ máy người xem": trước 12h là trưa, 12h–16h là chiều, từ 16h là tối. Chọn một buổi cố định thì mọi người đều thấy buổi đó.
+        Tắt "Ánh sáng trưa / chiều / tối" thì về ánh sáng ban ngày như trước và các hiệu ứng khác cũng tắt theo.
         Máy chất lượng "Thấp" tự bỏ bóng đổ, glow và viền tối.</small></p>
       <div class="row"><button class="primary" disabled=${busy}>Lưu</button></div>
       ${msg && html`<p class=${msg.ok ? "ok" : "err"}>${msg.text}</p>`}

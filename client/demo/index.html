@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Demo ánh sáng & nhân vật chibi – Chợ 3D</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./demo.css" />
+</head>
+<body>
+  <div id="app"></div>
+
+  <aside class="panel" id="panel">
+    <h1>Demo không khí & nhân vật chibi</h1>
+    <p class="sub">Cảnh chợ thật, chỉ thay ánh sáng và nhân vật. Không ảnh hưởng game.</p>
+
+    <section>
+      <h2>Ánh sáng</h2>
+      <div class="seg" id="timeSeg">
+        <button data-t="old">Hiện tại</button>
+        <button data-t="noon">Trưa</button>
+        <button data-t="sunset" class="on">Chiều</button>
+        <button data-t="night">Tối</button>
+      </div>
+      <label><input type="checkbox" id="shadows" checked /> Đổ bóng mềm (gần camera)</label>
+      <label><input type="checkbox" id="bloom" checked /> Glow đèn (chỉ vật phát sáng)</label>
+      <label><input type="checkbox" id="particles" checked /> Bụi nắng / đom đóm</label>
+      <label><input type="checkbox" id="leaves" checked /> 🍂 Lá rơi (mặc định bật buổi chiều)</label>
+      <label><input type="checkbox" id="vignette" checked /> Viền tối (vignette)</label>
+    </section>
+
+    <section>
+      <h2>Nhân vật</h2>
+      <div class="seg" id="modelSeg">
+        <button data-model="chibi" class="on">🙂 Chibi (code)</button>
+        <button data-model="box">🟫 Hình hộp (hiện tại)</button>
+      </div>
+      <label class="row">Số người <input type="range" id="count" min="0" max="200" step="10" value="30" /> <b id="countVal">30</b></label>
+      <div class="btns">
+        <button id="danceAll">💃 Cả nhóm nhảy đồng diễn</button>
+        <button id="mixAll">🎲 Mỗi người một việc</button>
+      </div>
+      <label><input type="checkbox" id="tour" checked /> Camera tự đi dọc lối đi</label>
+    </section>
+
+    <section class="stats">
+      <h2>Hiệu năng</h2>
+      <dl>
+        <dt>FPS</dt><dd id="sFps">-</dd>
+        <dt>Khung hình (p95)</dt><dd id="sFrame">-</dd>
+        <dt>Draw calls</dt><dd id="sCalls">-</dd>
+        <dt>Tam giác</dt><dd id="sTris">-</dd>
+        <dt>Nhân vật</dt><dd id="sChars">-</dd>
+        <dt>CPU tư thế nhân vật</dt><dd id="sCpu">-</dd>
+      </dl>
+      <p class="note">Chibi dựng hoàn toàn bằng code, không dùng file model: mọi người dùng chung ~20 draw call.</p>
+    </section>
+    <button class="collapse" id="collapse" aria-label="Thu gọn">–</button>
+  </aside>
+  <div class="loading" id="loading">Đang dựng chợ…</div>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>

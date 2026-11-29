@@ -7,9 +7,10 @@ import {
 import { EMOTES, EMOTE_COOLDOWN_MS, emoteById, emoteFromCommand, isRestPose } from "../../shared/emotes.ts";
 import { labelDrop } from "./emotePose.ts";
 import { buildMarket, disposeMarket, nearestStall } from "./scene.ts";
+import { buildGate, type Gate } from "./gate.ts";
 import { api, ApiError, getConfig, loadCatalog } from "./api.ts";
 import { accessToken, authEnabled, initAuth, onAuthChange, signInWithGoogle, signOut } from "./auth.ts";
-import type { MeView, StallDetail } from "../../shared/catalog.ts";
+import type { Catalog, MeView, StallDetail } from "../../shared/catalog.ts";
 import { AvatarSystem, type Avatar } from "./avatars.ts";
 import { ChatBubbles, NameLabels, type LabelEntry } from "./labels.ts";
 import { loadLook, loadName, openCustomizer, saveLook, saveName } from "./customizer.ts";
@@ -73,6 +74,7 @@ let quality: "high" | "low" = "high";
 const applyQuality = () => {
   renderer.setPixelRatio(Math.min(devicePixelRatio, quality === "high" ? 1.5 : 0.85));
   for (const o of market.decor) o.visible = quality === "high";
+  gate?.setQuality(quality);
   $("qBtn").textContent = quality === "high" ? "Cao" : "Thấp";
 };
 renderer.setSize(innerWidth, innerHeight);
@@ -82,9 +84,15 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.3, 140);
 const appConfig = await getConfig();
 let catalog = await loadCatalog();
-let catalogJson = JSON.stringify(catalog);
+/** Phần catalog dựng chợ (sạp, số hàng) và phần cài đặt (cổng…) so riêng: đổi chủ đề cổng không dựng lại chợ. */
+const marketKey = (c: Catalog) => JSON.stringify({ rows: c.rows, stalls: c.stalls });
+let catalogJson = marketKey(catalog);
+let settingsJson = JSON.stringify(catalog.settings);
 let bounds = boundsForRows(catalog.rows);
 let market = await buildMarket(scene, catalog);
+/** Cổng chào ở lối vào (gate.ts): dựng lại riêng khi admin đổi chủ đề / tên cổng. buildMarket đã chờ font. */
+let gate: Gate | null = buildGate(catalog.settings, quality);
+scene.add(gate.group);
 const avatars = new AvatarSystem(scene);
 const labels = new NameLabels(scene);
 const bubbles = new ChatBubbles(scene);
@@ -125,7 +133,16 @@ function scheduleCatalogReload() {
 let catalogChain: Promise<void> = Promise.resolve();
 async function reloadCatalog() {
   const next = await loadCatalog();
-  const json = JSON.stringify(next);
+  const sjson = JSON.stringify(next.settings);
+  if (sjson !== settingsJson) {
+    // Chỉ dựng lại cổng; chợ giữ nguyên.
+    gate?.dispose();
+    gate = buildGate(next.settings, quality);
+    scene.add(gate.group);
+    settingsJson = sjson;
+    catalog = { ...catalog, settings: next.settings };
+  }
+  const json = marketKey(next);
   if (json === catalogJson) return;
   const old = market;
   market = await buildMarket(scene, next);
@@ -917,6 +934,11 @@ const perf = { fps: 0, frameP95: 0, drawCalls: 0, triangles: 0, ping: NaN, playe
   get seatButton() { return seatBtnState; },
   sit: () => requestSeat("sit"),
   stand: () => requestSeat("stand"),
+  /** Cổng chào: chủ đề, số mesh / tam giác / hạt. */
+  get gate() { return gate && { theme: gate.theme, title: gate.title, ...gate.stats }; },
+  /** Camera tự do cho chụp màn hình: { pos: [x, y, z], look: [x, y, z] }; null = camera đi theo như thường. */
+  get freeCam() { return freeCam; },
+  set freeCam(v: typeof freeCam) { freeCam = v; },
 };
 
 function grade(el: HTMLElement, v: number, good: number, mid: number, higherIsBetter = true) {
@@ -954,6 +976,9 @@ function updateHud(now: number) {
     if (lowFpsSecs >= 3) { quality = "low"; autoLowered = true; applyQuality(); console.info("[perf] FPS thấp → hạ chất lượng"); }
   }
 }
+
+/** Chỉ cho test/chụp màn hình tự động (__game.freeCam): đặt camera ở vị trí bất kỳ, kể cả ngoài vùng đi. */
+let freeCam: { pos: [number, number, number]; look: [number, number, number] } | null = null;
 
 // ---------- Vòng lặp ----------
 const camPos = new THREE.Vector3(0, 5, -10);
@@ -1027,7 +1052,10 @@ function frame(now: number) {
   }
 
   // 3) Camera đi theo phía sau
-  if (customizing && me) {
+  if (freeCam) {
+    camera.position.set(...freeCam.pos);
+    camera.lookAt(lookAt.set(...freeCam.look));
+  } else if (customizing && me) {
     // Camera đứng trước mặt nhân vật. Trên màn hình hẹp, bảng chọn chiếm nửa dưới
     // → nhìn thấp hơn để nhân vật nằm ở nửa trên; trên desktop lệch sang trái tránh bảng bên phải.
     const narrow = innerWidth <= 760;
@@ -1087,6 +1115,7 @@ function frame(now: number) {
 
   banners.update(my.x, my.z);
   cards.update(my.x, my.z);
+  gate?.update(now / 1000);
   updateHover();
   renderer.render(scene, camera);
   updateHud(now);

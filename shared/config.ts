@@ -92,9 +92,9 @@ export function stageZone(rows: number): Bounds {
 
 /**
  * Cổng chào ở lối vào (z âm, sau chỗ xuất hiện). Cách mép vùng đi (minZ = −6) đủ xa để camera lùi xa nhất
- * (13.5 m) không bao giờ chui vào cổng; không phụ thuộc số hàng nên thêm/bớt sạp không dựng lại cổng.
+ * (13.5 m) không bao giờ chui vào cổng (mặt trong cổng ở GATE_Z + ~2.5); không phụ thuộc số hàng nên thêm/bớt sạp không dựng lại cổng.
  */
-export const GATE_Z = -22;
+export const GATE_Z = -24;
 
 /** Vùng đi mặc định (MIN_ROWS hàng). Server/client dùng boundsForRows(catalog.rows) khi đã có catalog. */
 export const BOUNDS: Bounds = boundsForRows(MIN_ROWS);

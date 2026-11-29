@@ -142,20 +142,6 @@ function signAtlas(slots: SlotView[]): THREE.Texture {
   return t;
 }
 
-function bannerTexture(text: string): THREE.Texture {
-  const c = document.createElement("canvas");
-  c.width = 1024; c.height = 160;
-  const g = c.getContext("2d")!;
-  g.fillStyle = "#1f2a3a"; g.fillRect(0, 0, 1024, 160);
-  g.strokeStyle = "#3aa0ff"; g.lineWidth = 10; g.strokeRect(8, 8, 1008, 144);
-  g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle";
-  g.font = `700 70px "Be Vietnam Pro", system-ui, sans-serif`;
-  g.fillText(text, 512, 84);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
 // ---------- Dựng cảnh ----------
 
 export interface MarketScene {
@@ -339,12 +325,12 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
   root.add(signs);
 
   // ---- Cây xanh phía sau các sạp ----
-  // Từ lối vào tới cuối chợ (marketEndZ); sau đó để trống cho sân khấu. Mỗi bên một dãy số ngẫu nhiên riêng,
+  // Từ cổng chào (GATE_Z) tới cuối chợ (marketEndZ); sau đó để trống cho sân khấu. Mỗi bên một dãy số ngẫu nhiên riêng,
   // z tăng dần → chợ dài ra / ngắn lại chỉ thêm / bớt cây ở cuối, cây cũ giữ nguyên chỗ.
   const trunks: Xf[] = [], crowns: Xf[] = [];
   for (const s of [-1, 1]) {
     const tr = rng(s < 0 ? 7 : 11);
-    for (let z = -6; z <= endZ; z += 7 + tr() * 4) {
+    for (let z = GATE_Z + 4; z <= endZ; z += 7 + tr() * 4) {
       const tx = s * (14 + tr() * 5);
       const h = 3 + tr() * 2;
       trunks.push({ p: [tx, h / 2, z], s: [1, h, 1] });
@@ -357,20 +343,8 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
   add(instanced(new THREE.CylinderGeometry(0.22, 0.3, 1, 6), lambert(0x7a5236), trunks), true);
   add(instanced(new THREE.IcosahedronGeometry(1, 0), lambert(0x58b56d), crowns), true);
 
-  // ---- Cổng cuối dãy (người đi dọc lối đi sẽ nhìn thấy phía trước) ----
-  // Đặt ngoài vùng đi được để camera không bao giờ chui qua băng rôn.
-  const gateZ = streetLen + 9;
-  const gate = new THREE.Group();
-  for (const s of [-1, 1]) {
-    const p = new THREE.Mesh(new THREE.BoxGeometry(0.3, 5.4, 0.3), lambert(WOOD));
-    p.position.set(s * 5, 2.7, gateZ);
-    gate.add(p);
-  }
-  const banner = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 1.5), new THREE.MeshBasicMaterial({ map: bannerTexture("DÃY LAPTOP & ĐIỆN THOẠI") }));
-  banner.position.set(0, 4.7, gateZ);
-  banner.rotation.y = Math.PI; // mặt chữ quay về phía người đang đi tới (-z)
-  gate.add(banner);
-  root.add(gate);
+  // Cổng chào ở lối vào: client/src/gate.ts (dựng riêng theo catalog.settings, không nằm trong root).
+  // Cuối chợ (sau marketEndZ) để trống cho sân khấu: shared/config.ts stageZone().
 
   // ---- Ánh sáng (không bóng đổ realtime) ----
   root.add(new THREE.HemisphereLight(0xffffff, 0xb7c0c8, 2.2));

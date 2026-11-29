@@ -9,14 +9,15 @@ import { SettingsTab } from "./settings.ts";
 import { OrdersTab } from "./orders.ts";
 import { RevenueTab } from "./revenue.ts";
 import { BannersTab } from "./banners.ts";
+import { StageTab } from "./stage.ts";
 
-type Tab = "stalls" | "orders" | "revenue" | "users" | "banners" | "settings";
+type Tab = "stalls" | "orders" | "revenue" | "users" | "banners" | "stage" | "settings";
 const TABS: [Tab, string][] = [
   ["stalls", "Sạp"], ["orders", "Đơn hàng"], ["revenue", "Doanh thu"], ["users", "Người dùng"],
-  ["banners", "Duyệt banner"], ["settings", "Cài đặt"],
+  ["banners", "Duyệt banner"], ["stage", "Sân khấu"], ["settings", "Cài đặt"],
 ];
 
-export function App() {
+export function App({ imageBase = "" }: { imageBase?: string }) {
   // undefined = đang tải, null = chưa đăng nhập
   const [me, setMe] = useState<MeView | null | undefined>(undefined);
   const [tab, setTab] = useState<Tab>("stalls");
@@ -56,16 +57,17 @@ export function App() {
       <a href="/">Về chợ</a>
       <button onClick=${logout}>Đăng xuất</button>
     </header>
-    <main>${view(tab, me.id)}</main>`;
+    <main>${view(tab, me.id, imageBase)}</main>`;
 }
 
-function view(tab: Tab, meId: string) {
+function view(tab: Tab, meId: string, imageBase: string) {
   switch (tab) {
     case "stalls": return html`<${StallsTab} />`;
     case "orders": return html`<${OrdersTab} />`;
     case "revenue": return html`<${RevenueTab} />`;
     case "users": return html`<${UsersTab} meId=${meId} />`;
     case "banners": return html`<${BannersTab} />`;
+    case "stage": return html`<${StageTab} imageBase=${imageBase} />`;
     case "settings": return html`<${SettingsTab} />`;
   }
 }

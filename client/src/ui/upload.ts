@@ -65,3 +65,17 @@ export async function uploadBanner(file: File, onProgress: (f: number) => void):
   onProgress(1);
   return r.banner;
 }
+
+/**
+ * Ảnh slide màn hình sân khấu (admin): nén như ảnh sản phẩm (WebP 1600 px + 400 px) → vé (POST /api/admin/stage/uploads)
+ * → PUT lên bucket public-images → xác nhận. Trả về đường dẫn `stage/{uuid}.webp`; admin bấm Lưu thì slide mới dùng ảnh.
+ */
+export async function uploadStageImage(file: File, onProgress: (f: number) => void): Promise<string> {
+  onProgress(0);
+  const img = await resizeImage(file);
+  const t = await api<UploadTicket>("/api/admin/stage/uploads", { method: "POST", body: "{}" });
+  await putPair(t, img, onProgress);
+  const r = await api<{ path: string }>("/api/admin/stage/uploads/confirm", { method: "POST", body: JSON.stringify({ path: t.path }) });
+  onProgress(1);
+  return r.path;
+}

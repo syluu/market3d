@@ -5,6 +5,7 @@ import { seatPosition, standPosition } from "../shared/seat.ts";
 import { EMOTE_COOLDOWN_MS, EMOTE_GROUND, EMOTE_LIE, EMOTE_WAVE } from "../shared/emotes.ts";
 import { SIT_NOT_OWNER, SIT_NO_STALL, SIT_TOO_FAR, SellerHeartbeats } from "./presence.ts";
 import { startRoomServer } from "./test/roomServer.ts";
+import { clampWalk, stageLayout, STAGE_RAIL_GAP, walkRects } from "../shared/stage.ts";
 import { catalogChanged, sellerPing, setRows, setStallOwners, world, type StallOwner } from "./world.ts";
 
 const PORT = 25681;
@@ -247,27 +248,52 @@ describe("MarketRoom: dãy dài ra / ngắn lại theo số hàng", () => {
   afterEach(() => { setRows(MIN_ROWS); });
 
   it("dãy dài ra: vào được hàng mới; dãy ngắn lại: người đứng ngoài được đưa về mép mới (giữ tư thế), người trong dãy không bị đụng", async () => {
-    setRows(8);
-    const far = await join({ x: 1, z: boundsForRows(8).maxZ });
+    setRows(12);
+    const far = await join({ x: 1, z: boundsForRows(12).maxZ });
     const near = await join({ x: 0, z: 2 });
     await until(() => far.me() && near.me());
-    expect(far.me().z).toBe(Math.round(boundsForRows(8).maxZ * POS_SCALE));
+    expect(far.me().z).toBe(Math.round(boundsForRows(12).maxZ * POS_SCALE));
     far.room.send("emote", EMOTE_LIE);
     await until(() => far.me().pose === POSE_LIE);
 
+    // 5 hàng: z cũ (77.5 m) nằm sau cả sân khấu của dãy 5 hàng → về mép sau sàn sân khấu.
     setRows(MIN_ROWS);
     catalogChanged();
-    const maxZ = boundsForRows(MIN_ROWS).maxZ;
+    const to = clampWalk(walkRects(MIN_ROWS), 1, boundsForRows(12).maxZ);
+    expect(to.z).toBeLessThan(stageLayout(MIN_ROWS).screenZ);
     await until(() => last(far.msgs, "correct"));
-    expect(last(far.msgs, "correct")).toEqual({ x: 1, z: maxZ, pose: POSE_LIE });
-    await until(() => far.me().z === Math.round(maxZ * POS_SCALE));
+    expect(last(far.msgs, "correct")).toEqual({ x: 1, z: to.z, pose: POSE_LIE });
+    await until(() => far.me().z === Math.round(to.z * POS_SCALE));
     expect(far.me().pose).toBe(POSE_LIE);
     expect(last(near.msgs, "correct")).toBeUndefined();
   });
 
-  it("vào phòng với vị trí cũ ngoài dãy hiện tại thì bị kẹp vào trong", async () => {
+  it("vào phòng với vị trí cũ ngoài vùng đi hiện tại thì bị kẹp vào trong", async () => {
     const a = await join({ x: 0, z: 200 });
     await until(() => a.me());
-    expect(a.me().z).toBe(Math.round(boundsForRows(MIN_ROWS).maxZ * POS_SCALE));
+    expect(a.me().z).toBe(Math.round(clampWalk(walkRects(MIN_ROWS), 0, 200).z * POS_SCALE));
   });
+
+  it("đi được vào sân trước sân khấu (rộng hơn lối đi), không bước thẳng từ mặt đất lên sàn", async () => {
+    const L = stageLayout(MIN_ROWS);
+    const a = await join({ x: 0, z: L.z0 });
+    await until(() => a.me());
+    // Sân trước rộng ±15 m: đi chéo ra x = 12 (ngoài lối đi ±6.2) được chấp nhận.
+    for (let i = 1; i <= 20; i++) { a.room.send("move", { x: 0.6 * i, z: L.z0 + 0.25 * i }); await sleep(110); }
+    await until(() => a.me().x === 12 * POS_SCALE);
+    expect(last(a.msgs, "correct")).toBeUndefined();
+    // Từ dải trước sân khấu (x = 8) bước tới mép sàn: bị giữ lại ở mép dải (không lên sàn).
+    // Đi từng bước 0.6 m (dưới tốc độ tối đa) tới (8, mép dải trước sân khấu − 0.1).
+    let [x, z] = [12, L.z0 + 5];
+    const tx = 8, tz = L.frontZ - STAGE_RAIL_GAP - 0.1;
+    while (Math.hypot(tx - x, tz - z) > 0.01) {
+      const d = Math.hypot(tx - x, tz - z), k = Math.min(1, 0.6 / d);
+      x += (tx - x) * k; z += (tz - z) * k;
+      a.room.send("move", { x, z }); await sleep(110);
+    }
+    expect(last(a.msgs, "correct")).toBeUndefined();
+    a.room.send("move", { x: 8, z: L.frontZ + 0.3 });
+    await until(() => last(a.msgs, "correct"));
+    expect(last(a.msgs, "correct").z).toBeCloseTo(L.frontZ - STAGE_RAIL_GAP);
+  }, 15_000);
 });

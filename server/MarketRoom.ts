@@ -8,6 +8,7 @@ import {
 } from "../shared/config.ts";
 import { EMOTE_COOLDOWN_MS, emoteById, isRestPose } from "../shared/emotes.ts";
 import { standPosition } from "../shared/seat.ts";
+import { clampWalk, walkSegment } from "../shared/stage.ts";
 import { AOI_HYSTERESIS, aoiSettings } from "./aoiSettings.ts";
 import { onCatalogChanged, onSellerOnline, world } from "./world.ts";
 import { authorizeJoin, JoinRejectedError, type JoinIdentity } from "./joinAuth.ts";
@@ -76,17 +77,18 @@ export class MarketRoom extends Room<{ state: MarketState }> {
       const dt = Math.max(now - tr.t, 1000 / TICK_HZ) / 1000;
       const maxDist = MAX_SPEED * dt + 0.25;
 
-      let nx = clamp(msg.x, world.bounds.minX, world.bounds.maxX);
-      let nz = clamp(msg.z, world.bounds.minZ, world.bounds.maxZ);
+      const c = clampWalk(world.walk, msg.x, msg.z);
+      let nx = c.x, nz = c.z;
       const dx = nx - tr.x, dz = nz - tr.z;
       const dist = Math.hypot(dx, dz);
-      let corrected = nx !== msg.x || nz !== msg.z;
       if (dist > maxDist) {
         // Đi quá nhanh (hack/teleport/lag spike): chỉ cho đi tối đa maxDist rồi báo client.
         nx = tr.x + (dx / dist) * maxDist;
         nz = tr.z + (dz / dist) * maxDist;
-        corrected = true;
       }
+      // Không băng qua chỗ không đi được (vd. bước thẳng từ mặt đất lên sàn sân khấu, phải đi bậc).
+      ({ x: nx, z: nz } = walkSegment(world.walk, tr.x, tr.z, nx, nz));
+      const corrected = nx !== msg.x || nz !== msg.z;
 
       // Đang ngồi bệt / nằm mà đi tiếp → đứng dậy.
       if (isRestPose(p.pose) && dist > 0.02) p.pose = POSE_STAND;
@@ -191,7 +193,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     // Client vào lại sau khi server khởi động lại có thể gửi vị trí cũ (chỉ nhận nếu hợp lệ).
     const spawn = typeof options.x === "number" && Number.isFinite(options.x) &&
       typeof options.z === "number" && Number.isFinite(options.z)
-      ? { x: clamp(options.x, world.bounds.minX, world.bounds.maxX), z: clamp(options.z, world.bounds.minZ, world.bounds.maxZ) }
+      ? clampWalk(world.walk, options.x, options.z)
       : randomSpawn();
     const p = new Player();
     const id = isIdentity(client.auth) ? client.auth : null;
@@ -295,11 +297,10 @@ export class MarketRoom extends Room<{ state: MarketState }> {
    * sạp của họ còn thì hàng của sạp vẫn nằm trong dãy; sạp bị gỡ thì syncSellers đã cho đứng dậy trước đó.
    */
   private clampToBounds() {
-    const b = world.bounds;
     for (const [sid, tr] of this.tracks) {
       const p = this.state.players.get(sid);
       if (!p || p.pose === POSE_SIT) continue;
-      const x = clamp(tr.x, b.minX, b.maxX), z = clamp(tr.z, b.minZ, b.maxZ);
+      const { x, z } = clampWalk(world.walk, tr.x, tr.z);
       if (x !== tr.x || z !== tr.z) this.teleport(sid, p, tr, x, z, p.pose);
     }
   }

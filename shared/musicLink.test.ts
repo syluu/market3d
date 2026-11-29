@@ -63,7 +63,7 @@ describe("musicLinkProblem", () => {
 describe("youTubeErrorText", () => {
   it("mã lỗi của trình phát → lý do tiếng Việt", () => {
     expect(youTubeErrorText(100)).toMatch(/không tồn tại/);
-    expect(youTubeErrorText(101)).toMatch(/không cho phát/);
+    expect(youTubeErrorText(101)).toMatch(/không tồn tại hoặc chủ kênh không cho phát nhúng/);
     expect(youTubeErrorText(150)).toBe(youTubeErrorText(101));
     expect(youTubeErrorText(2)).toMatch(/không hợp lệ/);
     expect(youTubeErrorText(5)).toMatch(/HTML5/);

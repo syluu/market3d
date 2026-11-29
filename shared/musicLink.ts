@@ -82,7 +82,9 @@ export function youTubeErrorText(code: number): string {
     case 2: return "Mã video YouTube không hợp lệ";
     case 5: return "Trình duyệt không phát được video YouTube này (lỗi HTML5)";
     case 100: return "Video YouTube không tồn tại, đã bị xóa hoặc để riêng tư";
-    case 101: case 150: case 153: return "Chủ kênh không cho phát video này trên trang web khác (tắt nhúng)";
+    // YouTube trả 150 cả cho video không tồn tại (đã thử với mã bịa) nên không phân biệt được hai trường hợp.
+    case 101: case 150: return "Video không tồn tại hoặc chủ kênh không cho phát nhúng trên trang web khác";
+    case 153: return "Trình phát YouTube không nhận được địa chỉ trang (Referer) nên chặn phát";
     default: return `Trình phát YouTube báo lỗi ${code}`;
   }
 }

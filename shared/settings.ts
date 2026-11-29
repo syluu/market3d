@@ -187,6 +187,8 @@ export interface MarketSettings {
   auctionChain: AuctionChain;
   /** Đấu giá: món kế tiếp mở sớm nhất chừng này giây sau khi món trước chốt (màn hình hiện người thắng). */
   auctionResultSec: number;
+  /** Email cộng tác viên (chữ thường): vào trang quản trị như admin trừ Cài đặt và Cộng tác viên. Chỉ admin xem / sửa. */
+  collaborators: string[];
 }
 
 export interface AuctionChain { enabled: boolean; gapSec: number }
@@ -199,10 +201,11 @@ export const DEFAULT_SETTINGS: MarketSettings = {
   stageSlides: [], stageSlideSeconds: STAGE_SLIDE_SECONDS.default, stageMusic: DEFAULT_STAGE_MUSIC, stageTracks: [],
   avatarStyle: "chibi", effects: DEFAULT_EFFECTS, showPerf: true, donation: DEFAULT_DONATION, announcements: DEFAULT_ANNOUNCEMENTS,
   auctionPayment: null, auctionChain: DEFAULT_AUCTION_CHAIN, auctionResultSec: RESULT_SEC.default,
+  collaborators: [],
 };
 
 /** Các cài đặt không công khai (không có trong catalog): thư viện nhạc, cài đặt đấu giá. */
-export type PrivateSettingName = "stageTracks" | "auctionPayment" | "auctionChain" | "auctionResultSec";
+export type PrivateSettingName = "stageTracks" | "auctionPayment" | "auctionChain" | "auctionResultSec" | "collaborators";
 /** Phần gửi cho mọi người (trong catalog): bỏ các cài đặt không công khai. */
 export type PublicSettings = Omit<MarketSettings, PrivateSettingName>;
 
@@ -545,6 +548,28 @@ function parseAuctionResultSec(v: unknown): ParseResult<number> {
   return { ok: true, value: v };
 }
 
+export const COLLABORATORS_MAX = 200;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Danh sách email cộng tác viên: chữ thường, bỏ trùng, giữ thứ tự nhập. */
+function parseCollaborators(v: unknown): ParseResult<string[]> {
+  if (!Array.isArray(v)) return { ok: false, error: "Danh sách cộng tác viên phải là mảng email" };
+  if (v.length > COLLABORATORS_MAX) return { ok: false, error: `Tối đa ${COLLABORATORS_MAX} cộng tác viên` };
+  const out: string[] = [];
+  for (const x of v) {
+    const e = typeof x === "string" ? x.trim().toLowerCase() : "";
+    if (!e || e.length > 254 || !EMAIL_RE.test(e)) return { ok: false, error: `Email cộng tác viên không hợp lệ: ${String(x).slice(0, 60)}` };
+    if (!out.includes(e)) out.push(e);
+  }
+  return { ok: true, value: out };
+}
+
+/**
+ * Cài đặt cộng tác viên được sửa (PUT /api/admin/settings): các tab Sân khấu (slide, nhạc, thư viện nhạc) và Thông báo.
+ * Các cài đặt khác (tab Cài đặt, danh sách cộng tác viên) chỉ admin.
+ */
+export const COLLAB_SETTINGS: readonly (keyof MarketSettings)[] = ["stageSlides", "stageSlideSeconds", "stageMusic", "stageTracks", "announcements"];
+
 interface FieldDef<K extends keyof MarketSettings> {
   /** Khóa trong bảng market_settings. */
   key: string;
@@ -568,6 +593,7 @@ export const SETTING_FIELDS: { [K in keyof MarketSettings]: FieldDef<K> } = {
   auctionPayment: { key: "auction_payment", public: false, parse: parseAuctionPayment },
   auctionChain: { key: "auction_chain", public: false, parse: parseAuctionChain },
   auctionResultSec: { key: "auction_result_sec", public: false, parse: parseAuctionResultSec },
+  collaborators: { key: "collaborators", public: false, parse: parseCollaborators },
 };
 
 export const SETTING_NAMES = Object.keys(SETTING_FIELDS) as (keyof MarketSettings)[];

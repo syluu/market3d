@@ -53,7 +53,7 @@ export function App(p: { imageBase: string }) {
       <nav>${SELLER_TABS.map(([id, label]) => html`<button class=${tab === id ? "on" : ""} onClick=${() => setTab(id)}>${label}</button>`)}</nav>
       <span class="grow"></span>
       <span class="muted">${me.email}</span>
-      ${me.role === "admin" && html`<a href="/admin/">Admin</a>`}
+      ${me.staff && html`<a href="/admin/">Admin</a>`}
       <a href="/">Về chợ</a>
       <button onClick=${logout}>Đăng xuất</button>
     </header>

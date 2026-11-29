@@ -1,7 +1,7 @@
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { html } from "../admin/html.ts";
-import { ADMIN_TABS, AdminTabView, type AdminTab } from "../admin/panel.ts";
+import { AdminTabView, adminTabsFor, type AdminTab } from "../admin/panel.ts";
 import { SELLER_TABS, SellerTabView, useSellerData, type SellerTab } from "../seller/panel.ts";
 import { configureUploads } from "../ui/upload.ts";
 import { lockUi } from "../uiLock.ts";
@@ -68,7 +68,7 @@ export function updateMe(me: MeView | null): void {
   paint();
 }
 
-export const allowed = (mode: DashMode, me: MeView) => (mode === "admin" ? me.role === "admin" : me.stallId !== null);
+export const allowed = (mode: DashMode, me: MeView) => (mode === "admin" ? !!me.staff : me.stallId !== null);
 
 function paint() {
   if (!host || !current) return;
@@ -112,8 +112,8 @@ function Head<T extends string>(p: { title: string; tabs: [T, string][]; tab: T;
 function AdminBody(p: { me: MeView; imageBase: string; title: string }) {
   const [tab, setTab] = useState<AdminTab>("stalls");
   return html`
-    <${Head} title=${p.title} tabs=${ADMIN_TABS} tab=${tab} setTab=${setTab} />
-    <main class="dash-main"><${AdminTabView} tab=${tab} meId=${p.me.id} imageBase=${p.imageBase} /></main>`;
+    <${Head} title=${p.title} tabs=${adminTabsFor(p.me.staff)} tab=${tab} setTab=${setTab} />
+    <main class="dash-main"><${AdminTabView} tab=${tab} meId=${p.me.id} imageBase=${p.imageBase} staff=${p.me.staff} /></main>`;
 }
 
 function SellerBody(p: { me: MeView; imageBase: string; title: string }) {

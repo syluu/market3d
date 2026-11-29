@@ -8,24 +8,33 @@ import { BannersTab } from "./banners.ts";
 import { StageTab } from "./stage.ts";
 import { AuctionsTab } from "./auctions.ts";
 import { AnnouncementsTab } from "./announcements.ts";
+import { CollabsTab } from "./collabs.ts";
+import type { Staff } from "../../../shared/catalog.ts";
 
 /** Các tab quản trị — dùng chung cho trang /admin/ và ngăn kéo trong chợ (dashboard.ts). */
-export type AdminTab = "stalls" | "orders" | "revenue" | "users" | "banners" | "stage" | "auctions" | "announcements" | "settings";
+export type AdminTab = "stalls" | "orders" | "revenue" | "users" | "banners" | "stage" | "auctions" | "announcements" | "settings" | "collabs";
 export const ADMIN_TABS: [AdminTab, string][] = [
   ["stalls", "Sạp"], ["orders", "Đơn hàng"], ["revenue", "Doanh thu"], ["users", "Người dùng"],
   ["banners", "Duyệt banner"], ["stage", "Sân khấu"], ["auctions", "Đấu giá"], ["announcements", "Thông báo"], ["settings", "Cài đặt"],
+  ["collabs", "Cộng tác viên"],
 ];
+/** Tab chỉ admin thấy; cộng tác viên thấy các tab còn lại (server cũng chặn các thao tác này). */
+const ADMIN_ONLY: readonly AdminTab[] = ["settings", "collabs"];
+export const adminTabsFor = (staff: Staff): [AdminTab, string][] =>
+  staff === "admin" ? ADMIN_TABS : ADMIN_TABS.filter(([id]) => !ADMIN_ONLY.includes(id));
 
-export function AdminTabView(p: { tab: AdminTab; meId: string; imageBase: string }) {
+export function AdminTabView(p: { tab: AdminTab; meId: string; imageBase: string; staff: Staff }) {
+  if (p.staff !== "admin" && ADMIN_ONLY.includes(p.tab)) return html`<p class="err">Chỉ admin mới vào được mục này.</p>`;
   switch (p.tab) {
     case "stalls": return html`<${StallsTab} />`;
     case "orders": return html`<${OrdersTab} />`;
     case "revenue": return html`<${RevenueTab} />`;
-    case "users": return html`<${UsersTab} meId=${p.meId} />`;
+    case "users": return html`<${UsersTab} meId=${p.meId} staff=${p.staff} />`;
     case "banners": return html`<${BannersTab} />`;
     case "stage": return html`<${StageTab} imageBase=${p.imageBase} />`;
     case "auctions": return html`<${AuctionsTab} imageBase=${p.imageBase} />`;
     case "announcements": return html`<${AnnouncementsTab} imageBase=${p.imageBase} />`;
     case "settings": return html`<${SettingsTab} imageBase=${p.imageBase} />`;
+    case "collabs": return html`<${CollabsTab} />`;
   }
 }

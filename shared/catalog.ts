@@ -60,6 +60,11 @@ export function rowsForStalls(stalls: readonly { slot: number }[]): number {
 // ---- Dữ liệu API dùng chung server/client ----
 
 export type Role = "user" | "seller" | "admin";
+/**
+ * Quyền vào trang quản trị: "admin" = toàn quyền; "collab" = cộng tác viên (email có trong danh sách admin đặt ở tab
+ * "Cộng tác viên"): vào mọi tab như admin trừ Cài đặt và Cộng tác viên; null = không có quyền.
+ */
+export type Staff = "admin" | "collab" | null;
 
 export interface CatalogStall {
   id: number;
@@ -106,6 +111,8 @@ export interface MeView {
   email: string;
   displayName: string;
   role: Role;
+  /** Quyền vào trang quản trị (xem Staff). */
+  staff: Staff;
   stallId: number | null;
   look: Look | null;
   /** false → lần đầu vào chợ, hỏi người dùng có muốn đổi tên Google không. */

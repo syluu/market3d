@@ -2,10 +2,13 @@ import { useEffect, useState } from "preact/hooks";
 import { errMsg, html, val } from "./html.ts";
 import { api } from "../api.ts";
 import type { AdminUser } from "../../../shared/admin.ts";
+import type { Staff } from "../../../shared/catalog.ts";
 
 const ROLE_LABEL = { user: "Người dùng", seller: "Người bán", admin: "Admin" } as const;
 
-export function UsersTab(p: { meId: string }) {
+/** Cộng tác viên (staff "collab"): xem và khóa / mở khóa người không phải admin; không đổi vai trò. */
+export function UsersTab(p: { meId: string; staff: Staff }) {
+  const full = p.staff === "admin";
   const [q, setQ] = useState("");
   const [users, setUsers] = useState<AdminUser[] | null>(null);
   const [err, setErr] = useState("");
@@ -38,9 +41,9 @@ export function UsersTab(p: { meId: string }) {
             <td>${ROLE_LABEL[u.role]}</td>
             <td>${u.stallCode ?? "—"}</td>
             <td>${u.disabled ? "Đã khóa" : "Hoạt động"}</td>
-            <td class="act">${u.id === p.meId ? html`<i class="muted">Bạn</i>` : html`
-              <button onClick=${() => { void patch(u, { role: u.role === "admin" ? "user" : "admin" }); }}>
-                ${u.role === "admin" ? "Bỏ admin" : "Cho làm admin"}</button>
+            <td class="act">${u.id === p.meId ? html`<i class="muted">Bạn</i>` : !full && u.role === "admin" ? html`<i class="muted">—</i>` : html`
+              ${full && html`<button onClick=${() => { void patch(u, { role: u.role === "admin" ? "user" : "admin" }); }}>
+                ${u.role === "admin" ? "Bỏ admin" : "Cho làm admin"}</button>`}
               <button class="danger" onClick=${() => { void patch(u, { disabled: !u.disabled }); }}>
                 ${u.disabled ? "Mở khóa" : "Khóa"}</button>`}
             </td>

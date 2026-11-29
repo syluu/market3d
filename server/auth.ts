@@ -1,7 +1,7 @@
 import { createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey } from "jose";
 import type { NextFunction, Request, Response } from "express";
 import { sanitizeLook, type Look } from "../shared/config.ts";
-import type { MeView, Role } from "../shared/catalog.ts";
+import type { MeView, Role, Staff } from "../shared/catalog.ts";
 import type { Sql } from "./db/index.ts";
 
 export class AuthError extends Error {}
@@ -13,6 +13,8 @@ export interface AuthUser {
   email: string;
   displayName: string;
   role: Role;
+  /** Quyền vào trang quản trị: admin, cộng tác viên (email trong cài đặt collaborators) hoặc null. */
+  staff: Staff;
   disabled: boolean;
   look: Look | null;
   stallId: number | null;
@@ -98,9 +100,17 @@ export class Auth {
         if (own && role === "user") role = "seller";
         if (role !== u.role) await tx`update users set role = ${role} where id = ${u.id}`;
 
+        // Cộng tác viên: email có trong danh sách admin đặt (market_settings, khóa collaborators).
+        let staff: Staff = role === "admin" ? "admin" : null;
+        if (!staff) {
+          const [c2] = await tx<{ hit: boolean }[]>`
+            select coalesce(value ? ${c.email}, false) as hit from market_settings where key = 'collaborators' and jsonb_typeof(value) = 'array'`;
+          if (c2?.hit) staff = "collab";
+        }
+
         if (linked.length) console.log(`[auth] ${c.email} được nối với sạp ${linked.join(",")}`);
         const user: AuthUser = {
-          id: u.id, email: u.email, displayName: u.display_name, role, disabled: u.disabled,
+          id: u.id, email: u.email, displayName: u.display_name, role, staff, disabled: u.disabled,
           look: sanitizeLook(u.look), stallId: own?.id ?? null, nameConfirmed: u.name_confirmed,
         };
         return { user, linked: linked.map((s) => s.id) };
@@ -139,7 +149,7 @@ export class Auth {
 export type AuthedRequest = Request & { user: AuthUser };
 
 export function toMeView(u: AuthUser): MeView {
-  return { id: u.id, email: u.email, displayName: u.displayName, role: u.role, stallId: u.stallId, look: u.look, nameConfirmed: u.nameConfirmed };
+  return { id: u.id, email: u.email, displayName: u.displayName, role: u.role, staff: u.staff, stallId: u.stallId, look: u.look, nameConfirmed: u.nameConfirmed };
 }
 
 /** Sau `auth.required`: chỉ cho qua khi vai trò thuộc danh sách. */
@@ -149,6 +159,13 @@ export function requireRole(...roles: Role[]) {
     if (!u || !roles.includes(u.role)) { res.status(403).json({ error: "Không có quyền" }); return; }
     next();
   };
+}
+
+/** Sau `auth.required`: admin hoặc cộng tác viên (vào trang quản trị). */
+export function requireStaff(req: Request, res: Response, next: NextFunction) {
+  const u = (req as Partial<AuthedRequest>).user;
+  if (!u || !u.staff) { res.status(403).json({ error: "Không có quyền" }); return; }
+  next();
 }
 
 /** Sau `auth.required`: chỉ cho qua người bán (hoặc admin) đang có sạp. */

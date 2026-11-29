@@ -3,7 +3,7 @@ import { html } from "./html.ts";
 import { getMe } from "../api.ts";
 import { authEnabled, onAuthChange, signInWithGoogle, signOut } from "../auth.ts";
 import type { MeView } from "../../../shared/catalog.ts";
-import { ADMIN_TABS, AdminTabView, type AdminTab } from "./panel.ts";
+import { AdminTabView, adminTabsFor, type AdminTab } from "./panel.ts";
 
 /** Trang riêng /admin/. Trong chợ, admin mở cùng các tab này ở ngăn kéo bên phải (dashboard.ts). */
 export function App({ imageBase = "" }: { imageBase?: string }) {
@@ -30,21 +30,21 @@ export function App({ imageBase = "" }: { imageBase?: string }) {
       <a href="/">Về chợ</a>
     </main>`;
   }
-  if (me.role !== "admin") {
+  if (!me.staff) {
     return html`<main class="center">
       <h1>Quản trị chợ 3D</h1>
-      <p>Tài khoản <b>${me.email}</b> không có quyền admin.</p>
+      <p>Tài khoản <b>${me.email}</b> không có quyền quản trị (admin / cộng tác viên).</p>
       <div class="row"><button onClick=${logout}>Đăng xuất</button><a href="/">Về chợ</a></div>
     </main>`;
   }
   return html`
     <header class="top">
-      <b class="brand">Quản trị chợ 3D</b>
-      <nav>${ADMIN_TABS.map(([id, label]) => html`<button class=${tab === id ? "on" : ""} onClick=${() => setTab(id)}>${label}</button>`)}</nav>
+      <b class="brand">Quản trị chợ 3D${me.staff === "collab" ? html` <small class="muted">· Cộng tác viên</small>` : ""}</b>
+      <nav>${adminTabsFor(me.staff).map(([id, label]) => html`<button class=${tab === id ? "on" : ""} onClick=${() => setTab(id)}>${label}</button>`)}</nav>
       <span class="grow"></span>
       <span class="muted">${me.email}</span>
       <a href="/">Về chợ</a>
       <button onClick=${logout}>Đăng xuất</button>
     </header>
-    <main><${AdminTabView} tab=${tab} meId=${me.id} imageBase=${imageBase} /></main>`;
+    <main><${AdminTabView} tab=${tab} meId=${me.id} imageBase=${imageBase} staff=${me.staff} /></main>`;
 }

@@ -14,7 +14,7 @@ export function fakeAuth(users: FakeUser[]): Auth {
       const u = users.find((x) => x.token === token);
       if (!u) throw new AuthError("Token giả không đúng");
       return {
-        id: u.userId, email: `${u.userId}@test.local`, displayName: u.name, role: u.stallId ? "seller" : "user",
+        id: u.userId, email: `${u.userId}@test.local`, displayName: u.name, role: u.stallId ? "seller" : "user", staff: null,
         disabled: false, look: u.look ?? null, stallId: u.stallId, nameConfirmed: true,
       };
     },

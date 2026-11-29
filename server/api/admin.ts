@@ -1,6 +1,6 @@
 import express, { type Application, type NextFunction, type Request, type Response } from "express";
 import type { AoiStatus } from "../../shared/admin.ts";
-import { requireRole, type Auth, type AuthedRequest } from "../auth.ts";
+import { requireRole, requireStaff, type Auth, type AuthedRequest } from "../auth.ts";
 import type { CatalogStore } from "../catalog.ts";
 import type { Sql } from "../db/index.ts";
 import { AOI_LIMITS, aoiSettings, updateAoiSettings } from "../aoiSettings.ts";
@@ -8,7 +8,7 @@ import { createStall, deleteStall, listStalls, updateStall } from "../admin/stal
 import { listUsers, updateUser } from "../admin/users.ts";
 import { parseId, parseSettingsInput, parseStallInput, parseUserPatch, parseUuid, ValidationError } from "../validate.ts";
 import { loadSettings, saveSettings } from "../settings.ts";
-import { mergeTrackEdits, resolveStageMusic, stageMusicTrackProblem } from "../../shared/settings.ts";
+import { COLLAB_SETTINGS, mergeTrackEdits, resolveStageMusic, stageMusicTrackProblem, type MarketSettings } from "../../shared/settings.ts";
 import { handle } from "./handle.ts";
 import { adminOrderRoutes } from "./orders.ts";
 import { PENDING_BUCKET, PUBLIC_BUCKET, type ImageStore } from "../imageStore.ts";
@@ -39,7 +39,10 @@ export interface AdminDeps {
 
 export function adminApiRoutes(app: Application, d: AdminDeps) {
   const r = express.Router();
-  r.use(d.auth.required, requireRole("admin"), express.json({ limit: "16kb" }));
+  // Admin và cộng tác viên vào được; route chỉ dành cho admin gắn thêm `adminOnly` (cài đặt AOI, cài đặt chung, cộng tác viên…).
+  r.use(d.auth.required, requireStaff, express.json({ limit: "16kb" }));
+  const adminOnly = requireRole("admin");
+  const isAdmin = (req: Request) => (req as AuthedRequest).user.staff === "admin";
 
   /** Ghi xong thì nạp lại catalog trước khi trả lời → client tải /api/stalls thấy ngay. */
   const changed = () => d.catalog.reload();
@@ -87,11 +90,17 @@ export function adminApiRoutes(app: Application, d: AdminDeps) {
   }));
   r.patch("/users/:id", handle(async (req, res) => {
     const actor = (req as AuthedRequest).user.id;
-    res.json(await updateUser(d.sql, actor, parseUuid(String(req.params.id)), parseUserPatch(req.body)));
+    const patch = parseUserPatch(req.body);
+    if (!isAdmin(req)) {
+      // Cộng tác viên: chỉ khóa / mở khóa người không phải admin; không đổi vai trò.
+      const [target] = await d.sql<{ role: string }[]>`select role from users where id = ${parseUuid(String(req.params.id))}`;
+      if (patch.role !== undefined || target?.role === "admin") { res.status(403).json({ error: "Cộng tác viên không đổi được vai trò hay khóa admin" }); return; }
+    }
+    res.json(await updateUser(d.sql, actor, parseUuid(String(req.params.id)), patch));
   }));
 
-  r.get("/aoi", handle(async (_req, res) => { res.json(await aoiStatus()); }));
-  r.post("/aoi", handle(async (req, res) => {
+  r.get("/aoi", adminOnly, handle(async (_req, res) => { res.json(await aoiStatus()); }));
+  r.post("/aoi", adminOnly, handle(async (req, res) => {
     const result = updateAoiSettings(req.body);
     if (!result.ok) throw new ValidationError(result.error);
     console.log(`[admin] AOI → ${JSON.stringify(result.settings)}`);
@@ -99,9 +108,18 @@ export function adminApiRoutes(app: Application, d: AdminDeps) {
   }));
 
   // Cài đặt chung của chợ (cổng chào, sân khấu: slide, nhạc): lưu DB, phần công khai đi theo catalog → mọi người thấy sau ~1 s.
-  r.get("/settings", handle(async (_req, res) => { res.json({ settings: await loadSettings(d.sql) }); }));
+  // Cộng tác viên đọc được cài đặt (tab Sân khấu, Thông báo cần) trừ danh sách cộng tác viên.
+  r.get("/settings", handle(async (req, res) => {
+    const settings: Partial<MarketSettings> = await loadSettings(d.sql);
+    if (!isAdmin(req)) delete settings.collaborators;
+    res.json({ settings });
+  }));
   r.put("/settings", handle(async (req, res) => {
     const patch = parseSettingsInput(req.body);
+    if (!isAdmin(req)) {
+      const denied = (Object.keys(patch) as (keyof MarketSettings)[]).filter((k) => !COLLAB_SETTINGS.includes(k));
+      if (denied.length) { res.status(403).json({ error: "Cộng tác viên không sửa được phần Cài đặt" }); return; }
+    }
     const prev = await loadSettings(d.sql);
     // Thư viện nhạc: chỉ đổi tên / sắp xếp / xóa (bài mới vào qua xác nhận upload); nhạc trỏ tới bài trong thư viện thì bài
     // phải còn (xóa bài đang chọn → trang admin gửi kèm nhạc tắt, url null).
@@ -116,9 +134,10 @@ export function adminApiRoutes(app: Application, d: AdminDeps) {
     }
     // Nhạc: thời điểm bắt đầu do server đặt (bật / đổi bài = bây giờ), không tin giá trị client gửi.
     if (patch.stageMusic) patch.stageMusic = resolveStageMusic(prev.stageMusic, patch.stageMusic, new Date().toISOString());
-    const settings = await saveSettings(d.sql, patch, (req as AuthedRequest).user.id);
-    console.log(`[admin] Cài đặt chợ → ${JSON.stringify(patch)}`);
+    const settings: Partial<MarketSettings> = await saveSettings(d.sql, patch, (req as AuthedRequest).user.id);
+    console.log(`[admin] Cài đặt chợ (${(req as AuthedRequest).user.email}) → ${JSON.stringify(patch)}`);
     await changed();
+    if (!isAdmin(req)) delete settings.collaborators;
     res.json({ settings });
   }));
 

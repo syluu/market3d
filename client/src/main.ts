@@ -504,7 +504,7 @@ function renderUserBox() {
   $("userBox").classList.toggle("hidden", meInfo === null);
   $("userName").textContent = meInfo?.displayName ?? "";
   $("sellerLink").classList.toggle("hidden", meInfo?.stallId == null);
-  $("adminLink").classList.toggle("hidden", meInfo?.role !== "admin");
+  $("adminLink").classList.toggle("hidden", !meInfo?.staff);
   dashboardMeChanged(meInfo); // ngăn kéo đang mở: theo quyền mới (mất quyền thì tự đóng)
   syncWon(); // món đấu giá đã thắng (giỏ hàng) theo tài khoản
 }

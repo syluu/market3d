@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  ANNOUNCE_MAX, ANNOUNCE_SECONDS, ANNOUNCE_TITLE_MAX, DEFAULT_ANNOUNCEMENTS, DEFAULT_DONATION, DEFAULT_EFFECTS, DEFAULT_SETTINGS, DONATION_MESSAGE_MAX, DEFAULT_STAGE_MUSIC, EFFECT_FIELDS, GATE_THEMES, GATE_TITLE_MAX, STAGE_SLIDES_MAX, STAGE_URL_MAX,
+  ANNOUNCE_MAX, COLLAB_SETTINGS, ANNOUNCE_SECONDS, ANNOUNCE_TITLE_MAX, DEFAULT_ANNOUNCEMENTS, DEFAULT_DONATION, DEFAULT_EFFECTS, DEFAULT_SETTINGS, DONATION_MESSAGE_MAX, DEFAULT_STAGE_MUSIC, EFFECT_FIELDS, GATE_THEMES, GATE_TITLE_MAX, STAGE_SLIDES_MAX, STAGE_URL_MAX,
   mergeTrackEdits, normalizeSettings, parseSettingsPatch, publicSettings, resolveStageMusic, stageMusicTrackProblem,
 } from "./settings.ts";
 import { STAGE_AUDIO_MAX_BYTES, STAGE_TRACKS_MAX } from "./stageAudio.ts";
@@ -241,6 +241,12 @@ describe("hòm công đức và bảng độ mượt", () => {
     expect(parseSettingsPatch({ showPerf: "no" }).ok).toBe(false);
     expect(normalizeSettings({ donation: 5 }).donation).toEqual(DEFAULT_DONATION);
     expect(publicSettings(DEFAULT_SETTINGS)).toMatchObject({ showPerf: true, donation: DEFAULT_DONATION });
+  });
+  it("đèn sân khấu và video trên màn hình: mặc định đèn bật, video tắt; công khai; cộng tác viên sửa được; phải là boolean", () => {
+    expect(publicSettings(DEFAULT_SETTINGS)).toMatchObject({ stageLights: true, stageVideo: false });
+    expect(parseSettingsPatch({ stageLights: false, stageVideo: true })).toEqual({ ok: true, value: { stageLights: false, stageVideo: true } });
+    expect(parseSettingsPatch({ stageLights: "off" }).ok).toBe(false);
+    expect(COLLAB_SETTINGS).toEqual(expect.arrayContaining(["stageLights", "stageVideo"]));
   });
 });
 

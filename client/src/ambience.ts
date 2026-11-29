@@ -9,6 +9,7 @@ import { DEFAULT_EFFECTS, type Effects } from "../../shared/settings.ts";
 import { SKY_DAY, type MarketScene } from "./scene.ts";
 import { periodAt, type DayPeriod } from "./timeOfDay.ts";
 import { FallingLeaves } from "./leaves.ts";
+import { glowBlend } from "./glowBlend.ts";
 
 /**
  * Không khí của chợ: ánh sáng theo giờ máy người xem (trưa / chiều / tối, timeOfDay.ts), trời gradient, bóng đổ mềm
@@ -104,7 +105,7 @@ export class Ambience {
     for (let i = 0; i < PARTICLES; i++) this.pSeed[i] = Math.random() * 100;
     const pGeo = new THREE.BufferGeometry();
     pGeo.setAttribute("position", new THREE.BufferAttribute(this.pPos, 3));
-    this.pMat = new THREE.PointsMaterial({ map: dotTexture(), size: 0.08, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    this.pMat = glowBlend(new THREE.PointsMaterial({ map: dotTexture(), size: 0.08, transparent: true, depthWrite: false }));
     this.particles = new THREE.Points(pGeo, this.pMat);
     this.particles.frustumCulled = false;
     this.particles.visible = false;

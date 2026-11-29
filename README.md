@@ -245,6 +245,14 @@ Sân khấu lớn trong `stageZone`, quay mặt về phía cổng (`client/src/s
   - **Quảng cáo:** video có kiếm tiền có thể chạy quảng cáo của YouTube trong khung (không tắt được qua API); lúc quảng cáo chạy vị trí phát có thể lệch, hết quảng cáo thì tự tua lại.
   - **Hiệu ứng:** không đọc được âm thanh trong iframe khác nguồn → đèn, laze luôn theo nhịp tổng hợp 124 BPM (`level()` = null).
   - Trang admin: dán link YouTube thì hiện **khung xem trước** bằng trình phát chính thức (chỉ cue, không tự phát) — cũng là phép thử: bấm Bật nhạc mà trình phát báo lỗi (tắt nhúng, không tồn tại, riêng tư) thì không bật và báo lý do.
+- **Đèn sân khấu** (tab Sân khấu → thẻ "Đèn sân khấu", cài đặt `stageLights`, mặc định bật, công khai, cộng tác viên sửa được): tắt thì ẩn chùm đèn quét, vệt sáng trên sàn và laze (`Stage.setLights`; không cập nhật đèn mỗi khung hình nữa). Dải LED và màn hình vẫn chạy.
+- **Video YouTube trên màn hình LED** (tab Sân khấu → thẻ Nhạc sân khấu → ô "Hiện video YouTube lên màn hình LED", cài đặt `stageVideo`, công khai): chính trình phát nhạc YouTube được đặt lên màn hình lớn thay slide và thay khung 200×200 ở góc (`stageOverlay.ts`).
+  - **Cách làm:** trình phát nằm trong một phần tử cố định `#ytHost` (không bao giờ chuyển chỗ trong DOM, vì chuyển iframe là nó tải lại). Mỗi khung hình, 4 góc màn hình được chiếu ra px và phần tử được uốn vào tứ giác đó bằng CSS `matrix3d` (homography, `stageOverlayMath.ts`), đặt **sau** canvas (`z-index: -1`). Sân khấu khoét mặt màn hình trong suốt (`Stage.setScreenHole`: alpha 0, `NoBlending`, vẫn ghi độ sâu), nên người và giàn đèn đứng trước màn hình vẫn che video như thật. Renderer có `alpha: true`; nền trang chỉ đặt ở `<html>` (nền `<body>` sẽ che lớp phủ).
+  - **Đèn, laze, bụi sáng** dùng `glowBlend` (cộng màu, không ghi alpha), nên đi qua chỗ màn hình thì phát sáng chồng lên video chứ không thành vệt tối.
+  - **Điều khoản YouTube (≥ 200×200 px):** màn hình trên ảnh nhỏ hơn 200 px (lên lại khi ≥ 230 px), có góc ở sau camera hoặc ngoài khung nhìn → video về khung góc, vẫn phát tiếp không tải lại. Đang đấu giá thì màn hình ưu tiên đấu giá, video về khung góc.
+  - **Hiệu năng:** trình duyệt tự giải mã và ghép lớp video, không đẩy khung hình lên GPU như `VideoTexture`; mỗi khung hình chỉ đổi một chuỗi `transform` khi camera di chuyển. Không tốn quota Supabase (video lấy thẳng từ YouTube).
+  - **Ảnh chụp 📷** không chép được iframe khác nguồn: khung chụp tạm bỏ lỗ, màn hình trong ảnh hiện slide như thường.
+- **Slide GIF:** slide có ảnh là link `.gif` (ô "Thêm link ảnh") hiện **ảnh động** trên màn hình bằng thẻ `<img>`, cùng cơ chế lớp phủ (kèm tiêu đề / chú thích ở mép dưới). Video bật thì video được ưu tiên. Ra xa thì bỏ `src` để trình duyệt thôi giải mã. Chưa hỗ trợ **tải file GIF lên** (bucket cần thêm loại `image/gif`).
 - **Link trang nghe nhạc khác** (Zing MP3, NhacCuaTui, Spotify, SoundCloud…) là trang HTML, không có file âm thanh lẫn trình phát nhúng được hỗ trợ: trang admin báo lỗi ngay (gợi ý dùng link YouTube hoặc .mp3) và server cũng từ chối. Link file thì khi bấm Bật nhạc trang admin thử tải thông tin bài trong trình duyệt của admin; tải không được thì không bật. Nếu trong chợ link vẫn lỗi, người chơi thấy dòng "Không phát được nhạc sân khấu" trong khung chat và client không thử lại cho tới khi admin đổi link. Đèn vẫn chạy theo nhịp tổng hợp nên đèn nháy không có nghĩa là nhạc đang phát.
 - Admin bấm **Tắt nhạc**: mọi client dừng và giải phóng audio sau ~1 giây.
 
@@ -430,6 +438,9 @@ client/
   src/photo/           chụp ảnh / selfie: thanh máy ảnh, camera selfie, đóng dấu, xem trước, tải về / chia sẻ
   src/stageMusic.ts    nhạc sân khấu: StageAudio chọn cách phát (audio / YouTube), tầm tải, tự phát bị chặn, link lỗi; HtmlAudioBackend (đồng bộ, CORS)
   src/stageYouTube.ts  nhạc sân khấu từ link YouTube: trình phát trong bảng "🎵 Nhạc sân khấu" (200×200, thu gọn = gỡ trình phát), đồng bộ, lặp, âm lượng, phát hiện bị chặn
+  src/stageOverlay.ts  lớp phủ HTML trên màn hình LED (video YouTube / slide GIF): uốn matrix3d theo 4 góc màn hình, sau canvas khoét trong suốt
+  src/stageOverlayMath.ts  homography → CSS matrix3d, điều kiện ≥ 200 px, nhận link GIF
+  src/glowBlend.ts     cộng sáng không ghi alpha (đèn / laze phát sáng chồng lên video trên màn hình)
   src/youtubeApi.ts    tải YouTube IFrame API khi cần, tham số trình phát, thử link YouTube cho trang admin
   src/stageSync.ts     hàm thuần: slide theo giờ server, nhịp tổng hợp, âm lượng, quyết định tua
   src/stallLayout.ts   hình học khung sạp (mái, diềm, biển tên, đèn), camera đi theo, độ cao nhãn người ngồi (hàm thuần)

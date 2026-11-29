@@ -56,6 +56,8 @@ import { AuctionScreenContent } from "./auction/screenContent.ts";
 import type { AuctionMessage } from "../../shared/auction.ts";
 import { mountPhoto } from "./photo/photo.ts";
 import { RentButton } from "./rent.ts";
+import { StageOverlay } from "./stageOverlay.ts";
+import { isGifUrl } from "./stageOverlayMath.ts";
 import { selfieCamera, selfieZoomForAspect, shotPixelRatio, turnToward } from "./photo/shot.ts";
 
 /** Chép Look từ schema (đối tượng có getter) sang object thường. */
@@ -97,7 +99,8 @@ const SERVER_URL: string = import.meta.env.VITE_SERVER_URL ?? (() => {
 })();
 
 // ---------- Renderer & cảnh ----------
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+// alpha: chỗ màn hình sân khấu được khoét trong suốt để thấy lớp phủ HTML (video YouTube / GIF) đặt sau canvas.
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance", alpha: true });
 let quality: "high" | "low" = "high";
 /**
  * Tỉ lệ điểm ảnh: Cao ≤ 1.5, Thấp 0.85 — nhưng không vẽ quá MAX_DRAW_PIXELS điểm ảnh. Màn hình rất lớn (2560 px trở lên)
@@ -195,6 +198,10 @@ const slideshowFor = (s: PublicSettings) => new SlideshowContent(s.stageSlides, 
 const screenContent = new AuctionScreenContent(slideshowFor(catalog.settings), auctionState, appConfig.imageBaseUrl);
 const stageScreen = new StageScreen(screenContent, Math.min(4, renderer.capabilities.getMaxAnisotropy()));
 stageScreen.setTarget((t) => stage?.setScreenTexture(t));
+/** Lớp phủ màn hình sân khấu: video YouTube / slide GIF (stageOverlay.ts). */
+const stageOverlay = new StageOverlay($("ytFrame"));
+/** StageAudio muốn hiện bảng "🎵 Nhạc sân khấu" (đã có trình phát YouTube). */
+let ytPanelWanted = false;
 const MUTE_KEY = "cho3d-stage-mute";
 let stageMuted = (() => { try { return localStorage.getItem(MUTE_KEY) === "1"; } catch { return false; } })();
 /** Nhạc sân khấu (stageMusic.ts): phát khi admin bật, to/nhỏ theo khoảng cách, đồng bộ theo giờ server. */
@@ -205,12 +212,20 @@ const stageAudio = new StageAudio({
   onFailed: (_url, reason) => note(`Không phát được nhạc sân khấu: ${reason}.`),
   // Link YouTube: trình phát chính thức hiện trong bảng nhỏ ở góc (điều khoản YouTube: phải nhìn thấy được, ≥ 200×200).
   // "Thu gọn" = tắt tiếng (gỡ trình phát); còn nút nhỏ "🎵 Mở nhạc sân khấu" khi đang trong tầm nghe để mở lại.
+  // Trình phát nằm trong stageOverlay.ytHost: ở khung góc như trước, hoặc trên màn hình LED khi admin bật "video trên
+  // màn hình" (stageOverlay.ts). Bảng góc chỉ hiện khi có trình phát và video KHÔNG ở trên màn hình (frame()).
   youtube: {
-    mount: $("ytFrame"),
-    onPanel: (v) => $("ytPanel").classList.toggle("hidden", !v),
+    mount: stageOverlay.ytHost,
+    onPanel: (v) => { ytPanelWanted = v; },
     onChip: (v) => $("ytChip").classList.toggle("hidden", !v),
   },
 });
+let ytPanelShown = false;
+function showYtPanel(v: boolean) {
+  if (v === ytPanelShown) return;
+  ytPanelShown = v;
+  $("ytPanel").classList.toggle("hidden", !v);
+}
 stageAudio.setMuted(stageMuted);
 let musicStartMs = NaN;
 function applyMusic(s: PublicSettings) {
@@ -944,7 +959,7 @@ addEventListener("blur", () => {
   // ngay (cú bấm trong trình phát vẫn có tác dụng; trình phát đã tắt điều khiển bằng bàn phím).
   setTimeout(() => {
     const a = document.activeElement;
-    if (a instanceof HTMLIFrameElement && a.closest("#ytPanel")) { a.blur(); window.focus(); }
+    if (a instanceof HTMLIFrameElement && a.closest("#ytHost")) { a.blur(); window.focus(); }
   }, 0);
 });
 // Mở popup giữa lúc đang giữ phím hoặc đang đi tới điểm đã chạm → dừng lại.
@@ -1154,6 +1169,8 @@ function updateSelfieLight(dt: number) {
   selfieLight.distance = d + 3;
   selfieLight.intensity = selfieGlow * SELFIE_LIGHT * d * d;
 }
+/** Màn hình sân khấu đang khoét cho lớp phủ (video / GIF), đặt mỗi khung hình ở updateStageOverlay. */
+let screenHole = false;
 /** Lời hẹn chụp: khung hình kế tiếp vẽ ở độ phân giải chụp rồi trả bản sao cho photo.ts. */
 let shotWaiters: { ok: (c: HTMLCanvasElement) => void; fail: (e: unknown) => void }[] = [];
 const photo = mountPhoto($("photoBtn"), {
@@ -1178,6 +1195,8 @@ function takeShot() {
   const resize = (r: number) => { renderer.setPixelRatio(r); ambience.setSize(innerWidth, innerHeight); };
   try {
     if (want !== pr) resize(want);
+    // Ảnh không chép được video YouTube (iframe khác nguồn) → khung chụp vẽ màn hình như thường (slide / khung đầu GIF).
+    if (screenHole) stage?.setScreenHole(false);
     ambience.render();
     const src = renderer.domElement;
     const out = document.createElement("canvas");
@@ -1188,7 +1207,8 @@ function takeShot() {
   } catch (e) {
     for (const w of waiters) w.fail(e);
   } finally {
-    if (want !== pr) { resize(pr); ambience.render(); }
+    if (screenHole) stage?.setScreenHole(true);
+    if (want !== pr || screenHole) { if (want !== pr) resize(pr); ambience.render(); }
   }
 }
 const raycaster = new THREE.Raycaster();
@@ -1457,6 +1477,23 @@ let camLift = 0;
 /** Mức "đêm nhạc" hiện tại (0 = ban ngày) và cờ áp lại sau khi dựng lại chợ (đèn mới). */
 let stageHiddenForTest = false;
 
+/**
+ * Lớp phủ màn hình sân khấu, sau khi đặt camera: video YouTube khi admin bật "video trên màn hình" (trừ lúc màn hình ở chế
+ * độ đấu giá), không thì slide GIF đang hiện; màn hình khoét trong suốt khi có lớp phủ. Bảng góc ẩn khi video lên màn hình.
+ */
+function updateStageOverlay() {
+  const f = stageScreen.frame;
+  const gif = f && !f.auction && isGifUrl(f.imageUrl) ? { url: f.imageUrl!, title: f.title, caption: f.caption } : null;
+  const r = stageOverlay.update(camera, {
+    corners: stage && !stageHiddenForTest ? stage.screenCorners : null,
+    video: catalog.settings.stageVideo && stageAudio.youtubeOn && !f?.auction,
+    gif,
+  }, () => { showYtPanel(ytPanelWanted && !stageOverlay.stats.video); return ytPanelShown; });
+  screenHole = r.hole;
+  stage?.setScreenHole(r.hole);
+  showYtPanel(ytPanelWanted && !r.videoOnScreen);
+}
+
 function frame(now: number) {
   const dt = Math.min((now - last) / 1000, 0.1);
   frameTimes.push(now - last);
@@ -1622,6 +1659,7 @@ function frame(now: number) {
       const lvl = stageAudio.level();
       if (lvl !== null) beat.kick = Math.max(beat.kick * 0.4, Math.min(1, lvl * 1.3));
     }
+    stage.setLights(catalog.settings.stageLights);
     stage.update(now / 1000, camera.position, beat);
     if (stageHiddenForTest) stage.group.visible = false;
     const sd = Math.hypot(my.x - stage.layout.center.x, my.z - stage.layout.center.z);
@@ -1630,6 +1668,7 @@ function frame(now: number) {
     stageScreen.update(sNow, sd);
     stageAudio.update(sd);
   }
+  updateStageOverlay();
   updateHover();
   rentBtn.update(camera, vacantSlots(), my.x, my.z);
   ambience.update(dt, now / 1000, my.x, my.z);

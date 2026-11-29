@@ -10,6 +10,8 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #dfe7ee; font-family: "Be Vietnam Pro", system-ui, sans-serif; color: var(--text); }
+/* Nền chỉ ở <html>: lớp phủ màn hình sân khấu (z-index −1, sau canvas) vẽ trên nền gốc nhưng sẽ bị nền của <body> che. */
+body { background: transparent; }
 #app, #app canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 
 .topbar { position: fixed; top: 8px; left: 8px; right: 8px; height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 14px; background: var(--panel); border-radius: 12px; backdrop-filter: blur(6px); z-index: 5; }
@@ -461,6 +463,19 @@ body.customizing .ph-bar, body.customizing .ph-tip { display: none; }
 .an-article-img { display: block; margin: 0 0 14px; }
 .an-article-img img { display: block; width: 100%; max-height: 70vh; object-fit: contain; border-radius: 10px; background: rgba(255, 255, 255, 0.04); }
 .an-article-text { margin: 0; white-space: pre-line; font-size: 16px; line-height: 1.65; }
+
+/* ---------- Lớp phủ màn hình sân khấu (stageOverlay.ts) ----------
+   Trình phát YouTube luôn nằm trong #ytHost (không chuyển chỗ trong DOM — chuyển iframe là tải lại):
+   chế độ góc = trùng khung 200×200 của .yt-frame, trên canvas, bấm được; chế độ màn hình = sau canvas (z-index −1), uốn
+   vào màn hình LED bằng matrix3d, canvas khoét trong suốt chỗ màn hình nên chỉ thấy video ở đó. GIF slide cũng vậy. */
+.yt-host { position: fixed; left: 0; top: 0; width: 200px; height: 200px; z-index: 6; border-radius: 6px; overflow: hidden; background: #000; transform-origin: 0 0; }
+.yt-host iframe { display: block; width: 100%; height: 100%; border: 0; }
+.yt-host.off { visibility: hidden; pointer-events: none; }
+.yt-host.on-screen { z-index: -1; border-radius: 0; pointer-events: none; }
+.stage-gif { position: fixed; left: 0; top: 0; width: 1280px; height: 720px; z-index: -1; transform-origin: 0 0; background: #05070b; pointer-events: none; overflow: hidden; }
+.stage-gif img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.stage-gif-title { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 40px 22px; font: 700 44px/1.25 "Be Vietnam Pro", system-ui, sans-serif; color: #fff;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.75)); text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Thuê sạp (rent.ts): nút bám dưới biển tên ô trống; popup đăng ký */
 .rent-btn { position: fixed; z-index: 4; transform: translate(-50%, 0); padding: 8px 16px; border: 2px solid #fff; border-radius: 999px;

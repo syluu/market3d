@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { STAGE_DECK_HALF_W, STAGE_PLAZA_HALF_W, STAGE_STEPS_DEPTH, STAGE_STEPS_HALF_W, stageLayout, type StageLayout } from "../../shared/stage.ts";
 import { Parts, unit, type V3 } from "./meshParts.ts";
 import type { BeatState } from "./stageSync.ts";
+import { glowBlend } from "./glowBlend.ts";
 
 /**
  * Sân khấu lớn ở cuối chợ (bố cục: shared/stage.ts). Quay mặt về phía cổng (z âm).
@@ -115,11 +116,11 @@ function laserGeometry(): THREE.BufferGeometry {
   return g;
 }
 
-const additive = (vertexShader: string, fragmentShader: string) => new THREE.ShaderMaterial({
+const additive = (vertexShader: string, fragmentShader: string) => glowBlend(new THREE.ShaderMaterial({
   uniforms: { uFade: { value: 1 } },
   vertexShader, fragmentShader,
-  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false, toneMapped: false,
-});
+  transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false,
+}));
 
 const BEAM_VS = /* glsl */`
 varying float vLen; varying vec3 vN; varying vec3 vV; varying vec3 vCol;
@@ -174,12 +175,18 @@ export interface Stage {
   readonly rows: number;
   /** Vật liệu mặt màn hình: stageScreen.ts gắn texture (null = màn hình tối). */
   setScreenTexture(tex: THREE.Texture | null): void;
+  /** Khoét màn hình (trong suốt) để thấy lớp phủ HTML phía sau canvas (video YouTube / GIF). */
+  setScreenHole(on: boolean): void;
+  /** 4 góc mặt màn hình trong thế giới: trên trái, trên phải, dưới phải, dưới trái (nhìn từ khán giả). */
+  readonly screenCorners: readonly [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
   /**
    * Mỗi khung hình: `camPos` để quyết định ẩn/hiện hiệu ứng theo khoảng cách; `beat` = null khi tắt nhạc (đèn đứng yên,
    * ánh sáng ấm, tắt laze); `t` = giây (đồng hồ máy) cho chuyển động nhẹ khi không có nhạc.
    */
   update(t: number, camPos: THREE.Vector3, beat: BeatState | null): void;
   setQuality(q: "high" | "low"): void;
+  /** Bật / tắt đèn sân khấu (chùm đèn, vệt sáng trên sàn, laze). */
+  setLights(on: boolean): void;
   readonly stats: StageStats;
   dispose(): void;
 }
@@ -320,6 +327,18 @@ export function buildStage(rows: number, quality: "high" | "low"): Stage {
   screen.position.set(0, scrY, SZ - 0.02);
   screen.rotation.y = Math.PI;
   group.add(screen);
+  /**
+   * "Lỗ" trên màn hình cho lớp phủ HTML (stageOverlay.ts: video YouTube, ảnh GIF đặt SAU canvas): ghi màu trong suốt
+   * (alpha 0, NoBlending) nhưng vẫn ghi độ sâu → nhìn xuyên canvas thấy lớp phủ, còn người / giàn đèn đứng trước màn hình
+   * vẫn vẽ đè lên như thật.
+   */
+  const holeMat = new THREE.MeshBasicMaterial({ color: 0x000000, opacity: 0, blending: THREE.NoBlending, toneMapped: false, fog: false });
+  // Góc màn hình (toạ độ thế giới) nhìn từ khán giả: màn hình quay về −z nên bên trái người xem là +x.
+  const halfW = SCREEN_W / 2, halfH = SCREEN_H / 2, sz = SZ - 0.02;
+  const corners: [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3] = [
+    new THREE.Vector3(halfW, scrY + halfH, sz), new THREE.Vector3(-halfW, scrY + halfH, sz),
+    new THREE.Vector3(-halfW, scrY - halfH, sz), new THREE.Vector3(halfW, scrY - halfH, sz),
+  ];
 
   // ---- Màng loa ----
   const coneGeo = unit.cyl(14).rotateX(Math.PI / 2);
@@ -589,6 +608,8 @@ export function buildStage(rows: number, quality: "high" | "low"): Stage {
 
   let wasMusic: boolean | null = null;
   let effectsOn = true;
+  /** Admin bật / tắt đèn sân khấu (cài đặt stageLights): tắt thì ẩn chùm đèn, vệt sáng trên sàn và laze (LED, màn hình vẫn chạy). */
+  let lightsOn = true;
   const setQuality = (next: "high" | "low") => {
     q = next;
     beams.count = q === "high" ? heads.length : 6;
@@ -615,15 +636,18 @@ export function buildStage(rows: number, quality: "high" | "low"): Stage {
       screenMat.color.setHex(tex ? 0xffffff : 0x06080c);
       screenMat.needsUpdate = true;
     },
+    setScreenHole(on) { screen.material = on ? holeMat : screenMat; },
+    screenCorners: corners,
     update(t, camPos, beat) {
       const d = camPos.distanceTo(center);
       group.visible = d < GROUP_FAR;
       const near = d < EFFECT_FAR;
-      if (near !== effectsOn) {
-        effectsOn = near;
-        beams.visible = near;
-        pools.visible = near && q === "high";
-        if (!near) lasers.visible = false;
+      const show = near && lightsOn;
+      if (show !== effectsOn) {
+        effectsOn = show;
+        beams.visible = show;
+        pools.visible = show && q === "high";
+        if (!show) lasers.visible = false;
       }
       if (!group.visible || !near) return;
       const fade = Math.min(1, (EFFECT_FAR - d) / 20);
@@ -635,8 +659,10 @@ export function buildStage(rows: number, quality: "high" | "low"): Stage {
       // Không nhạc: đèn gần như đứng yên → cập nhật 4 lần/giây là đủ. Chất lượng Thấp: đèn không quét, LED chậm hơn.
       const idleTick = !music && wasMusic === false && frame % 15 !== 0;
       if (music !== wasMusic || !idleTick) {
-        if (q === "high" || !music || frame % 6 === 0) updateLights(t, q === "high" ? beat : null);
-        updateLasers(beat);
+        if (lightsOn) {
+          if (q === "high" || !music || frame % 6 === 0) updateLights(t, q === "high" ? beat : null);
+          updateLasers(beat);
+        }
         if (q === "high" || frame % 3 === 0) updateLeds(t, beat);
         if (music || wasMusic) updateCones(beat);
       }
@@ -648,7 +674,10 @@ export function buildStage(rows: number, quality: "high" | "low"): Stage {
       }
     },
     setQuality,
+    setLights(on) { lightsOn = on; },
     dispose() {
+      screen.material = screenMat;
+      holeMat.dispose();
       group.removeFromParent();
       group.traverse((o) => {
         const m = o as THREE.Mesh;

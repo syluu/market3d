@@ -150,6 +150,9 @@ export class StageAudio {
 
   get playing(): boolean { return !!this.backend?.playing; }
 
+  /** Đang có trình phát YouTube (đã tạo, trong tầm nghe, không tắt tiếng): lớp phủ có thể đưa nó lên màn hình sân khấu. */
+  get youtubeOn(): boolean { return this.backend instanceof YouTubeBackend; }
+
   /** Mức bass 0–1 khi có WebAudio (link <audio> có CORS); null = không có (dùng nhịp tổng hợp). */
   level(): number | null { return this.backend?.level() ?? null; }
 

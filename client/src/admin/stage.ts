@@ -34,8 +34,37 @@ export function StageTab({ imageBase }: { imageBase: string }) {
   }, []);
   if (!settings) return html`<p class=${err ? "err" : "muted"}>${err || "Đang tải…"}</p>`;
   return html`
+    <${LightsCard} initial=${settings} />
     <${SlidesCard} initial=${settings} imageBase=${imageBase} />
     <${MusicSection} initial=${settings} />`;
+}
+
+/** Bật / tắt đèn sân khấu (chùm đèn quét, vệt sáng trên sàn, laze): lưu ngay khi bấm. */
+function LightsCard({ initial }: { initial: MarketSettings }) {
+  const [on, setOn] = useState(initial.stageLights);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<Msg>(null);
+  const toggle = async (e: Event) => {
+    const next = (e.currentTarget as HTMLInputElement).checked;
+    setBusy(true);
+    try {
+      const r = await api<{ settings: MarketSettings }>("/api/admin/settings", { method: "PUT", body: JSON.stringify({ stageLights: next }) });
+      setOn(r.settings.stageLights);
+      setMsg({ text: savedAt(r.settings.stageLights ? " · đèn sân khấu bật" : " · đèn sân khấu tắt"), ok: true });
+    } catch (er) { setMsg({ text: errMsg(er), ok: false }); }
+    setBusy(false);
+  };
+  return html`
+    <div class="card">
+      <h3>Đèn sân khấu</h3>
+      <label class="row">
+        <input type="checkbox" checked=${on} disabled=${busy} onChange=${toggle} />
+        <span>Bật đèn: chùm đèn quét, vệt sáng trên sàn và laze (nhún theo nhạc khi có nhạc)</span>
+      </label>
+      <p class="muted"><small>Tắt đèn: sân khấu chỉ còn dải LED và màn hình (slide / video vẫn chạy). Hợp khi chiếu video, phát biểu,
+        hoặc máy người xem yếu.</small></p>
+      ${msg && html`<p class=${msg.ok ? "ok" : "err"}>${msg.text}</p>`}
+    </div>`;
 }
 
 /** Nhạc hiện tại (lưu ở server) + thư viện: hai thẻ dùng chung để thư viện biết bài nào đang phát và ngược lại. */
@@ -44,21 +73,25 @@ interface MusicState {
   tracks: StageTrack[];
   volume: number;
   setVolume(v: number): void;
+  /** Hiện video YouTube trên màn hình LED (cài đặt stageVideo). */
+  video: boolean;
   /** Gửi PUT /api/admin/settings; cập nhật nhạc + thư viện theo kết quả. Lỗi thì throw. */
-  save(patch: { stageMusic?: StageMusic | Omit<StageMusic, "startedAt">; stageTracks?: StageTrack[] }): Promise<MarketSettings>;
+  save(patch: { stageMusic?: StageMusic | Omit<StageMusic, "startedAt">; stageTracks?: StageTrack[]; stageVideo?: boolean }): Promise<MarketSettings>;
 }
 
 function MusicSection({ initial }: { initial: MarketSettings }) {
   const [music, setMusic] = useState<StageMusic>(initial.stageMusic);
   const [tracks, setTracks] = useState<StageTrack[]>(initial.stageTracks);
   const [volume, setVolume] = useState(initial.stageMusic.volume);
+  const [video, setVideo] = useState(initial.stageVideo);
   const save: MusicState["save"] = async (patch) => {
     const r = await api<{ settings: MarketSettings }>("/api/admin/settings", { method: "PUT", body: JSON.stringify(patch) });
     setMusic(r.settings.stageMusic);
     setTracks(r.settings.stageTracks);
+    setVideo(r.settings.stageVideo);
     return r.settings;
   };
-  const st: MusicState = { music, tracks, volume, setVolume, save };
+  const st: MusicState = { music, tracks, volume, setVolume, video, save };
   return html`
     <${MusicCard} st=${st} />
     <${LibraryCard} st=${st} setTracks=${setTracks} />`;
@@ -233,6 +266,17 @@ function MusicCard({ st }: { st: MusicState }) {
     setBusy(false);
   };
 
+  /** Bật / tắt video trên màn hình LED: lưu ngay (không đổi bài, không phát lại từ đầu). */
+  const toggleVideo = async (e: Event) => {
+    const on = (e.currentTarget as HTMLInputElement).checked;
+    setBusy(true);
+    try {
+      await st.save({ stageVideo: on });
+      setMsg({ text: savedAt(on ? " · video hiện trên màn hình sân khấu" : " · video về khung nhỏ ở góc"), ok: true });
+    } catch (er) { setMsg({ text: errMsg(er), ok: false }); }
+    setBusy(false);
+  };
+
   const since = music.playing && music.startedAt ? new Date(music.startedAt).toLocaleTimeString("vi-VN") : "";
   const what = playingTrack ? html` — <b>${playingTrack.title}</b> <span class="muted">(thư viện nhạc)</span>`
     : music.url && parseYouTubeId(music.url) ? html` — <span class="muted">video YouTube</span>`
@@ -253,6 +297,10 @@ function MusicCard({ st }: { st: MusicState }) {
       <label>Âm lượng: ${Math.round(volume * 100)}%
         <input type="range" min="0" max="1" step="0.05" value=${volume} onInput=${(e: Event) => st.setVolume(Number(val(e)))} />
       </label>
+      <label class="row">
+        <input type="checkbox" checked=${st.video} disabled=${busy} onChange=${toggleVideo} />
+        <span>Hiện video YouTube lên <b>màn hình LED của sân khấu</b> (thay slide, thay khung nhỏ ở góc)</span>
+      </label>
       <div class="row wrap">
         <button class="primary" disabled=${busy || !url.trim()} onClick=${() => put(true)}>${music.playing ? "Phát link này" : "Bật nhạc"}</button>
         <button disabled=${busy || !music.playing} onClick=${() => put(false)}>Tắt nhạc</button>
@@ -265,6 +313,9 @@ function MusicCard({ st }: { st: MusicState }) {
         của YouTube bắt buộc trình phát phải hiện rõ, nên không phát ẩn được; ai bấm "Thu gọn" thì không nghe nhạc nữa cho tới khi mở lại);
         video có thể có quảng cáo của YouTube. Nhiều video ca nhạc của hãng đĩa tắt phát nhúng — khung xem trước ở trên báo lỗi thì chọn
         video khác. Hiệu ứng đèn dùng nhịp giả lập 124 BPM. Muốn không có khung video: tải file MP3 lên thư viện nhạc.</small></p>
+      <p class="muted"><small>Bật "video lên màn hình LED": người đứng trước sân khấu thấy chính video đó chiếu trên màn hình lớn (đồng bộ
+        cùng một vị trí cho mọi người, người đứng trên sân khấu che video như thật). Màn hình còn quá nhỏ trên màn hình người xem (đứng xa,
+        nhìn chéo) thì video quay về khung nhỏ ở góc. Đang đấu giá thì màn hình ưu tiên đấu giá.</small></p>
       ${msg && html`<p class=${msg.ok ? "ok" : "err"}>${msg.text}</p>`}
     </div>`;
 }

@@ -172,6 +172,13 @@ export interface MarketSettings {
   /** Mỗi slide hiện chừng này giây. */
   stageSlideSeconds: number;
   stageMusic: StageMusic;
+  /**
+   * Nhạc là link YouTube: hiện chính video đó trên màn hình LED của sân khấu (thay slide) thay vì khung 200×200 ở góc.
+   * Đang đấu giá thì màn hình vẫn ưu tiên đấu giá (video quay về khung góc).
+   */
+  stageVideo: boolean;
+  /** Đèn sân khấu (chùm đèn quét, vệt sáng trên sàn, laze). Tắt thì sân khấu chỉ còn LED và màn hình. */
+  stageLights: boolean;
   /** Thư viện nhạc đã upload (tối đa STAGE_TRACKS_MAX). Chỉ admin cần (không gửi trong catalog). */
   stageTracks: StageTrack[];
   avatarStyle: AvatarStyle;
@@ -198,7 +205,7 @@ export const DEFAULT_STAGE_MUSIC: StageMusic = { url: null, playing: false, star
 
 export const DEFAULT_SETTINGS: MarketSettings = {
   gateTheme: "default", gateTitle: "CHỢ 3D",
-  stageSlides: [], stageSlideSeconds: STAGE_SLIDE_SECONDS.default, stageMusic: DEFAULT_STAGE_MUSIC, stageTracks: [],
+  stageSlides: [], stageSlideSeconds: STAGE_SLIDE_SECONDS.default, stageMusic: DEFAULT_STAGE_MUSIC, stageVideo: false, stageLights: true, stageTracks: [],
   avatarStyle: "chibi", effects: DEFAULT_EFFECTS, showPerf: true, donation: DEFAULT_DONATION, announcements: DEFAULT_ANNOUNCEMENTS,
   auctionPayment: null, auctionChain: DEFAULT_AUCTION_CHAIN, auctionResultSec: RESULT_SEC.default,
   collaborators: [],
@@ -568,7 +575,7 @@ function parseCollaborators(v: unknown): ParseResult<string[]> {
  * Cài đặt cộng tác viên được sửa (PUT /api/admin/settings): các tab Sân khấu (slide, nhạc, thư viện nhạc) và Thông báo.
  * Các cài đặt khác (tab Cài đặt, danh sách cộng tác viên) chỉ admin.
  */
-export const COLLAB_SETTINGS: readonly (keyof MarketSettings)[] = ["stageSlides", "stageSlideSeconds", "stageMusic", "stageTracks", "announcements"];
+export const COLLAB_SETTINGS: readonly (keyof MarketSettings)[] = ["stageSlides", "stageSlideSeconds", "stageMusic", "stageVideo", "stageLights", "stageTracks", "announcements"];
 
 interface FieldDef<K extends keyof MarketSettings> {
   /** Khóa trong bảng market_settings. */
@@ -584,6 +591,8 @@ export const SETTING_FIELDS: { [K in keyof MarketSettings]: FieldDef<K> } = {
   stageSlides: { key: "stage_slides", public: true, parse: parseSlides },
   stageSlideSeconds: { key: "stage_slide_seconds", public: true, parse: parseSlideSeconds },
   stageMusic: { key: "stage_music", public: true, parse: parseMusic },
+  stageVideo: { key: "stage_video", public: true, parse: parseBool("Hiện video trên màn hình sân khấu") },
+  stageLights: { key: "stage_lights", public: true, parse: parseBool("Đèn sân khấu") },
   stageTracks: { key: "stage_tracks", public: false, parse: parseTracks },
   avatarStyle: { key: "avatar_style", public: true, parse: parseAvatarStyle },
   effects: { key: "effects", public: true, parse: parseEffects },

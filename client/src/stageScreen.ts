@@ -112,6 +112,7 @@ export class StageScreen {
   private tex: THREE.CanvasTexture | null = null;
   private images = new Map<string, CachedImage>();
   private shownKey = "";
+  private current: ScreenFrame | null = null;
   private shownImageState = "";
   private shownRedraw = "";
   private fade = FADE_STEPS;
@@ -138,6 +139,9 @@ export class StageScreen {
 
   get texture(): THREE.Texture | null { return this.tex; }
 
+  /** Khung đang hiện (null khi ở xa, màn hình đã giải phóng): lớp phủ dùng để biết slide GIF / chế độ đấu giá. */
+  get frame(): ScreenFrame | null { return this.tex ? this.current : null; }
+
   /** Mỗi khung hình (rẻ: chỉ so key; vẽ canvas khi có đổi). dist = khoảng cách người chơi tới sân khấu. */
   update(nowMs: number, dist: number) {
     if (!this.tex) {
@@ -154,6 +158,7 @@ export class StageScreen {
     this.stats.images = this.images.size;
 
     const f = this.content.frameAt(nowMs);
+    this.current = f;
     const imgState = f.imageUrl ? this.images.get(f.imageUrl)?.state ?? "none" : "none";
     const redraw = f.redraw ?? "";
     if (f.key !== this.shownKey) {

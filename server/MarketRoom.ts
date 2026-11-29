@@ -19,6 +19,11 @@ function isIdentity(v: unknown): v is JoinIdentity {
   return typeof v === "object" && v !== null && typeof (v as JoinIdentity).userId === "string";
 }
 
+/**
+ * Sau khi vào tư thế giữ, gói "move" đến trong chừng này ms không làm đứng dậy: lúc vừa dừng bước, gói vị trí cuối
+ * (client gửi SEND_HZ = 10 lần/giây, trễ tới 100 ms) có thể đến sau lệnh tư thế. Đi tiếp thật thì gói kế tiếp làm đứng dậy.
+ */
+export const REST_GRACE_MS = 350;
 /** Bộ đếm dùng cho log hiệu năng ở server/index.ts */
 export const roomStats = { msgsIn: 0, corrections: 0, chats: 0, aoiVisibleAvg: 0 };
 
@@ -30,6 +35,8 @@ interface Track {
   seatSlot: number;
   /** Lần làm động tác gần nhất (performance.now), để chặn spam. */
   emoteAt: number;
+  /** Lúc vào tư thế giữ (ngồi bệt, nằm, nhảy múa, quỳ): gói "move" đến trong REST_GRACE_MS sau đó không làm đứng dậy. */
+  poseAt: number;
   /** Lần thả bong bóng cảm xúc gần nhất. */
   reactAt: number;
 }
@@ -95,8 +102,9 @@ export class MarketRoom extends Room<{ state: MarketState }> {
       ({ x: nx, z: nz } = walkSegment(world.walk, tr.x, tr.z, nx, nz));
       const corrected = nx !== msg.x || nz !== msg.z;
 
-      // Đang ngồi bệt / nằm mà đi tiếp → đứng dậy.
-      if (isRestPose(p.pose) && dist > 0.02) p.pose = POSE_STAND;
+      // Đang ngồi bệt / nằm / nhảy / quỳ mà đi tiếp → đứng dậy. Gói vị trí cuối lúc vừa dừng bước (client gửi 10 lần/giây
+      // nên có thể đến SAU lệnh tư thế) không tính là đi tiếp: chỉ đứng dậy khi đã qua REST_GRACE_MS.
+      if (isRestPose(p.pose) && dist > 0.02 && now - tr.poseAt > REST_GRACE_MS) p.pose = POSE_STAND;
       tr.x = nx; tr.z = nz; tr.t = now;
       p.x = Math.round(nx * POS_SCALE);
       p.z = Math.round(nz * POS_SCALE);
@@ -166,6 +174,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
       tr.emoteAt = now;
       if (e.pose !== undefined) {
         p.pose = p.pose === e.pose ? POSE_STAND : e.pose;
+        tr.poseAt = now;
         if (p.pose === POSE_DANCE) p.dance = Date.now(); // nhảy một mình: nhịp riêng, bắt đầu từ bây giờ
         return;
       }
@@ -187,6 +196,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
       tr.emoteAt = now;
       p.pose = POSE_DANCE;
       p.dance = o.dance;
+      tr.poseAt = now;
     });
 
     // Bong bóng cảm xúc (❤️ 😂 …): không đổi tư thế, chỉ chuyển cho người đang nhìn thấy.
@@ -243,7 +253,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     // Sạp theo DB lúc vào phòng (mới hơn catalog trong RAM nếu sạp vừa được nối khi đăng nhập lần đầu).
     p.stall = id?.stallId ?? NO_STALL;
     p.pose = POSE_STAND;
-    this.tracks.set(client.sessionId, { x: spawn.x, z: spawn.z, t: performance.now(), userId: id?.userId ?? null, seatSlot: -1, emoteAt: -Infinity, reactAt: -Infinity });
+    this.tracks.set(client.sessionId, { x: spawn.x, z: spawn.z, t: performance.now(), userId: id?.userId ?? null, seatSlot: -1, emoteAt: -Infinity, poseAt: -Infinity, reactAt: -Infinity });
     // Cùng tài khoản vào lần nữa (tab/trình duyệt khác): ngắt các phiên cũ, mỗi tài khoản chỉ một nhân vật.
     // Khách (không đăng nhập) không có danh tính nên không gộp được.
     if (id) this.replaceOlderSessions(client.sessionId, id.userId);

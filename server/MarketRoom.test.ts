@@ -1,12 +1,13 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "@colyseus/sdk";
-import { BOUNDS, JOIN_REPLACED, MIN_ROWS, boundsForRows, NO_STALL, POSE_DANCE, POSE_GROUND, POSE_LIE, POSE_SIT, POSE_STAND, POS_SCALE, PRESENCE_ONLINE, ROOM_NAME } from "../shared/config.ts";
+import { BOUNDS, JOIN_REPLACED, MIN_ROWS, boundsForRows, NO_STALL, POSE_DANCE, POSE_GROUND, POSE_KNEEL, POSE_LIE, POSE_SIT, POSE_STAND, POS_SCALE, PRESENCE_ONLINE, ROOM_NAME } from "../shared/config.ts";
 import { seatPosition, standPosition } from "../shared/seat.ts";
-import { EMOTE_BECKON, EMOTE_COOLDOWN_MS, EMOTE_DANCE, EMOTE_GROUND, EMOTE_LIE, EMOTE_WAVE } from "../shared/emotes.ts";
+import { EMOTE_BECKON, EMOTE_COOLDOWN_MS, EMOTE_DANCE, EMOTE_GROUND, EMOTE_KNEEL, EMOTE_LIE, EMOTE_WAVE } from "../shared/emotes.ts";
 import { SIT_NOT_OWNER, SIT_NO_STALL, SIT_TOO_FAR, SellerHeartbeats } from "./presence.ts";
 import { startRoomServer } from "./test/roomServer.ts";
 import { clampWalk, stageLayout, STAGE_RAIL_GAP, walkRects } from "../shared/stage.ts";
 import { catalogChanged, sellerPing, setRows, setStallOwners, world, type StallOwner } from "./world.ts";
+import { REST_GRACE_MS } from "./MarketRoom.ts";
 
 const PORT = 25681;
 // Sạp 1 ở ô 1 (B01: x = 8.6, z = 0); sạp 2 ở ô 20 (A11, z = 65).
@@ -210,6 +211,7 @@ describe("MarketRoom: động tác", () => {
     await until(() => a.me());
     a.room.send("emote", EMOTE_LIE);
     await until(() => a.me().pose === POSE_LIE);
+    await sleep(REST_GRACE_MS + 50);
     a.room.send("move", { x: 0.5, z: 0 });
     await until(() => a.me().pose === POSE_STAND);
 
@@ -223,7 +225,24 @@ describe("MarketRoom: động tác", () => {
     await sleep(EMOTE_COOLDOWN_MS + 50);
     a.room.send("emote", EMOTE_DANCE);
     await until(() => a.me().pose === POSE_DANCE);
+    await sleep(REST_GRACE_MS + 50);
     a.room.send("move", { x: 1, z: 0 });
+    await until(() => a.me().pose === POSE_STAND);
+  });
+
+  it("vừa dừng bước đã quỳ: gói vị trí cuối đến sau không làm đứng dậy; tư thế giữ mãi tới khi đi tiếp", async () => {
+    const a = await join({ x: 0, z: 0 });
+    await until(() => a.me());
+    a.room.send("emote", EMOTE_KNEEL);
+    a.room.send("move", { x: 0.3, z: 0 }); // gói vị trí cuối của bước đi, đến sau lệnh quỳ
+    await until(() => a.me().pose === POSE_KNEEL);
+    await sleep(REST_GRACE_MS + 300);
+    expect(a.me().pose).toBe(POSE_KNEEL);
+    expect(a.me().x).toBe(Math.round(0.3 * POS_SCALE));
+    a.room.send("move", { x: 0.3, z: 0 }); // đứng yên (cùng vị trí): vẫn quỳ
+    await sleep(150);
+    expect(a.me().pose).toBe(POSE_KNEEL);
+    a.room.send("move", { x: 0.8, z: 0 }); // đi tiếp → đứng dậy
     await until(() => a.me().pose === POSE_STAND);
   });
 

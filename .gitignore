@@ -8,3 +8,6 @@ bots/results/*.json
 google_client*.json
 *client_secret*.json
 *.swp
+
+# Demo ánh sáng / nhân vật chibi (chỉ chạy dev ở /demo/): giữ trên máy, không đưa lên repo
+client/demo/

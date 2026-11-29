@@ -75,8 +75,8 @@ export const LABEL_H = 0.42;
 export const LABEL_Y = 2.25;
 /**
  * Nhãn người bán ngồi trong sạp (người thật hoặc người ngồi tĩnh): ngay trên đầu người ngồi.
- * Nhìn từ camera đi theo, nhãn này luôn hiện DƯỚI mép dưới biển tên (test trong stallLayout.test.ts),
- * nên dù vẽ đè (không depth test, để diềm và dây đèn không che nhãn) cũng không che chữ trên biển.
+ * Nhãn này và bong bóng chat của người ngồi luôn vẽ đè lên sạp (không depth test), nên không bao giờ bị
+ * quầy, diềm, dây đèn hay biển tên che; seatedLabelY chọn độ cao để nhãn không che chữ trên biển tên.
  */
 export const SEATED_LABEL_Y = LABEL_Y - SIT_DROP;
 /** Bảng "Chủ sạp đang dạo chợ" trên ghế trống. */
@@ -97,16 +97,33 @@ export const SIGN_LABEL_GAP = 0.05;
 /** Nhãn không xuống thấp hơn mặt quầy. */
 export const LABEL_MIN_Y = COUNTER_TOP_Y + LABEL_H / 2;
 
+/** Không nâng nhãn cao hơn chừng này để tránh biển (camera gần sát mặt biển): khi đó chấp nhận đè lên biển. */
+export const LABEL_MAX_Y = SIGN_TOP + 1.0;
+
 /**
- * Độ cao tâm nhãn của người ngồi trong sạp (ở x) để nhìn từ camera (cx, cy) nhãn nằm dưới mép dưới biển tên:
- * thường là `base`; camera đứng gần và cao (nhìn chếch xuống biển) thì hạ nhãn xuống; nếu phải hạ dưới mặt quầy
- * (lúc đó người ngồi cũng bị biển che hết) thì trả null = ẩn nhãn. Không bao giờ để nhãn đè lên chữ trên biển.
+ * Độ cao tâm nhãn của người ngồi trong sạp (ở x), nhìn từ camera (cx, cy). Nhãn luôn hiện (không bao giờ ẩn):
+ *  1. thường là `base` (ngay trên đầu người ngồi), nếu nhìn từ camera nó nằm trọn dưới mép dưới biển tên hoặc trên mép trên;
+ *  2. camera đứng gần và cao (nhìn chếch xuống biển) thì hạ nhãn xuống dưới mép dưới biển, nhưng không thấp hơn mặt quầy;
+ *  3. phải hạ thấp hơn mặt quầy (người ngồi cũng bị biển che hết) thì nâng nhãn lên TRÊN mép trên biển;
+ *  4. phải nâng cao quá LABEL_MAX_Y (camera sát mặt biển, hiếm) thì giữ `base`, chấp nhận đè lên biển.
+ * Cả 2 và 3 đều giữ tên sạp đọc được.
  */
-export function labelYUnderSign(base: number, cx: number, cy: number, x: number): number | null {
+export function seatedLabelY(base: number, cx: number, cy: number, x: number): number {
   const side = x < 0 ? -1 : 1;
   const sx = signXAt(side);
   if (side * (cx - sx) >= 0 || side * (x - sx) <= 0) return base; // camera sau mặt biển, hoặc nhãn ở trước biển
-  const maxTop = cy + ((SIGN_BOTTOM - SIGN_LABEL_GAP - cy) * (x - cx)) / (sx - cx);
-  const y = Math.min(base, maxTop - LABEL_H / 2);
-  return y >= LABEL_MIN_Y ? y : null;
+  const k = (x - cx) / (sx - cx); // điểm cao h trên mặt biển ↔ cao cy + (h − cy)·k ở x
+  const maxTop = cy + (SIGN_BOTTOM - SIGN_LABEL_GAP - cy) * k;
+  const below = maxTop - LABEL_H / 2; // cao nhất mà vẫn nằm dưới mép dưới biển
+  const above = cy + (SIGN_TOP + SIGN_LABEL_GAP - cy) * k + LABEL_H / 2; // thấp nhất mà nằm trên mép trên biển
+  if (below >= base || above <= base) return base; // ở base đã không đè lên biển
+  if (below >= LABEL_MIN_Y) return below;
+  return above <= LABEL_MAX_Y ? above : base;
 }
+
+/** Bong bóng chat (labels.ts): 3.4 × 0.64 m, đáy (mũi nhọn) cách đỉnh nhãn tên 0.12 m. */
+export const BUBBLE_W = 3.4;
+export const BUBBLE_H = 0.64;
+export const BUBBLE_GAP = 0.12;
+/** Tâm bong bóng chat ngay trên nhãn tên có tâm ở labelY (người đứng: 2.25 → 2.9 m). */
+export const bubbleYAbove = (labelY: number) => labelY + LABEL_H / 2 + BUBBLE_GAP + BUBBLE_H / 2;

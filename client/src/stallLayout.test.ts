@@ -5,8 +5,9 @@ import { slotPosition } from "../../shared/catalog.ts";
 import { STALL_W, stallFront } from "./counterLayout.ts";
 import {
   AWAY_SIGN_Y, BULB_R, FLAP_H, FLAP_Y, FOLLOW_CAM, LABEL_H, LABEL_MIN_Y, LANTERN_R, ROOF_FRONT_Y, SEATED_LABEL_Y,
-  SIGN_BOTTOM, SIGN_LABEL_GAP, SIGN_TOP, SIGN_W, SIGN_Y, bulbPositions, flapX, heightOnSignPlane, labelYUnderSign,
-  lanternPositions, seatedCamYaw, signBoardX, signX, signXAt,
+  LABEL_MAX_Y, LABEL_Y, SIGN_BOTTOM, SIGN_LABEL_GAP, SIGN_TOP, SIGN_W, SIGN_Y, bubbleYAbove, bulbPositions, flapX,
+  heightOnSignPlane,
+  lanternPositions, seatedCamYaw, seatedLabelY, signBoardX, signX, signXAt,
 } from "./stallLayout.ts";
 
 const A = slotPosition(4); // A03: x = −8.6, z = 13
@@ -88,24 +89,46 @@ describe("nhãn người bán ngồi trong sạp không che biển tên", () => 
     }
   }
 
-  it("nhãn người ngồi và bảng 'đang dạo': hoặc hiện dưới mép dưới biển, hoặc ẩn — không bao giờ đè lên biển", () => {
+  it("nhãn người ngồi và bảng 'đang dạo' luôn hiện: ở base, dưới mép dưới biển hoặc trên mép trên biển — hiếm khi đè lên biển", () => {
     for (const s of [A, B]) {
       const seat = seatPosition(s.slot);
+      const sx = signX(s);
       for (const base of [SEATED_LABEL_Y, AWAY_SIGN_Y]) {
-        let n = 0, hidden = 0;
+        let n = 0, moved = 0, overlap = 0;
         const bad: unknown[] = [];
         for (const c of followCams(s)) {
           n++;
-          const y = labelYUnderSign(base, c.cx, c.cy, seat.x);
-          if (y === null) { hidden++; continue; }
-          const top = heightOnSignPlane(c.cx, c.cy, seat.x, y + LABEL_H / 2, signX(s));
-          if (y > base || y < LABEL_MIN_Y || top > SIGN_BOTTOM - SIGN_LABEL_GAP + 1e-9) bad.push({ ...c, y, top });
+          const y = seatedLabelY(base, c.cx, c.cy, seat.x);
+          expect(Number.isFinite(y)).toBe(true);
+          if (y !== base) moved++;
+          const top = heightOnSignPlane(c.cx, c.cy, seat.x, y + LABEL_H / 2, sx);
+          const bottom = heightOnSignPlane(c.cx, c.cy, seat.x, y - LABEL_H / 2, sx);
+          const under = top <= SIGN_BOTTOM - SIGN_LABEL_GAP + 1e-9, over = bottom >= SIGN_TOP + SIGN_LABEL_GAP - 1e-9;
+          if (!under && !over) { overlap++; if (y !== base) bad.push({ ...c, y, why: "dời đi mà vẫn đè" }); }
+          if (y < base && (y < LABEL_MIN_Y - 1e-9 || !under)) bad.push({ ...c, y, why: "hạ sai" });
+          if (y > base && (y > LABEL_MAX_Y + 1e-9 || !over)) bad.push({ ...c, y, why: "nâng sai" });
         }
         expect(bad.slice(0, 3)).toEqual([]);
         expect(n).toBeGreaterThan(1000);
-        expect(hidden / n).toBeLessThan(0.05); // chỉ ẩn ở vài góc rất gần, rất chếch
+        expect(moved / n).toBeLessThan(0.05); // chỉ dời ở vài góc rất gần, rất chếch
+        expect(overlap / n).toBeLessThan(0.005); // đè lên biển chỉ khi camera sát mặt biển
       }
     }
+  });
+
+  it("camera sát và cao (nhìn chếch xuống biển): nhãn nâng lên trên biển thay vì bị ẩn", () => {
+    const seat = seatPosition(A.slot);
+    const sx = signX(A);
+    const cx = sx + 1.2, cy = FOLLOW_CAM.height; // dãy A: lối đi ở phía x lớn hơn
+    const y = seatedLabelY(SEATED_LABEL_Y, cx, cy, seat.x);
+    expect(y).toBeGreaterThan(SEATED_LABEL_Y);
+    expect(heightOnSignPlane(cx, cy, seat.x, y - LABEL_H / 2, sx)).toBeGreaterThanOrEqual(SIGN_TOP + SIGN_LABEL_GAP - 1e-9);
+  });
+
+  it("bong bóng chat ngay trên nhãn tên: người đứng 2.9 m như trước, người ngồi theo nhãn đã dời", () => {
+    expect(bubbleYAbove(LABEL_Y)).toBeCloseTo(2.9);
+    expect(bubbleYAbove(SEATED_LABEL_Y)).toBeCloseTo(2.75);
+    expect(bubbleYAbove(2) - bubbleYAbove(1.5)).toBeCloseTo(0.5);
   });
 
   it("đứng trong lối đi nhìn thẳng vào sạp (camera cách biển 6–16 m): nhãn giữ nguyên độ cao, trên đầu người ngồi", () => {
@@ -113,7 +136,7 @@ describe("nhãn người bán ngồi trong sạp không che biển tên", () => 
       const seat = seatPosition(s.slot);
       for (let px = BOUNDS.minX; px <= BOUNDS.maxX; px += 0.5) {
         const cx = px + s.side * -FOLLOW_CAM.back; // quay mặt vào sạp: camera lùi về phía bên kia lối đi
-        expect(labelYUnderSign(SEATED_LABEL_Y, cx, FOLLOW_CAM.height, seat.x)).toBe(SEATED_LABEL_Y);
+        expect(seatedLabelY(SEATED_LABEL_Y, cx, FOLLOW_CAM.height, seat.x)).toBe(SEATED_LABEL_Y);
       }
     }
     expect(SEATED_LABEL_Y - LABEL_H / 2).toBeGreaterThan(1.72); // đỉnh đầu người ngồi ≈ 1.72 m

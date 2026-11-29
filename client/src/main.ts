@@ -17,7 +17,7 @@ import { stockOf } from "./stockCache.ts";
 import { StallDetailCache } from "./stallData.ts";
 import { BannerManager } from "./banners.ts";
 import { CounterCards } from "./counterCards.ts";
-import { FOLLOW_CAM, SEATED_LABEL_Y, labelYUnderSign, seatedCamYaw } from "./stallLayout.ts";
+import { FOLLOW_CAM, SEATED_LABEL_Y, seatedCamYaw, seatedLabelY } from "./stallLayout.ts";
 import { onUiLockChange, uiLocked } from "./uiLock.ts";
 import { SIT_RANGE, counterFrontMid, seatYawForX } from "../../shared/seat.ts";
 import { SellerSeats, seatPlan, sellerLabel } from "./sellerSeats.ts";
@@ -822,6 +822,8 @@ const camPos = new THREE.Vector3(0, 5, -10);
 const lookAt = new THREE.Vector3();
 let last = performance.now();
 let lastWhere = "";
+/** Tâm nhãn của người đang ngồi trong sạp ở khung hình này (key → y), để đặt bong bóng chat ngay trên. */
+const seatedY = new Map<string, number>();
 
 function frame(now: number) {
   const dt = Math.min((now - last) / 1000, 0.1);
@@ -909,28 +911,31 @@ function frame(now: number) {
 
   // 4) Nhãn tên & bong bóng chat chỉ cho người gần
   if (now - lastSeatTick > 250) { lastSeatTick = now; seatTick(now); }
-  const seatedY = SEATED_LABEL_Y; // dưới mép dưới biển tên khi nhìn từ camera đi theo (stallLayout.ts)
   const people: LabelEntry[] = [];
   if (me && !customizing) {
-    people.push({ key: myKey, name: sellerLabel(myName, myStall >= 0, sitting), x: me.x, z: me.z, dist: 0, self: true, y: sitting ? seatedY : undefined });
+    people.push({ key: myKey, name: sellerLabel(myName, myStall >= 0, sitting), x: me.x, z: me.z, dist: 0, self: true, y: sitting ? SEATED_LABEL_Y : undefined });
   }
   for (const r of remotes.values()) {
     people.push({
       key: r.key, name: sellerLabel(r.name, (r.state.stall ?? NO_STALL) >= 0, r.avatar.pose === POSE_SIT), x: r.avatar.x, z: r.avatar.z, dist: r.avatar.dist,
-      y: r.avatar.pose === POSE_SIT ? seatedY : undefined,
+      y: r.avatar.pose === POSE_SIT ? SEATED_LABEL_Y : undefined,
     });
   }
   people.push(...sellerSeats.labelEntries(my.x, my.z));
-  // Nhãn trong sạp (người ngồi, bảng "đang dạo") vẽ đè lên mọi thứ: hạ xuống hoặc ẩn để không bao giờ đè lên biển tên.
-  const shown = people.filter((p) => {
-    if (p.y === undefined) return true;
-    const y = labelYUnderSign(p.y, camera.position.x, camera.position.y, p.x);
-    if (y === null) return false;
-    p.y = y;
-    return true;
+  // Nhãn trong sạp (người ngồi, bảng "đang dạo") vẽ đè lên mọi thứ và luôn hiện: hạ xuống dưới biển tên,
+  // hoặc nâng lên trên biển, để không che tên sạp (seatedLabelY).
+  seatedY.clear();
+  for (const p of people) {
+    if (p.y === undefined) continue;
+    p.y = seatedLabelY(p.y, camera.position.x, camera.position.y, p.x);
+    seatedY.set(p.key, p.y);
+  }
+  labels.update(customizing ? [] : people);
+  // Bong bóng chat ngay trên nhãn tên (người ngồi: trên nhãn đã đặt tránh biển), vẽ đè lên sạp.
+  bubbles.update(now, (key) => {
+    const a = key === myKey ? me : remotes.get(key)?.avatar;
+    return a ? { x: a.x, z: a.z, labelY: seatedY.get(key) } : null;
   });
-  labels.update(customizing ? [] : shown);
-  bubbles.update(now, (key) => (key === myKey ? me : remotes.get(key)?.avatar) ?? null);
 
   const st = nearestStall(market.slots, my.x, my.z);
   const where = `Gần ${st.name.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase())} (${st.code})`;

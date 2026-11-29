@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { LABEL_H, LABEL_Y } from "./stallLayout.ts";
+import { BUBBLE_H, BUBBLE_W, LABEL_H, LABEL_Y, bubbleYAbove } from "./stallLayout.ts";
 
 /**
  * Bảng tên & bong bóng chat bằng Sprite + CanvasTexture (không dùng thẻ HTML).
@@ -72,8 +72,8 @@ export class NameLabels {
       const sig = `${style}|${p.name}`;
       if (sl.drawn !== sig) { this.draw(sl, p.name, style); sl.drawn = sig; } // chữ đổi (vd. thêm "· Chủ sạp") → vẽ lại
       sl.s.sprite.visible = true;
-      // Nhãn người ngồi và bảng "đang dạo" ở trong sạp, sau diềm mái và dây đèn: vẽ đè lên (bỏ depth test).
-      // Độ cao của chúng (stallLayout.ts) giữ cho nhãn luôn hiện dưới biển tên, nên không che tên sạp.
+      // Nhãn người ngồi và bảng "đang dạo" ở trong sạp, sau quầy, diềm mái và dây đèn: vẽ đè lên (bỏ depth test)
+      // nên luôn thấy. Độ cao của chúng (seatedLabelY trong stallLayout.ts) tránh che chữ trên biển tên.
       sl.s.sprite.material.depthTest = p.y === undefined;
       sl.s.sprite.position.set(p.x, p.y ?? LABEL_Y, p.z);
     }
@@ -99,12 +99,23 @@ export class NameLabels {
 
 interface Bubble { s: ReturnType<typeof makeCanvasSprite>; key: string | null; until: number }
 
+/** Vị trí người đang chat; labelY = tâm nhãn tên của họ (bỏ trống = người đứng, LABEL_Y). */
+export interface BubbleAnchor { x: number; z: number; labelY?: number }
+
+/**
+ * Bong bóng chat của MỌI người vẽ đè lên cảnh (không depth test, renderOrder trên nhãn tên): lời chat chỉ hiện 5 giây,
+ * bị sạp, mái hay người khác che là mất luôn. Bong bóng nằm ngay trên nhãn tên, nên người ngồi trong sạp
+ * (nhãn đã được đặt tránh biển tên) có bong bóng ngay trên nhãn, đè lên sạp.
+ */
+
 export class ChatBubbles {
   private pool: Bubble[] = [];
   constructor(scene: THREE.Scene, size = 8) {
     for (let i = 0; i < size; i++) {
       const s = makeCanvasSprite(512, 96);
-      s.sprite.scale.set(3.4, 0.64, 1);
+      s.sprite.scale.set(BUBBLE_W, BUBBLE_H, 1);
+      s.sprite.material.depthTest = false;
+      s.sprite.renderOrder = 11;
       scene.add(s.sprite);
       this.pool.push({ s, key: null, until: 0 });
     }
@@ -126,13 +137,13 @@ export class ChatBubbles {
     tex.needsUpdate = true;
   }
 
-  update(now: number, pos: (key: string) => { x: number; z: number } | null) {
+  update(now: number, pos: (key: string) => BubbleAnchor | null) {
     for (const b of this.pool) {
       if (!b.key || b.until < now) { b.s.sprite.visible = false; continue; }
       const p = pos(b.key);
       if (!p) { b.s.sprite.visible = false; continue; }
       b.s.sprite.visible = true;
-      b.s.sprite.position.set(p.x, 2.9, p.z);
+      b.s.sprite.position.set(p.x, bubbleYAbove(p.labelY ?? LABEL_Y), p.z);
     }
   }
 }

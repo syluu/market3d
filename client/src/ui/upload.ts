@@ -1,6 +1,7 @@
 import type { SellerBanner, UploadTarget, UploadTicket } from "../../../shared/seller.ts";
 import { api } from "../api.ts";
 import { resizeBanner, resizeImage, type ResizedImage } from "./imageResize.ts";
+import { formatBytes, STAGE_AUDIO_MAX_BYTES, stageAudioType, trackTitleFromFilename, type StageTrack } from "../../../shared/stageAudio.ts";
 
 let publicKey = "";
 
@@ -10,7 +11,7 @@ export function configureUploads(anonKey: string): void {
 }
 
 /** PUT một file lên signed upload URL của Supabase Storage. onProgress nhận số byte đã gửi. */
-export function putFile(url: string, blob: Blob, onProgress: (sent: number) => void): Promise<void> {
+export function putFile(url: string, blob: Blob, onProgress: (sent: number) => void, timeoutMs = 120_000): Promise<void> {
   return new Promise((resolve, reject) => {
     const form = new FormData();
     // Tên file là uuid, nội dung không bao giờ đổi → cache 1 năm ở CDN và trình duyệt.
@@ -18,7 +19,7 @@ export function putFile(url: string, blob: Blob, onProgress: (sent: number) => v
     form.append("", blob);
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", url);
-    xhr.timeout = 120_000;
+    xhr.timeout = timeoutMs;
     xhr.setRequestHeader("x-upsert", "false");
     if (publicKey) xhr.setRequestHeader("apikey", publicKey);
     xhr.upload.onprogress = (e) => onProgress(e.loaded);
@@ -78,4 +79,45 @@ export async function uploadStageImage(file: File, onProgress: (f: number) => vo
   const r = await api<{ path: string }>("/api/admin/stage/uploads/confirm", { method: "POST", body: JSON.stringify({ path: t.path }) });
   onProgress(1);
   return r.path;
+}
+
+/** Độ dài bài (giây) đọc bằng <audio> từ file trên máy; không đọc được trong 8 s thì undefined (không bắt buộc). */
+function audioDuration(file: File): Promise<number | undefined> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const el = new Audio();
+    const done = (d?: number) => {
+      clearTimeout(t);
+      el.removeAttribute("src");
+      el.load();
+      URL.revokeObjectURL(url);
+      resolve(d !== undefined && Number.isFinite(d) && d > 0 ? d : undefined);
+    };
+    const t = setTimeout(() => done(), 8000);
+    el.preload = "metadata";
+    el.addEventListener("loadedmetadata", () => done(el.duration), { once: true });
+    el.addEventListener("error", () => done(), { once: true });
+    el.src = url;
+  });
+}
+
+/**
+ * Nhạc sân khấu (admin): kiểm tra loại / cỡ → vé (POST /api/admin/stage/audio/uploads) → PUT nguyên file (không chuyển mã,
+ * MIME chuẩn để bucket nhận) lên bucket public-images → xác nhận (bài vào thư viện ngay). onProgress nhận 0…1.
+ */
+export async function uploadStageAudio(file: File, onProgress: (f: number) => void): Promise<{ track: StageTrack; tracks: StageTrack[] }> {
+  const type = stageAudioType(file.name, file.type);
+  if (!type) throw new Error("Chỉ nhận file nhạc .mp3, .m4a, .ogg hoặc .wav");
+  if (file.size > STAGE_AUDIO_MAX_BYTES) throw new Error(`File lớn hơn ${formatBytes(STAGE_AUDIO_MAX_BYTES)} (file này ${formatBytes(file.size)})`);
+  onProgress(0);
+  const duration = audioDuration(file);
+  const t = await api<{ path: string; uploadUrl: string; contentType: string }>("/api/admin/stage/audio/uploads", {
+    method: "POST", body: JSON.stringify({ name: file.name, size: file.size, type: file.type }),
+  });
+  await putFile(t.uploadUrl, new Blob([file], { type: t.contentType }), (sent) => onProgress(Math.min(0.99, sent / file.size)), 15 * 60_000);
+  const r = await api<{ track: StageTrack; tracks: StageTrack[] }>("/api/admin/stage/audio/uploads/confirm", {
+    method: "POST", body: JSON.stringify({ path: t.path, title: trackTitleFromFilename(file.name), durationSec: await duration }),
+  });
+  onProgress(1);
+  return r;
 }

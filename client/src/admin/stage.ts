@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { errMsg, html, val } from "./html.ts";
 import { api } from "../api.ts";
-import { uploadStageImage } from "../ui/upload.ts";
+import { uploadStageAudio, uploadStageImage } from "../ui/upload.ts";
 import { musicLinkProblem, probeAudio } from "./musicLink.ts";
 import { parseYouTubeId } from "../../../shared/musicLink.ts";
 import { probeYouTube } from "../youtubeApi.ts";
 import { thumbPath } from "../../../shared/seller.ts";
+import {
+  formatBytes, isStageAudioPath, STAGE_AUDIO_ACCEPT, STAGE_AUDIO_MAX_BYTES, STAGE_TRACK_TITLE_MAX, STAGE_TRACKS_MAX, type StageTrack,
+} from "../../../shared/stageAudio.ts";
 import {
   STAGE_SLIDES_MAX, STAGE_SLIDE_CAPTION_MAX, STAGE_SLIDE_SECONDS, STAGE_SLIDE_TITLE_MAX, STAGE_URL_MAX,
   type MarketSettings, type StageMusic, type StageSlide,
@@ -20,7 +23,8 @@ const thumbOf = (image: string, imageBase: string) =>
 
 /**
  * Tab Sân khấu: slide trên màn hình lớn (ảnh + tiêu đề + chú thích, thứ tự, số giây mỗi slide) và nhạc
- * (dán link YouTube hoặc link MP3, bật/tắt, âm lượng). Lưu vào market_settings; người trong chợ thấy sau ~1 giây.
+ * (dán link YouTube hoặc link MP3, hoặc phát bài trong thư viện nhạc đã tải lên; bật/tắt, âm lượng).
+ * Lưu vào market_settings; người trong chợ thấy sau ~1 giây.
  */
 export function StageTab({ imageBase }: { imageBase: string }) {
   const [settings, setSettings] = useState<MarketSettings | null>(null);
@@ -31,7 +35,33 @@ export function StageTab({ imageBase }: { imageBase: string }) {
   if (!settings) return html`<p class=${err ? "err" : "muted"}>${err || "Đang tải…"}</p>`;
   return html`
     <${SlidesCard} initial=${settings} imageBase=${imageBase} />
-    <${MusicCard} initial=${settings.stageMusic} />`;
+    <${MusicSection} initial=${settings} />`;
+}
+
+/** Nhạc hiện tại (lưu ở server) + thư viện: hai thẻ dùng chung để thư viện biết bài nào đang phát và ngược lại. */
+interface MusicState {
+  music: StageMusic;
+  tracks: StageTrack[];
+  volume: number;
+  setVolume(v: number): void;
+  /** Gửi PUT /api/admin/settings; cập nhật nhạc + thư viện theo kết quả. Lỗi thì throw. */
+  save(patch: { stageMusic?: StageMusic | Omit<StageMusic, "startedAt">; stageTracks?: StageTrack[] }): Promise<MarketSettings>;
+}
+
+function MusicSection({ initial }: { initial: MarketSettings }) {
+  const [music, setMusic] = useState<StageMusic>(initial.stageMusic);
+  const [tracks, setTracks] = useState<StageTrack[]>(initial.stageTracks);
+  const [volume, setVolume] = useState(initial.stageMusic.volume);
+  const save: MusicState["save"] = async (patch) => {
+    const r = await api<{ settings: MarketSettings }>("/api/admin/settings", { method: "PUT", body: JSON.stringify(patch) });
+    setMusic(r.settings.stageMusic);
+    setTracks(r.settings.stageTracks);
+    return r.settings;
+  };
+  const st: MusicState = { music, tracks, volume, setVolume, save };
+  return html`
+    <${MusicCard} st=${st} />
+    <${LibraryCard} st=${st} setTracks=${setTracks} />`;
 }
 
 function SlidesCard({ initial, imageBase }: { initial: MarketSettings; imageBase: string }) {
@@ -151,10 +181,13 @@ function YouTubePreview({ id, onProbe }: { id: string; onProbe(id: string, resul
   return html`<div class="yt-preview" ref=${ref}></div>`;
 }
 
-function MusicCard({ initial }: { initial: StageMusic }) {
-  const [music, setMusic] = useState<StageMusic>(initial);
-  const [url, setUrl] = useState(initial.url ?? "");
-  const [volume, setVolume] = useState(initial.volume);
+const fmtDuration = (sec?: number) => (sec === undefined ? "" : `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`);
+
+function MusicCard({ st }: { st: MusicState }) {
+  const { music, tracks, volume } = st;
+  const playingTrack = isStageAudioPath(music.url) ? tracks.find((t) => t.path === music.url) ?? null : null;
+  // Ô link chỉ cho link YouTube / link file; đang chọn bài trong thư viện thì để trống.
+  const [url, setUrl] = useState(isStageAudioPath(music.url) ? "" : music.url ?? "");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
   /** Kết quả thử của trình phát xem trước (theo mã video), và lỗi của nó để hiện ngay dưới khung. */
@@ -169,33 +202,47 @@ function MusicCard({ initial }: { initial: StageMusic }) {
     void result.then((text) => { if (probe.current?.id === id && text !== "Đã hủy") setYtProblem({ id, text }); });
   };
 
+  /** playing=true: phát link trong ô; false: tắt nhạc (giữ bài đang chọn). */
   const put = async (playing: boolean) => {
     setBusy(true);
+    const target = playing ? url.trim() || null : music.url;
     // Bật nhạc / đổi link: thử link ngay trong trình duyệt admin. YouTube: dùng kết quả của trình phát xem trước
     // (tắt nhúng / không tồn tại → chặn); link file: thử tải metadata bằng <audio>. Link trang Zing MP3… chặn từ đây.
-    if (playing && url.trim() && url.trim() !== (music.playing ? music.url : null)) {
+    if (playing && target && target !== (music.playing ? music.url : null)) {
       setMsg({ text: "Đang thử link nhạc…", ok: true });
-      let problem = musicLinkProblem(url);
+      let problem = musicLinkProblem(target);
       if (!problem && ytId) problem = probe.current?.id === ytId ? await probe.current.result : "Trình phát xem trước chưa sẵn sàng, thử lại sau giây lát.";
-      else if (!problem) problem = await probeAudio(url.trim());
+      else if (!problem) problem = await probeAudio(target);
       if (problem) { setMsg({ text: problem, ok: false }); setBusy(false); return; }
     }
     try {
-      const body = { stageMusic: { url: url.trim() || null, playing, volume } };
-      const r = await api<{ settings: MarketSettings }>("/api/admin/settings", { method: "PUT", body: JSON.stringify(body) });
-      setMusic(r.settings.stageMusic);
-      setUrl(r.settings.stageMusic.url ?? "");
+      const s = await st.save({ stageMusic: { url: target, playing, volume } });
+      if (!isStageAudioPath(s.stageMusic.url)) setUrl(s.stageMusic.url ?? "");
       setMsg({ text: savedAt(playing ? " · nhạc đang bật" : " · nhạc đã tắt"), ok: true });
     } catch (er) { setMsg({ text: errMsg(er), ok: false }); }
     setBusy(false);
   };
 
+  /** Chỉ lưu âm lượng (giữ bài và thời điểm bắt đầu). */
+  const saveVolume = async () => {
+    setBusy(true);
+    try {
+      await st.save({ stageMusic: { url: music.url, playing: music.playing, volume } });
+      setMsg({ text: savedAt(" · âm lượng"), ok: true });
+    } catch (er) { setMsg({ text: errMsg(er), ok: false }); }
+    setBusy(false);
+  };
+
   const since = music.playing && music.startedAt ? new Date(music.startedAt).toLocaleTimeString("vi-VN") : "";
+  const what = playingTrack ? html` — <b>${playingTrack.title}</b> <span class="muted">(thư viện nhạc)</span>`
+    : music.url && parseYouTubeId(music.url) ? html` — <span class="muted">video YouTube</span>`
+    : music.url ? html` — <span class="muted">link file</span>` : "";
   return html`
     <div class="card">
       <h3>Nhạc sân khấu</h3>
-      <p>${music.playing ? html`<b class="ok">● Đang phát</b> <span class="muted">từ ${since}</span>` : html`<span class="muted">○ Đang tắt</span>`}</p>
-      <label>Link YouTube hoặc link trực tiếp tới file .mp3. Link trang Zing MP3, NhacCuaTui, Spotify… không phát được
+      <p>${music.playing ? html`<b class="ok">● Đang phát</b>${what} <span class="muted">từ ${since}</span>` : html`<span class="muted">○ Đang tắt</span>`}</p>
+      <label>Link YouTube hoặc link trực tiếp tới file .mp3 (hoặc chọn bài trong <b>Thư viện nhạc</b> bên dưới). Link trang Zing MP3,
+        NhacCuaTui, Spotify… không phát được
         <input type="url" placeholder="https://www.youtube.com/watch?v=… hoặc https://…/bai-hat.mp3" value=${url} maxLength=${STAGE_URL_MAX}
           onInput=${(e: Event) => setUrl(val(e))} />
       </label>
@@ -204,18 +251,124 @@ function MusicCard({ initial }: { initial: StageMusic }) {
       ${ytId && ytProblem?.id === ytId && ytProblem.text && html`<p class="err"><small>${ytProblem.text}</small></p>`}
       ${url.trim() && !linkProblem && !ytId && html`<audio class="preview" controls preload="none" src=${url.trim()}></audio>`}
       <label>Âm lượng: ${Math.round(volume * 100)}%
-        <input type="range" min="0" max="1" step="0.05" value=${volume} onInput=${(e: Event) => setVolume(Number(val(e)))} />
+        <input type="range" min="0" max="1" step="0.05" value=${volume} onInput=${(e: Event) => st.setVolume(Number(val(e)))} />
       </label>
       <div class="row wrap">
-        <button class="primary" disabled=${busy || !url.trim()} onClick=${() => put(true)}>${music.playing ? "Lưu / phát bài này" : "Bật nhạc"}</button>
+        <button class="primary" disabled=${busy || !url.trim()} onClick=${() => put(true)}>${music.playing ? "Phát link này" : "Bật nhạc"}</button>
         <button disabled=${busy || !music.playing} onClick=${() => put(false)}>Tắt nhạc</button>
+        ${music.playing && volume !== music.volume && html`<button disabled=${busy} onClick=${saveVolume}>Lưu âm lượng</button>`}
       </div>
       <p class="muted"><small>Bật nhạc: mọi người phát cùng một vị trí trong bài (lặp lại), to nhất ở gần sân khấu, xa hơn 60 m thì không nghe.
-        Đèn, laze, loa nhún theo nhịp khi nhạc bật. Đổi link khi đang phát thì phát lại từ đầu; chỉ đổi âm lượng thì không.
+        Đèn, laze, loa nhún theo nhịp khi nhạc bật. Đổi bài khi đang phát thì phát lại từ đầu; chỉ đổi âm lượng thì không.
         Trình duyệt chặn tự phát nhạc cho tới khi người chơi bấm vào trang; ai muốn có thể tắt tiếng bằng nút 🔊 trong chợ.</small></p>
-      <p class="muted"><small>Link YouTube: người ở gần sân khấu thấy một khung video nhỏ "🎵 Nhạc sân khấu" ở góc màn hình (điều khoản
-        của YouTube bắt buộc trình phát phải hiện rõ, nên không phát ẩn được); video có thể có quảng cáo của YouTube. Nhiều video ca nhạc
-        của hãng đĩa tắt phát nhúng — khung xem trước ở trên báo lỗi thì chọn video khác. Hiệu ứng đèn dùng nhịp giả lập 124 BPM.</small></p>
+      <p class="muted"><small>Link YouTube: người ở gần sân khấu thấy một khung video nhỏ 200×200 "🎵 Nhạc sân khấu" ở góc màn hình (điều khoản
+        của YouTube bắt buộc trình phát phải hiện rõ, nên không phát ẩn được; ai bấm "Thu gọn" thì không nghe nhạc nữa cho tới khi mở lại);
+        video có thể có quảng cáo của YouTube. Nhiều video ca nhạc của hãng đĩa tắt phát nhúng — khung xem trước ở trên báo lỗi thì chọn
+        video khác. Hiệu ứng đèn dùng nhịp giả lập 124 BPM. Muốn không có khung video: tải file MP3 lên thư viện nhạc.</small></p>
+      ${msg && html`<p class=${msg.ok ? "ok" : "err"}>${msg.text}</p>`}
+    </div>`;
+}
+
+/**
+ * Thư viện nhạc: tải file MP3 / M4A / OGG / WAV từ máy (≤ 20 MB, không chuyển mã) lên Storage; đổi tên, xóa, "Phát bài này".
+ * Bài vào thư viện ngay khi tải xong (server xác nhận). Xóa bài đang chọn cho sân khấu → hỏi lại rồi tắt nhạc cùng lúc
+ * (server không cho nhạc trỏ tới bài đã xóa). File bị xóa khỏi Storage bởi job dọn file mồ côi sau 24 giờ.
+ */
+function LibraryCard({ st, setTracks }: { st: MusicState; setTracks(t: StageTrack[]): void }) {
+  const { music, tracks, volume } = st;
+  const [upload, setUpload] = useState<{ name: string; pct: number } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<Msg>(null);
+  /** Tên đang sửa (theo đường dẫn), chưa lưu. */
+  const [titles, setTitles] = useState<Record<string, string>>({});
+  const fileRef = useRef<HTMLInputElement>(null);
+  const full = tracks.length >= STAGE_TRACKS_MAX;
+
+  const run = async (fn: () => Promise<string>) => {
+    setBusy(true);
+    setMsg(null);
+    try { setMsg({ text: await fn(), ok: true }); } catch (er) { setMsg({ text: errMsg(er), ok: false }); }
+    setBusy(false);
+  };
+
+  const pick = async (e: Event) => {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file || full) return;
+    setMsg(null);
+    setUpload({ name: file.name, pct: 0 });
+    try {
+      const r = await uploadStageAudio(file, (f) => setUpload({ name: file.name, pct: Math.round(f * 100) }));
+      setTracks(r.tracks);
+      setMsg({ text: `Đã thêm "${r.track.title}" vào thư viện — bấm "Phát bài này" để phát cho cả chợ`, ok: true });
+    } catch (er) { setMsg({ text: `Không tải được file nhạc: ${errMsg(er)}`, ok: false }); }
+    setUpload(null);
+  };
+
+  const play = (t: StageTrack) => run(async () => {
+    await st.save({ stageMusic: { url: t.path, playing: true, volume } });
+    return savedAt(` · đang phát "${t.title}"`);
+  });
+
+  const rename = (t: StageTrack) => {
+    const title = titles[t.path]?.trim();
+    if (title === undefined || title === t.title) return;
+    if (!title) { setMsg({ text: "Tên bài không được để trống", ok: false }); return; }
+    void run(async () => {
+      await st.save({ stageTracks: tracks.map((x) => (x.path === t.path ? { ...x, title } : x)) });
+      setTitles(({ [t.path]: _, ...rest }) => rest);
+      return `Đã đổi tên thành "${title}"`;
+    });
+  };
+
+  const remove = (t: StageTrack) => {
+    const selected = music.url === t.path;
+    const ask = selected
+      ? `"${t.title}" đang được chọn cho sân khấu${music.playing ? " và đang phát" : ""}. Xóa bài này sẽ tắt nhạc cho cả chợ. Xóa?`
+      : `Xóa "${t.title}" khỏi thư viện nhạc?`;
+    if (!confirm(ask)) return;
+    void run(async () => {
+      const stageTracks = tracks.filter((x) => x.path !== t.path);
+      await st.save(selected ? { stageTracks, stageMusic: { url: null, playing: false, volume } } : { stageTracks });
+      return selected ? `Đã xóa "${t.title}" và tắt nhạc` : `Đã xóa "${t.title}"`;
+    });
+  };
+
+  return html`
+    <div class="card">
+      <h3>Thư viện nhạc</h3>
+      <p class="muted"><small>Tải file nhạc từ máy lên (MP3, cũng nhận M4A, OGG, WAV; tối đa ${formatBytes(STAGE_AUDIO_MAX_BYTES)} mỗi file,
+        ${STAGE_TRACKS_MAX} bài). Bài trong thư viện phát bằng trình phát âm thanh của trình duyệt: <b>không có khung video</b>, đồng bộ cùng
+        một vị trí cho mọi người, đèn sân khấu nhún theo tiếng bass thật của bài. Link YouTube (ở trên) thì hiện một khung video nhỏ 200×200
+        gần góc màn hình. Chỉ tải nhạc bạn có quyền phát công khai.</small></p>
+      ${tracks.length === 0 && html`<p class="muted">Chưa có bài nào.</p>`}
+      <ol class="tracks">
+        ${tracks.map((t) => {
+          const selected = music.url === t.path;
+          const title = titles[t.path] ?? t.title;
+          return html`<li key=${t.path} class=${selected && music.playing ? "on" : ""}>
+            <div class="track-fields">
+              <input value=${title} maxLength=${STAGE_TRACK_TITLE_MAX} aria-label="Tên bài"
+                onInput=${(e: Event) => setTitles({ ...titles, [t.path]: val(e) })}
+                onBlur=${() => rename(t)} onKeyDown=${(e: KeyboardEvent) => { if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur(); }} />
+              <small class="muted">${formatBytes(t.size)}${t.durationSec !== undefined ? ` · ${fmtDuration(t.durationSec)}` : ""}
+                ${selected && (music.playing ? html` · <b class="ok">● Đang phát</b>` : " · đang chọn (nhạc tắt)")}</small>
+            </div>
+            <div class="track-act">
+              <button class="primary" disabled=${busy || (selected && music.playing)} onClick=${() => play(t)}>▶ Phát bài này</button>
+              <button class="danger" disabled=${busy} title="Xóa bài" aria-label=${`Xóa bài ${t.title}`} onClick=${() => remove(t)}>✕</button>
+            </div>
+          </li>`;
+        })}
+      </ol>
+      <div class="row wrap">
+        <button disabled=${full || !!upload} onClick=${() => fileRef.current?.click()}>
+          ${upload ? `Đang tải "${upload.name}"… ${upload.pct}%` : "+ Tải file nhạc lên"}</button>
+        <input ref=${fileRef} type="file" accept=${STAGE_AUDIO_ACCEPT} hidden onChange=${pick} />
+        ${full && html`<span class="muted"><small>Thư viện đã đủ ${STAGE_TRACKS_MAX} bài — xóa bớt để tải thêm</small></span>`}
+      </div>
+      ${upload && html`<progress class="upload-progress" max="100" value=${upload.pct}></progress>`}
       ${msg && html`<p class=${msg.ok ? "ok" : "err"}>${msg.text}</p>`}
     </div>`;
 }

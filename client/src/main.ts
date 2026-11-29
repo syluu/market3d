@@ -9,6 +9,7 @@ import {
 } from "../../shared/emotes.ts";
 import { ReactionFloats } from "./reactions.ts";
 import { playCashRegister } from "./sfx.ts";
+import { createJoystick } from "./joystick.ts";
 import { labelDrop } from "./emotePose.ts";
 import { buildMarket, disposeMarket, nearestStall } from "./scene.ts";
 import { Ambience } from "./ambience.ts";
@@ -1096,6 +1097,8 @@ canvas.addEventListener("wheel", (e) => {
 }, { passive: false });
 
 /** Các ngón/chuột đang nhấn trên canvas; hai ngón = chụm để zoom (không xoay, không tính là chạm). */
+/** Joystick ảo cho máy cảm ứng (joystick.ts): đi như phím WASD, kéo xa tâm thì đi nhanh hơn. */
+const joystick = createJoystick();
 const touches = new Map<number, { x: number; y: number }>();
 let pinch: { dist: number; zoom: number } | null = null;
 const touchDist = () => { const [a, b] = [...touches.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
@@ -1337,7 +1340,7 @@ function frame(now: number) {
   } else if (me && sitting) {
     // Ngồi: không tự đi, không gửi move. Bấm phím đi hoặc chạm mặt đất → xin đứng dậy;
     // server đặt nhân vật ra mép lối đi rồi nhân vật đi tiếp (phím vẫn giữ / moveTarget vẫn còn).
-    if (moveTarget || MOVE_KEYS.some((k) => keys.has(k))) requestSeat("stand");
+    if (moveTarget || joystick.active || MOVE_KEYS.some((k) => keys.has(k))) requestSeat("stand");
     avatars.moveTo(me, my.x, my.z, dt); // tư thế ngồi: đặt thẳng vào ghế
   } else if (me) {
     let ix = 0, iz = 0;
@@ -1345,16 +1348,20 @@ function frame(now: number) {
     if (keys.has("s") || keys.has("arrowdown")) iz -= 1;
     if (keys.has("a") || keys.has("arrowleft")) ix += 1;
     if (keys.has("d") || keys.has("arrowright")) ix -= 1;
+    // Joystick: kéo lên = đi tới, sang phải = sang phải (ix dương là sang trái).
+    if (joystick.active) { ix -= joystick.x; iz -= joystick.y; }
     // Đang ngồi bệt / nằm mà đi → đứng dậy ngay (server cũng tự đứng dậy khi nhận move).
     if (isRestPose(me.pose) && (ix || iz || moveTarget)) { avatars.setPose(me, POSE_STAND); lastLocalPoseT = now; }
     let vx = 0, vz = 0;
     if (ix || iz) {
       moveTarget = null;
       const len = Math.hypot(ix, iz);
+      // Phím: luôn đủ tốc độ; joystick: tốc độ theo độ kéo (len < 1).
+      const sp = (Math.min(1, len) / len) * WALK_SPEED;
       const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
       // forward = (fx, fz); left = (fz, -fx)
-      vx = ((fx * iz + fz * ix) / len) * WALK_SPEED;
-      vz = ((fz * iz - fx * ix) / len) * WALK_SPEED;
+      vx = (fx * iz + fz * ix) * sp;
+      vz = (fz * iz - fx * ix) * sp;
     } else if (moveTarget) {
       // Đích trên sân khấu mà đang ở dưới (hoặc ngược lại): đi qua bậc (nextWaypoint).
       const w = nextWaypoint(catalog.rows, my.x, my.z, moveTarget.x, moveTarget.z);

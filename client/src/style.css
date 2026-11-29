@@ -351,3 +351,19 @@ body.customizing .qb { display: none; }
 .won-name small { display: block; color: var(--muted); }
 .badge-auction { display: inline-block; padding: 1px 7px; border-radius: 999px; background: rgba(242, 179, 61, 0.18); color: var(--warn); font-size: 12px; font-weight: 700; white-space: nowrap; }
 .win-text { font-size: 16px; }
+
+/* ---- Joystick ảo (máy cảm ứng): góc dưới trái, trên ô chat; tin nhắn chat đẩy lên trên joystick ---- */
+.joystick { display: none; position: fixed; left: 18px; bottom: 68px; width: 120px; height: 120px; border-radius: 50%; z-index: 5;
+  background: rgba(22, 24, 28, 0.32); border: 2px solid rgba(255, 255, 255, 0.35); touch-action: none; user-select: none; -webkit-user-select: none; }
+.joystick-knob { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.75); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); pointer-events: none; }
+.joystick.on { background: rgba(22, 24, 28, 0.45); border-color: rgba(255, 255, 255, 0.6); }
+.joystick.on .joystick-knob { background: #fff; }
+body.has-joystick .joystick { display: block; }
+body.has-joystick .chatlog { bottom: 198px; }
+body.customizing .joystick { display: none; }
+/* Màn hẹp: nút Ngồi và thanh trả giá (giữa dưới) nhích lên trên joystick để không đè nhau. */
+@media (max-width: 560px) {
+  body.has-joystick .seat-btn { bottom: 200px; }
+  body.has-joystick .qb { bottom: 250px; }
+}

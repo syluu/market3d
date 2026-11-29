@@ -198,19 +198,24 @@ body.customizing .seat-btn { display: none; }
 @media (prefers-reduced-motion: reduce) { .music-hint { animation: none; } }
 
 /* Trình phát YouTube của nhạc sân khấu (chỉ khi nhạc là link YouTube và đang ở gần sân khấu). Điều khoản YouTube: trình phát
-   phải nhìn thấy được, ít nhất 200×200 px, không bị che — nên là một bảng gọn ở góc phải, trên dòng hướng dẫn. */
-.yt-panel { position: fixed; right: 8px; bottom: 76px; z-index: 5; padding: 4px 6px 6px; background: var(--panel); border-radius: 12px; box-shadow: 0 4px 14px rgba(0, 0, 0, .18); }
-.yt-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 28px; padding: 0 2px 0 6px; font-size: 13px; font-weight: 600; }
-.yt-head button { width: 30px; height: 26px; border: 1px solid var(--panel-line); border-radius: 8px; background: none; font-size: 15px; line-height: 1; cursor: pointer; }
+   phải nhìn thấy được, ít nhất 200×200 px, không bị che — nên khung video đúng 200×200 (không nhỏ hơn), bảng gọn ở góc
+   phải dưới, ngay trên dòng hướng dẫn. Nút "Thu gọn" gỡ hẳn trình phát (không bao giờ phát ẩn), còn lại nút .yt-chip. */
+.yt-panel { position: fixed; right: 8px; bottom: 76px; z-index: 5; padding: 2px 4px 4px; background: var(--panel); border-radius: 10px; box-shadow: 0 4px 14px rgba(0, 0, 0, .18); }
+.yt-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; height: 24px; padding: 0 0 0 4px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.yt-head button { height: 20px; padding: 0 6px; border: 1px solid var(--panel-line); border-radius: 6px; background: none; color: inherit; font: inherit; font-size: 11px; line-height: 1; cursor: pointer; }
 .yt-head button:hover { border-color: var(--accent); }
-.yt-frame { width: 356px; height: 200px; border-radius: 8px; overflow: hidden; background: #000; }
+.yt-frame { width: 200px; height: 200px; border-radius: 6px; overflow: hidden; background: #000; }
 .yt-frame iframe { display: block; width: 100%; height: 100%; border: 0; }
-/* Màn thấp (laptop nhỏ, điện thoại xoay ngang): tránh bảng Độ mượt ở góc trên bên phải. */
-@media (max-height: 620px) and (min-width: 761px) { .yt-panel { right: 226px; bottom: 64px; } }
-/* Điện thoại / màn hẹp: bảng Độ mượt xuống dưới bên phải, khung chat chiếm đáy → đặt trình phát ở trên, dưới ô "Bạn đang ở". */
+.yt-chip { position: fixed; right: 8px; bottom: 76px; z-index: 5; padding: 7px 12px; border: 1px solid var(--panel-line); border-radius: 999px; background: var(--panel); color: inherit; font: 500 13px "Be Vietnam Pro", system-ui, sans-serif; box-shadow: 0 4px 14px rgba(0, 0, 0, .18); cursor: pointer; }
+.yt-chip:hover { border-color: var(--accent); }
+/* Bảng chọn trang phục chiếm cột phải (đè lên): chuyển trình phát sang góc trái dưới (khung chat đang ẩn) để không bị che. */
+body.customizing .yt-panel, body.customizing .yt-chip { right: auto; left: 8px; bottom: 12px; }
+/* Màn hẹp hơn 1000 px: không có dòng hướng dẫn → sát đáy hơn. Màn thấp: tránh bảng Độ mượt ở góc trên bên phải. */
+@media (max-width: 1000px) and (min-width: 761px) { .yt-panel, .yt-chip { bottom: 12px; } }
+@media (max-height: 620px) and (min-width: 761px) { .yt-panel, .yt-chip { right: 226px; bottom: 12px; } }
+/* Điện thoại / màn hẹp: bảng Độ mượt xuống dưới bên phải, khung chat chiếm đáy → đặt ở góc phải trên, dưới thanh trên cùng. */
 @media (max-width: 760px) {
-  .yt-panel { top: 120px; bottom: auto; }
-  .yt-frame { width: min(356px, calc(100vw - 28px)); height: 200px; }
+  .yt-panel, .yt-chip { top: 120px; bottom: auto; }
 }
 
 /* ---- Modal mua hàng ---- */

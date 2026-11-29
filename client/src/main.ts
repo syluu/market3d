@@ -147,7 +147,12 @@ const stageAudio = new StageAudio({
   onBlocked: (b) => $("musicHint").classList.toggle("hidden", !b),
   onFailed: (_url, reason) => note(`Không phát được nhạc sân khấu: ${reason}.`),
   // Link YouTube: trình phát chính thức hiện trong bảng nhỏ ở góc (điều khoản YouTube: phải nhìn thấy được, ≥ 200×200).
-  youtube: { mount: $("ytFrame"), onPanel: (v) => $("ytPanel").classList.toggle("hidden", !v) },
+  // "Thu gọn" = tắt tiếng (gỡ trình phát); còn nút nhỏ "🎵 Mở nhạc sân khấu" khi đang trong tầm nghe để mở lại.
+  youtube: {
+    mount: $("ytFrame"),
+    onPanel: (v) => $("ytPanel").classList.toggle("hidden", !v),
+    onChip: (v) => $("ytChip").classList.toggle("hidden", !v),
+  },
 });
 stageAudio.setMuted(stageMuted);
 let musicStartMs = NaN;
@@ -169,8 +174,10 @@ function toggleStageMute() {
   renderMuteBtn();
 }
 $("muteBtn").addEventListener("click", toggleStageMute);
-// Nút 🔇 trên bảng trình phát YouTube: cùng nút tắt tiếng (tắt tiếng = gỡ trình phát, bảng ẩn đi).
-$("ytMute").addEventListener("click", toggleStageMute);
+// Bảng trình phát YouTube: "Thu gọn" chính là tắt tiếng (gỡ trình phát, bảng ẩn đi, nhớ trong localStorage như nút 🔇);
+// nút "🎵 Mở nhạc sân khấu" bật tiếng lại → tạo lại trình phát, tua tới vị trí chung.
+$("ytCollapse").addEventListener("click", () => { if (!stageMuted) toggleStageMute(); });
+$("ytChip").addEventListener("click", () => { if (stageMuted) toggleStageMute(); });
 $("musicHint").addEventListener("click", () => stageAudio.resume());
 applyMusic(catalog.settings);
 const beatState = newBeatState();

@@ -34,8 +34,12 @@ export interface StageAudioOptions {
   now(): number;
   /** Link không phát được: lý do tiếng Việt (vd. không phải file nhạc, video tắt nhúng). */
   onFailed?(url: string, reason: string): void;
-  /** Chỗ đặt trình phát YouTube (trong bảng "Nhạc sân khấu") và hàm hiện / ẩn bảng đó. Không có → link YouTube báo lỗi. */
-  youtube?: { mount: HTMLElement; onPanel(visible: boolean): void };
+  /**
+   * Chỗ đặt trình phát YouTube (trong bảng "Nhạc sân khấu") và hàm hiện / ẩn bảng đó. Không có → link YouTube báo lỗi.
+   * onChip: hiện / ẩn nút "🎵 Mở nhạc sân khấu" — khi người xem đã thu gọn bảng (= tắt tiếng) mà nhạc YouTube đang bật
+   * và họ đang trong tầm nghe (reopenChipVisible).
+   */
+  youtube?: { mount: HTMLElement; onPanel(visible: boolean): void; onChip?(visible: boolean): void };
 }
 
 export interface AudioStats {
@@ -84,6 +88,15 @@ export interface MusicBackend {
 /** Cách phát cho một link: "youtube" | "audio". */
 export const backendKind = (url: string) => musicSource(url).kind;
 
+/**
+ * Có hiện nút "🎵 Mở nhạc sân khấu" không: chỉ khi nhạc YouTube đang bật, người xem đã thu gọn trình phát (thu gọn = tắt
+ * tiếng), link không lỗi và đang trong tầm nghe (vào ≤ AUDIO_NEAR, giữ tới AUDIO_FAR — cùng tầm với trình phát).
+ */
+export function reopenChipVisible(shown: boolean, s: { youtube: boolean; muted: boolean; failed: boolean; dist: number }): boolean {
+  if (!s.youtube || !s.muted || s.failed) return false;
+  return s.dist <= (shown ? AUDIO_FAR : AUDIO_NEAR);
+}
+
 const emptyStats = (): AudioStats => ({
   active: false, kind: "", cors: false, blocked: false, src: "", resyncs: 0, drift: 0, position: 0, duration: 0, volume: 0, state: -1,
 });
@@ -96,6 +109,8 @@ export class StageAudio {
   private gestureBound = false;
   /** Link vừa lỗi: không tải lại liên tục mỗi lần tới gần (admin đổi link thì thử lại). */
   private failedUrl: string | null = null;
+  /** Nút "Mở nhạc sân khấu" đang hiện. */
+  private chip = false;
   /** Cho test / bảng đo. */
   readonly stats: AudioStats = emptyStats();
   private readonly host: BackendHost;
@@ -115,13 +130,15 @@ export class StageAudio {
   setMusic(m: StageMusic | null) {
     const prev = this.music;
     this.music = m && m.playing && m.url && m.startedAt ? m : null;
-    if (!this.music) { this.release(); return; }
+    if (!this.music) { this.release(); this.setChip(false); return; }
     if (prev && (prev.url !== this.music.url || prev.startedAt !== this.music.startedAt)) this.release();
   }
 
+  /** Tắt tiếng = với link YouTube cũng là "thu gọn": gỡ trình phát, ẩn bảng (không bao giờ phát ẩn). */
   setMuted(v: boolean) {
     this.muted = v;
     if (v) this.release();
+    else this.setChip(false);
   }
 
   get playing(): boolean { return !!this.backend?.playing; }
@@ -132,6 +149,9 @@ export class StageAudio {
   /** Mỗi khung hình: dist = khoảng cách người chơi tới sân khấu. */
   update(dist: number) {
     const m = this.music;
+    this.setChip(!!m && reopenChipVisible(this.chip, {
+      youtube: backendKind(m.url!) === "youtube", muted: this.muted, failed: m.url === this.failedUrl, dist,
+    }));
     if (!m || this.muted) return;
     if (!this.backend) {
       if (dist > AUDIO_NEAR || m.url === this.failedUrl) return;
@@ -162,6 +182,12 @@ export class StageAudio {
     } else {
       this.backend = new HtmlAudioBackend(src.url, startedAtMs, this.host);
     }
+  }
+
+  private setChip(v: boolean) {
+    if (v === this.chip) return;
+    this.chip = v;
+    this.opts.youtube?.onChip?.(v);
   }
 
   private fail(reason: string) {

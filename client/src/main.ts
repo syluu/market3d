@@ -12,6 +12,7 @@ import { labelDrop } from "./emotePose.ts";
 import { buildMarket, disposeMarket, nearestStall } from "./scene.ts";
 import { Ambience } from "./ambience.ts";
 import { buildGate, type Gate } from "./gate.ts";
+import { buildAltar } from "./altar.ts";
 import { api, ApiError, getConfig, loadCatalog } from "./api.ts";
 import { clampWalk, groundHeight, nextWaypoint, stageCameraClip, walkRects } from "../../shared/stage.ts";
 import type { AvatarStyle, PublicSettings } from "../../shared/settings.ts";
@@ -105,6 +106,7 @@ const applyQuality = () => {
   ambience?.setSize(innerWidth, innerHeight);
   for (const o of market.decor) o.visible = quality === "high";
   gate?.setQuality(quality);
+  altar.setQuality(quality);
   stage?.setQuality(quality);
   // Máy chất lượng thấp: nhân vật hình hộp, bỏ bóng đổ và hậu kỳ.
   avatars?.setStyle(avatarStyleFor(catalog.settings));
@@ -132,6 +134,9 @@ let market = await buildMarket(scene, catalog);
 /** Cổng chào ở lối vào (gate.ts): dựng lại riêng khi admin đổi chủ đề / tên cổng. buildMarket đã chờ font. */
 let gate: Gate | null = buildGate(catalog.settings, quality);
 scene.add(gate.group);
+/** Bàn thờ Thần Tài – Ông Địa gần cổng (altar.ts): dựng một lần, không phụ thuộc cài đặt hay số hàng. */
+const altar = buildAltar(quality);
+scene.add(altar.group);
 /** Sân khấu cuối chợ (stage.ts): dựng lại khi số hàng đổi (sân khấu lùi theo cuối chợ). */
 let stage: Stage | null = buildStage(catalog.rows, quality);
 scene.add(stage.group);
@@ -139,6 +144,7 @@ scene.add(stage.group);
 const ambience = new Ambience(renderer, scene, camera);
 ambience.attach(market);
 ambience.shadowFlags(gate.group);
+ambience.shadowFlags(altar.group);
 ambience.shadowFlags(stage.group);
 ambience.setEffects(catalog.settings.effects);
 /** Kiểu nhân vật admin chọn; máy chất lượng "Thấp" luôn dùng hình hộp (nhẹ hơn). */
@@ -1447,6 +1453,7 @@ function frame(now: number) {
   banners.update(my.x, my.z);
   cards.update(my.x, my.z);
   gate?.update(now / 1000);
+  altar.update(now / 1000);
   // Sân khấu: nhịp hiệu ứng theo giờ server (mọi người cùng nhịp); có WebAudio (link có CORS) thì bass thật làm kick.
   if (stage) {
     const sNow = serverNow();

@@ -1,4 +1,4 @@
-import { boundsForRows, clamp, marketEndZ, type Bounds } from "./config.ts";
+import { ALTAR_NOOK, ENTRANCE_PATH, boundsForRows, clamp, marketEndZ, type Bounds } from "./config.ts";
 
 /**
  * Sân khấu lớn ở cuối chợ (trong stageZone, quay mặt về phía cổng = z âm). Hàm thuần dùng chung cho server
@@ -50,7 +50,7 @@ export function stageLayout(rows: number): StageLayout {
   return { z0, stepsZ, frontZ, backZ, screenZ: backZ - 0.7, deckY: STAGE_DECK_Y, center: { x: 0, z: frontZ } };
 }
 
-/** Các hình chữ nhật đi được, theo thứ tự: lối đi chợ, sân trước, dải trái, dải phải, bậc, sàn. */
+/** Các hình chữ nhật đi được, theo thứ tự: lối đi chợ, sân trước, dải trái, dải phải, bậc, sàn, lối qua cổng, chỗ trước bàn thờ. */
 export function walkRects(rows: number): Bounds[] {
   const L = stageLayout(rows);
   const P = STAGE_PLAZA_HALF_W, S = STAGE_STEPS_HALF_W, G = STAGE_RAIL_GAP;
@@ -61,6 +61,9 @@ export function walkRects(rows: number): Bounds[] {
     { minX: S + G, maxX: P, minZ: L.stepsZ, maxZ: L.frontZ - G },
     { minX: -S, maxX: S, minZ: L.stepsZ, maxZ: L.frontZ },
     { minX: -STAGE_DECK_HALF_W + DECK_MARGIN, maxX: STAGE_DECK_HALF_W - DECK_MARGIN, minZ: L.frontZ, maxZ: L.screenZ - DECK_MARGIN },
+    // Đầu chợ: lối qua cổng ra ngoài, chỗ đứng / quỳ trước bàn thờ Thần Tài.
+    ENTRANCE_PATH,
+    ALTAR_NOOK,
   ];
 }
 

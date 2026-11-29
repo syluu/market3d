@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MIN_ROWS, boundsForRows, marketEndZ, stageZone } from "./config.ts";
+import { ALTAR_NOOK, ALTAR_X, ALTAR_Z, ENTRANCE_PATH, GATE_Z, MIN_ROWS, boundsForRows, marketEndZ, stageZone } from "./config.ts";
 import {
   STAGE_DECK_HALF_W, STAGE_DECK_Y, STAGE_PLAZA_HALF_W, STAGE_RAIL_GAP, STAGE_STEPS_HALF_W,
   clampWalk, groundHeight, nextWaypoint, stageCameraClip, stageLayout, walkExtent, walkRects, walkSegment,
@@ -24,7 +24,7 @@ describe("bố cục sân khấu", () => {
     const ext = walkExtent(rects), Z = stageZone(MIN_ROWS);
     expect(ext.maxX).toBe(STAGE_PLAZA_HALF_W);
     expect(ext.maxZ).toBeLessThan(Z.maxZ);
-    expect(ext.minZ).toBe(boundsForRows(MIN_ROWS).minZ);
+    expect(ext.minZ).toBe(ENTRANCE_PATH.minZ); // đầu chợ: lối qua cổng ra ngoài
   });
 });
 
@@ -35,7 +35,11 @@ describe("clampWalk / walkSegment", () => {
     expect(clampWalk(rects, 0, 10)).toEqual({ x: 0, z: 10 });
     expect(clampWalk(rects, 12, L.z0 + 3)).toEqual({ x: 12, z: L.z0 + 3 }); // sân trước rộng
     expect(clampWalk(rects, 12, 10)).toEqual({ x: 6.2, z: 10 }); // giữa chợ: lối đi ±6.2 (ô sạp)
-    expect(clampWalk(rects, 0, -50)).toEqual({ x: 0, z: -6 });
+    expect(clampWalk(rects, 0, -50)).toEqual({ x: 0, z: ENTRANCE_PATH.minZ }); // ra ngoài cổng, hết lối lát đá
+    expect(clampWalk(rects, 0, GATE_Z)).toEqual({ x: 0, z: GATE_Z }); // đi qua cổng
+    expect(clampWalk(rects, 6.3, GATE_Z).x).toBe(ENTRANCE_PATH.maxX); // không xuyên chân cột cổng
+    expect(clampWalk(rects, -8, ALTAR_Z)).toEqual({ x: -8, z: ALTAR_Z }); // đứng trước bàn thờ
+    expect(clampWalk(rects, ALTAR_X, ALTAR_Z).x).toBe(ALTAR_NOOK.minX); // không đi xuyên bàn thờ
     const back = clampWalk(rects, 0, 500);
     expect(back.z).toBeLessThan(L.screenZ);
   });

@@ -91,10 +91,24 @@ export function stageZone(rows: number): Bounds {
 }
 
 /**
- * Cổng chào ở lối vào (z âm, sau chỗ xuất hiện). Cách mép vùng đi (minZ = −6) đủ xa để camera lùi xa nhất
- * (13.5 m) không bao giờ chui vào cổng (mặt trong cổng ở GATE_Z + ~2.5); không phụ thuộc số hàng nên thêm/bớt sạp không dựng lại cổng.
+ * Cổng chào ở lối vào (z âm, sau chỗ xuất hiện), cách đầu chợ (z = −6) 18 m; đi qua cổng ra ngoài được (ENTRANCE_PATH).
+ * Không phụ thuộc số hàng nên thêm/bớt sạp không dựng lại cổng.
  */
 export const GATE_Z = -24;
+
+/**
+ * Lối qua cổng: từ đầu chợ (z = −6) đi qua giữa hai cột cổng ra tới hết lối lát đá ngoài cổng (gate.ts lát từ GATE_Z − 8).
+ * Hẹp hơn khoảng giữa hai chân cột (mặt trong ±6.35) để không đi xuyên chân cột.
+ */
+export const ENTRANCE_PATH: Bounds = { minX: -5.2, maxX: 5.2, minZ: GATE_Z - 8, maxZ: -6 };
+
+/**
+ * Bàn thờ Thần Tài – Ông Địa (client/src/altar.ts): trong cổng, bên trái lối vào, quay mặt ra lối đi (hướng +x).
+ * Mặt trước bệ ở x = ALTAR_X + 1; ALTAR_NOOK là chỗ đứng / quỳ lạy trước bàn thờ (nối với lối đi), thêm vào vùng đi.
+ */
+export const ALTAR_X = -9.7;
+export const ALTAR_Z = -15;
+export const ALTAR_NOOK: Bounds = { minX: ALTAR_X + 1.25, maxX: -6.2, minZ: ALTAR_Z - 1.6, maxZ: ALTAR_Z + 1.6 };
 
 /** Vùng đi mặc định (MIN_ROWS hàng). Server/client dùng boundsForRows(catalog.rows) khi đã có catalog. */
 export const BOUNDS: Bounds = boundsForRows(MIN_ROWS);

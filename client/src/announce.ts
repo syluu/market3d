@@ -1,10 +1,11 @@
 import type { Announcement, Announcements } from "../../shared/settings.ts";
-import { h } from "./modal.ts";
+import { h, openModal } from "./modal.ts";
 import { slideImageUrl } from "./stageScreen.ts";
 
 /**
  * Box thông báo / quảng cáo góc trên bên phải (admin quản lý ở tab "Thông báo"): chạy vòng qua các thông báo đang hiện,
  * mỗi cái `seconds` giây; chấm tròn / nút ‹ › để chuyển tay; rê chuột vào box thì dừng chuyển.
+ * Bấm vào thông báo: có link → mở link ở tab mới; không có link → popup lớn đọc như một bài viết (ảnh to + toàn bộ mô tả).
  * Người chơi thu gọn thành nút 📢 (nhớ theo nội dung trong localStorage: admin đổi nội dung thì box mở lại).
  * Màn hẹp (≤ 560 px) mặc định thu gọn để khỏi che cảnh.
  */
@@ -22,6 +23,15 @@ export function announceKey(items: Announcement[]): string {
   let x = 0;
   for (let i = 0; i < s.length; i++) x = (Math.imul(x, 31) + s.charCodeAt(i)) | 0;
   return (x >>> 0).toString(36);
+}
+
+/** Popup đọc thông báo không có link: tiêu đề, ảnh lớn (bấm mở ảnh gốc), toàn bộ mô tả. */
+export function openAnnouncementArticle(a: Announcement, imageBase: string) {
+  const m = openModal(a.title || "Thông báo");
+  m.body.classList.add("an-article");
+  const img = slideImageUrl(a.image, imageBase);
+  if (img) m.body.append(h("a", { href: img, target: "_blank", rel: "noopener", class: "an-article-img", title: "Mở ảnh gốc" }, h("img", { src: img, alt: a.title || "" })));
+  if (a.description) m.body.append(h("p", { class: "an-article-text" }, a.description));
 }
 
 export function mountAnnounce(parent: HTMLElement, imageBase: string): { set(a: Announcements): void } {
@@ -73,14 +83,19 @@ export function mountAnnounce(parent: HTMLElement, imageBase: string): { set(a: 
     const n = items.length;
     const min = h("button", { type: "button", class: "an-min", "aria-label": "Thu gọn thông báo", title: "Thu gọn", onclick: () => setClosed(true) }, "–");
     box.append(h("div", { class: "an-head" }, h("span", { class: "an-title" }, a.title || "Thông báo"), min));
+    // Phần nội dung (ảnh + mô tả) bấm được: có link → mở tab mới; không có link → popup đọc bài.
+    const read = () => openAnnouncementArticle(a, imageBase);
+    const body = a.url
+      ? h("a", { href: a.url, target: "_blank", rel: "noopener", class: "an-body", title: "Mở link" })
+      : h("button", { type: "button", class: "an-body", title: "Xem chi tiết", onclick: read });
     const img = slideImageUrl(a.image, imageBase);
-    if (img) {
-      const pic = h("img", { src: img, alt: a.title || "Ảnh thông báo" });
-      box.append(a.url ? h("a", { href: a.url, target: "_blank", rel: "noopener", class: "an-img" }, pic) : h("div", { class: "an-img" }, pic));
-    }
-    if (a.description) box.append(h("p", { class: "an-desc" }, a.description));
+    if (img) body.append(h("span", { class: "an-img" }, h("img", { src: img, alt: a.title || "Ảnh thông báo" })));
+    if (a.description) body.append(h("span", { class: "an-desc" }, a.description));
+    if (body.childNodes.length) box.append(body);
     const foot = h("div", { class: "an-foot" });
-    foot.append(a.url ? h("a", { href: a.url, target: "_blank", rel: "noopener", class: "an-link" }, "Xem chi tiết →") : h("span"));
+    foot.append(a.url
+      ? h("a", { href: a.url, target: "_blank", rel: "noopener", class: "an-link" }, "Xem chi tiết →")
+      : h("button", { type: "button", class: "an-link", onclick: read }, "Xem chi tiết →"));
     if (n > 1) {
       const nav = h("div", { class: "an-nav" },
         h("button", { type: "button", class: "an-arrow", "aria-label": "Thông báo trước", onclick: () => pick(index - 1) }, "‹"));

@@ -1,19 +1,21 @@
 import { thumbPath } from "../../shared/seller.ts";
 import { faceAisle, type SlotLike } from "./counterLayout.ts";
-import { ROOF_BACK_Y, ROOF_REACH } from "./stallLayout.ts";
+import { SIGN_BOARD, SIGN_Y, signX } from "./stallLayout.ts";
 
 /**
  * Vị trí banner và luật chọn banner nào được tải. Hàm thuần (không three, không DOM) để test được.
- * Banner là tấm bảng dựng ở vách sau sạp, nhô lên trên mép sau mái, quay ra lối đi.
+ * Banner là tấm bảng dựng ngay trên biển tên sạp (cùng mặt phẳng, sát mép trên tấm nền biển), quay ra lối đi.
  */
 
-export const BANNER_W = 2.8;
-export const BANNER_H = 1.4;
-export { ROOF_BACK_Y };
-/** Khoảng cách theo x từ tâm sạp tới tấm bảng: sau mép sau mái 4 cm (≈ 2.0 m). Mái: stallLayout.ts. */
-export const BANNER_BACK = ROOF_REACH + 0.04;
-/** Tâm tấm bảng: mép dưới thấp hơn mép mái 8 cm → nhìn từ lối đi như dựng lên từ sau mái. */
-export const BANNER_Y = ROOF_BACK_Y - 0.08 + BANNER_H / 2;
+/** Tỉ lệ 2:1 như ảnh banner; hẹp hơn biển tên (4.2 m) để nằm gọn trên biển. */
+export const BANNER_W = 2.4;
+export const BANNER_H = 1.2;
+/** Mép trên tấm nền biển tên (stallLayout.ts). */
+export const SIGN_BOARD_TOP = SIGN_Y + SIGN_BOARD.h / 2;
+/** Tâm banner: mép dưới cao hơn mép trên tấm nền biển 3 cm → như dựng trên nóc biển. */
+export const BANNER_Y = SIGN_BOARD_TOP + 0.03 + BANNER_H / 2;
+/** Mặt banner sau mặt chữ biển 1 cm (về phía trong sạp): cùng mặt phẳng nhìn từ lối đi, không z-fighting. */
+const BANNER_INSET = 0.01;
 
 export interface ChooseOptions {
   /** Banner mới chỉ được tải khi cách người chơi ≤ radius (m). */
@@ -54,7 +56,7 @@ export function bannerSpots(slots: readonly BannerSlot[]): BannerSpot[] {
       key: `${s.stall.id}@${s.slot}|${url}`,
       stallId: s.stall.id,
       url: thumbPath(url),
-      x: s.x + s.side * BANNER_BACK,
+      x: signX(s) + s.side * BANNER_INSET,
       y: BANNER_Y,
       z: s.z,
       rotY: faceAisle(s),

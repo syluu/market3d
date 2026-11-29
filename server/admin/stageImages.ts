@@ -45,11 +45,13 @@ export async function confirmStageUpload(store: ImageStore, body: unknown): Prom
  * ảnh slide sân khấu, ảnh QR của hòm công đức và ảnh box thông báo (cùng luồng upload).
  */
 export async function referencedStageImages(sql: Sql): Promise<Set<string>> {
-  const rows = await sql<{ key: string; value: unknown }[]>`select key, value from market_settings where key in ('stage_slides', 'donation', 'announcement')`;
+  const rows = await sql<{ key: string; value: unknown }[]>`select key, value from market_settings where key in ('stage_slides', 'donation', 'announcements')`;
   const value = (k: string) => rows.find((r) => r.key === k)?.value;
   const slidesRaw = value("stage_slides");
   const slides = Array.isArray(slidesRaw) ? (slidesRaw as Partial<StageSlide>[]) : [];
   const imageOf = (k: string) => { const o = value(k) as { image?: unknown } | null | undefined; return o && typeof o === "object" ? o.image : undefined; };
-  const paths = [...slides.map((s) => s?.image), imageOf("donation"), imageOf("announcement")];
+  const ann = value("announcements") as { items?: unknown } | null | undefined;
+  const annItems = ann && typeof ann === "object" && Array.isArray(ann.items) ? (ann.items as { image?: unknown }[]) : [];
+  const paths = [...slides.map((s) => s?.image), imageOf("donation"), ...annItems.map((a) => a?.image)];
   return new Set(withThumbs(paths.filter(isStagePath)));
 }

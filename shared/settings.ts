@@ -136,19 +136,31 @@ export const DEFAULT_DONATION: Donation = { enabled: false, image: "", title: "H
 
 export const ANNOUNCE_TITLE_MAX = 80;
 export const ANNOUNCE_DESC_MAX = 500;
+export const ANNOUNCE_MAX = 10;
+export const ANNOUNCE_SECONDS = { min: 3, max: 120, default: 8 } as const;
+/** Id thông báo (client tạo khi thêm): chữ thường + số, để giữ thứ tự / nhận ra cùng một thông báo khi sửa. */
+export const ANNOUNCE_ID_RE = /^[a-z0-9]{1,16}$/;
 
 /**
- * Box thông báo góc trên bên phải (client/src/announce.ts): quảng cáo, thông báo sự kiện. Ảnh: `stage/{uuid}.webp` đã
- * upload (cùng luồng ảnh slide) hoặc URL http/https; url: link "Xem chi tiết" (mở tab mới). Bật cần tiêu đề hoặc ảnh.
+ * Một thông báo / quảng cáo trong box góc trên bên phải (client/src/announce.ts). Ảnh: `stage/{uuid}.webp` đã upload
+ * (cùng luồng ảnh slide) hoặc URL http/https; url: link "Xem chi tiết" (mở tab mới). Đang hiện thì cần tiêu đề hoặc ảnh.
  */
 export interface Announcement {
+  id: string;
+  /** false = ẩn (giữ lại để bật sau). */
   enabled: boolean;
   title: string;
   image: string;
   description: string;
   url: string;
 }
-export const DEFAULT_ANNOUNCEMENT: Announcement = { enabled: false, title: "", image: "", description: "", url: "" };
+
+/** Danh sách thông báo (admin quản lý ở tab "Thông báo"): box chạy vòng qua các thông báo đang hiện, mỗi cái `seconds` giây. */
+export interface Announcements {
+  items: Announcement[];
+  seconds: number;
+}
+export const DEFAULT_ANNOUNCEMENTS: Announcements = { items: [], seconds: ANNOUNCE_SECONDS.default };
 
 export interface MarketSettings {
   /** Trang trí cổng chào ở lối vào. */
@@ -167,7 +179,8 @@ export interface MarketSettings {
   /** Hiện bảng "Độ mượt" (FPS, ping…) ở góc trên bên phải cho mọi người. */
   showPerf: boolean;
   donation: Donation;
-  announcement: Announcement;
+  /** Box thông báo / quảng cáo góc trên bên phải (tab admin "Thông báo"). */
+  announcements: Announcements;
   /** Đấu giá: tài khoản công ty nhận tiền (null = chưa cài). Chỉ admin và người thắng thấy. */
   auctionPayment: PaymentInfo | null;
   /** Đấu giá: món chốt xong thì món kế tiếp tự mở sau gapSec giây (không chờ giờ hẹn). */
@@ -184,7 +197,7 @@ export const DEFAULT_STAGE_MUSIC: StageMusic = { url: null, playing: false, star
 export const DEFAULT_SETTINGS: MarketSettings = {
   gateTheme: "default", gateTitle: "CHỢ 3D",
   stageSlides: [], stageSlideSeconds: STAGE_SLIDE_SECONDS.default, stageMusic: DEFAULT_STAGE_MUSIC, stageTracks: [],
-  avatarStyle: "chibi", effects: DEFAULT_EFFECTS, showPerf: true, donation: DEFAULT_DONATION, announcement: DEFAULT_ANNOUNCEMENT,
+  avatarStyle: "chibi", effects: DEFAULT_EFFECTS, showPerf: true, donation: DEFAULT_DONATION, announcements: DEFAULT_ANNOUNCEMENTS,
   auctionPayment: null, auctionChain: DEFAULT_AUCTION_CHAIN, auctionResultSec: RESULT_SEC.default,
 };
 
@@ -431,26 +444,49 @@ function parseImage(v: unknown, what: string): ParseResult<string> {
   return u.ok ? u : { ok: false, error: `${what} phải là ảnh đã upload hoặc URL http/https` };
 }
 
-function parseAnnouncement(v: unknown): ParseResult<Announcement> {
-  if (!isObj(v)) return { ok: false, error: "Box thông báo không hợp lệ" };
-  const bad = onlyKeys(v, ["enabled", "title", "image", "description", "url"], "Box thông báo");
+function parseAnnouncement(v: unknown, i: number): ParseResult<Announcement> {
+  const what = `Thông báo ${i + 1}`;
+  if (!isObj(v)) return { ok: false, error: `${what} không hợp lệ` };
+  const bad = onlyKeys(v, ["id", "enabled", "title", "image", "description", "url"], what);
   if (bad) return { ok: false, error: bad };
-  const enabled = v.enabled ?? false;
-  if (typeof enabled !== "boolean") return { ok: false, error: "Bật box thông báo phải là true/false" };
-  const title = parseLine(v.title ?? "", "Tiêu đề thông báo", ANNOUNCE_TITLE_MAX);
+  if (typeof v.id !== "string" || !ANNOUNCE_ID_RE.test(v.id)) return { ok: false, error: `${what}: id không hợp lệ` };
+  const enabled = v.enabled ?? true;
+  if (typeof enabled !== "boolean") return { ok: false, error: `${what}: ẩn / hiện phải là true/false` };
+  const title = parseLine(v.title ?? "", `${what}: tiêu đề`, ANNOUNCE_TITLE_MAX);
   if (!title.ok) return title;
-  const image = parseImage(v.image, "Ảnh thông báo");
+  const image = parseImage(v.image, `${what}: ảnh`);
   if (!image.ok) return image;
-  const description = parseMessage(v.description ?? "", "Mô tả thông báo", ANNOUNCE_DESC_MAX);
+  const description = parseMessage(v.description ?? "", `${what}: mô tả`, ANNOUNCE_DESC_MAX);
   if (!description.ok) return description;
   let url = "";
   if (v.url !== undefined && v.url !== null && v.url !== "") {
-    const u = parseHttpUrl(v.url, "Link thông báo");
+    const u = parseHttpUrl(v.url, `${what}: link`);
     if (!u.ok) return u;
     url = u.value;
   }
-  if (enabled && !title.value && !image.value) return { ok: false, error: "Box thông báo cần tiêu đề hoặc ảnh trước khi bật" };
-  return { ok: true, value: { enabled, title: title.value, image: image.value, description: description.value, url } };
+  if (enabled && !title.value && !image.value) return { ok: false, error: `${what}: cần tiêu đề hoặc ảnh (hoặc để ẩn)` };
+  return { ok: true, value: { id: v.id, enabled, title: title.value, image: image.value, description: description.value, url } };
+}
+
+function parseAnnouncements(v: unknown): ParseResult<Announcements> {
+  if (!isObj(v)) return { ok: false, error: "Danh sách thông báo không hợp lệ" };
+  const bad = onlyKeys(v, ["items", "seconds"], "Danh sách thông báo");
+  if (bad) return { ok: false, error: bad };
+  if (!Array.isArray(v.items)) return { ok: false, error: "Danh sách thông báo phải là mảng" };
+  if (v.items.length > ANNOUNCE_MAX) return { ok: false, error: `Tối đa ${ANNOUNCE_MAX} thông báo` };
+  const items: Announcement[] = [];
+  for (const [i, x] of v.items.entries()) {
+    const r = parseAnnouncement(x, i);
+    if (!r.ok) return r;
+    if (items.some((it) => it.id === r.value.id)) return { ok: false, error: `Thông báo ${i + 1}: id bị trùng` };
+    items.push(r.value);
+  }
+  const seconds = v.seconds ?? ANNOUNCE_SECONDS.default;
+  const { min, max } = ANNOUNCE_SECONDS;
+  if (typeof seconds !== "number" || !Number.isInteger(seconds) || seconds < min || seconds > max) {
+    return { ok: false, error: `Thời gian mỗi thông báo phải là số nguyên ${min}–${max} giây` };
+  }
+  return { ok: true, value: { items, seconds } };
 }
 
 function parseDonation(v: unknown): ParseResult<Donation> {
@@ -528,7 +564,7 @@ export const SETTING_FIELDS: { [K in keyof MarketSettings]: FieldDef<K> } = {
   effects: { key: "effects", public: true, parse: parseEffects },
   showPerf: { key: "show_perf", public: true, parse: parseBool("Hiện bảng độ mượt") },
   donation: { key: "donation", public: true, parse: parseDonation },
-  announcement: { key: "announcement", public: true, parse: parseAnnouncement },
+  announcements: { key: "announcements", public: true, parse: parseAnnouncements },
   auctionPayment: { key: "auction_payment", public: false, parse: parseAuctionPayment },
   auctionChain: { key: "auction_chain", public: false, parse: parseAuctionChain },
   auctionResultSec: { key: "auction_result_sec", public: false, parse: parseAuctionResultSec },

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  ANNOUNCE_TITLE_MAX, DEFAULT_ANNOUNCEMENT, DEFAULT_DONATION, DEFAULT_EFFECTS, DEFAULT_SETTINGS, DONATION_MESSAGE_MAX, DEFAULT_STAGE_MUSIC, EFFECT_FIELDS, GATE_THEMES, GATE_TITLE_MAX, STAGE_SLIDES_MAX, STAGE_URL_MAX,
+  ANNOUNCE_MAX, ANNOUNCE_SECONDS, ANNOUNCE_TITLE_MAX, DEFAULT_ANNOUNCEMENTS, DEFAULT_DONATION, DEFAULT_EFFECTS, DEFAULT_SETTINGS, DONATION_MESSAGE_MAX, DEFAULT_STAGE_MUSIC, EFFECT_FIELDS, GATE_THEMES, GATE_TITLE_MAX, STAGE_SLIDES_MAX, STAGE_URL_MAX,
   mergeTrackEdits, normalizeSettings, parseSettingsPatch, publicSettings, resolveStageMusic, stageMusicTrackProblem,
 } from "./settings.ts";
 import { STAGE_AUDIO_MAX_BYTES, STAGE_TRACKS_MAX } from "./stageAudio.ts";
@@ -244,21 +244,36 @@ describe("hòm công đức và bảng độ mượt", () => {
   });
 });
 
-describe("box thông báo", () => {
+describe("box thông báo (nhiều thông báo, tự chuyển)", () => {
   const IMG = "stage/0b7a3c1e-1234-4abc-8def-0123456789ab.webp";
-  it("mặc định tắt, công khai; bật cần tiêu đề hoặc ảnh", () => {
-    expect(DEFAULT_SETTINGS.announcement).toEqual(DEFAULT_ANNOUNCEMENT);
-    expect(publicSettings(DEFAULT_SETTINGS).announcement).toEqual(DEFAULT_ANNOUNCEMENT);
-    expect(parseSettingsPatch({ announcement: { enabled: true } }).ok).toBe(false);
-    expect(parseSettingsPatch({ announcement: { enabled: true, image: IMG } }).ok).toBe(true);
-    const r = parseSettingsPatch({ announcement: { enabled: true, title: " Đêm  nhạc ", description: "a\r\nb", url: "https://x.vn/e" } });
-    expect(r).toEqual({ ok: true, value: { announcement: { enabled: true, title: "Đêm nhạc", image: "", description: "a\nb", url: "https://x.vn/e" } } });
+  const item = (over: Record<string, unknown> = {}) => ({ id: "a1", enabled: true, title: "Sự kiện", image: "", description: "", url: "", ...over });
+  it("mặc định rỗng, công khai; chuẩn hóa chữ; ẩn thì được để trống", () => {
+    expect(DEFAULT_SETTINGS.announcements).toEqual(DEFAULT_ANNOUNCEMENTS);
+    expect(publicSettings(DEFAULT_SETTINGS).announcements).toEqual(DEFAULT_ANNOUNCEMENTS);
+    const r = parseSettingsPatch({ announcements: { seconds: 5, items: [
+      item({ title: " Đêm  nhạc ", description: "a\r\nb", url: "https://x.vn/e" }),
+      item({ id: "b2", title: "", image: IMG }),
+      item({ id: "c3", enabled: false, title: "" }),
+    ] } });
+    expect(r).toEqual({ ok: true, value: { announcements: { seconds: 5, items: [
+      { id: "a1", enabled: true, title: "Đêm nhạc", image: "", description: "a\nb", url: "https://x.vn/e" },
+      { id: "b2", enabled: true, title: "", image: IMG, description: "", url: "" },
+      { id: "c3", enabled: false, title: "", image: "", description: "", url: "" },
+    ] } } });
   });
-  it("từ chối link / ảnh không phải http(s), trường lạ, chữ quá dài", () => {
-    expect(parseSettingsPatch({ announcement: { title: "A", url: "javascript:alert(1)" } }).ok).toBe(false);
-    expect(parseSettingsPatch({ announcement: { title: "A", image: "data:image/png;base64,xx" } }).ok).toBe(false);
-    expect(parseSettingsPatch({ announcement: { title: "A", x: 1 } }).ok).toBe(false);
-    expect(parseSettingsPatch({ announcement: { title: "x".repeat(ANNOUNCE_TITLE_MAX + 1) } }).ok).toBe(false);
-    expect(normalizeSettings({ announcement: "bad" }).announcement).toEqual(DEFAULT_ANNOUNCEMENT);
+  it("từ chối: đang hiện mà trống, id sai / trùng, quá nhiều, số giây sai, link / ảnh lạ, trường lạ", () => {
+    const bad = (v: unknown) => expect(parseSettingsPatch({ announcements: v }).ok).toBe(false);
+    bad({ items: [item({ title: "" })] });
+    bad({ items: [item({ id: "A B" })] });
+    bad({ items: [item(), item()] });
+    bad({ items: Array.from({ length: ANNOUNCE_MAX + 1 }, (_, i) => item({ id: `x${i}` })) });
+    bad({ items: [], seconds: ANNOUNCE_SECONDS.min - 1 });
+    bad({ items: [], seconds: 2.5 });
+    bad({ items: [item({ url: "javascript:alert(1)" })] });
+    bad({ items: [item({ image: "data:image/png;base64,xx" })] });
+    bad({ items: [item({ x: 1 })] });
+    bad({ items: [item({ title: "x".repeat(ANNOUNCE_TITLE_MAX + 1) })] });
+    bad({ items: [], extra: 1 });
+    expect(normalizeSettings({ announcements: "bad" }).announcements).toEqual(DEFAULT_ANNOUNCEMENTS);
   });
 });

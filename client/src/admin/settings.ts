@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { errMsg, html, val } from "./html.ts";
 import { api } from "../api.ts";
-import { uploadStageImage } from "../ui/upload.ts";
+import { ImageField } from "./imageField.ts";
 import type { AoiStatus } from "../../../shared/admin.ts";
 import {
-  ANNOUNCE_DESC_MAX, ANNOUNCE_TITLE_MAX, AVATAR_STYLES, DONATION_MESSAGE_MAX, DONATION_TITLE_MAX, EFFECT_FIELDS, GATE_THEMES, GATE_TITLE_MAX, PERIOD_MODES,
+  AVATAR_STYLES, DONATION_MESSAGE_MAX, DONATION_TITLE_MAX, EFFECT_FIELDS, GATE_THEMES, GATE_TITLE_MAX, PERIOD_MODES,
   type AuctionChain, type AvatarStyle, type EffectFlag, type Effects, type GateTheme, type MarketSettings, type PeriodMode,
 } from "../../../shared/settings.ts";
 import { BANKS, bankName, type PaymentInfo } from "../../../shared/orders.ts";
@@ -121,52 +121,12 @@ function MarketCard() {
 }
 
 export function SettingsTab({ imageBase }: { imageBase: string }) {
-  return html`<${MarketCard} /><${LookCard} /><${AnnounceCard} imageBase=${imageBase} /><${DonationCard} imageBase=${imageBase} />
+  return html`<${MarketCard} /><${LookCard} /><${DonationCard} imageBase=${imageBase} />
     <${AuctionCard} /><${AoiCard} />`;
 }
 
-/** URL ảnh để xem trước: ảnh đã upload (`stage/…`) ghép imageBase, link http(s) giữ nguyên. Dùng ảnh gốc (QR cần rõ nét). */
-export const previewUrl = (image: string, imageBase: string) => (!image ? "" : /^https?:\/\//i.test(image) ? image : imageBase + image);
-
-/** Ô ảnh: xem trước + nút tải ảnh lên (luồng ảnh slide sân khấu, `stage/{uuid}.webp`) + nút bỏ ảnh. */
-function ImageField(p: {
-  image: string; imageBase: string; label: string; onChange: (path: string) => void; onMsg: (m: { text: string; ok: boolean } | null) => void;
-  onBusy: (busy: boolean) => void;
-}) {
-  const [pct, setPct] = useState<number | null>(null);
-  const [broken, setBroken] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const url = previewUrl(p.image, p.imageBase);
-  useEffect(() => setBroken(false), [url]);
-  const pick = async (e: Event) => {
-    const input = e.currentTarget as HTMLInputElement;
-    const file = input.files?.[0];
-    input.value = "";
-    if (!file) return;
-    setPct(0); p.onBusy(true); p.onMsg(null);
-    try {
-      const path = await uploadStageImage(file, (f) => setPct(Math.round(f * 100)));
-      p.onChange(path);
-      p.onMsg({ text: "Đã tải ảnh lên — bấm Lưu để dùng", ok: true });
-    } catch (er) { p.onMsg({ text: `Không tải được ảnh: ${errMsg(er)}`, ok: false }); }
-    setPct(null); p.onBusy(false);
-  };
-  const name = p.label.toLowerCase();
-  return html`
-    <div class="row wrap">
-      ${url && !broken
-        ? html`<a href=${url} target="_blank" rel="noopener" title="Mở ảnh gốc">
-            <img src=${url} alt=${p.label} class="setting-img" onError=${() => setBroken(true)} /></a>`
-        : html`<span class="muted">${url ? "Không tải được ảnh xem trước" : `Chưa có ${name}`}</span>`}
-      <input ref=${fileRef} type="file" accept="image/*" hidden onChange=${pick} />
-      <button type="button" disabled=${pct !== null} onClick=${() => fileRef.current?.click()}>
-        ${pct !== null ? `Đang tải… ${pct}%` : url ? `Đổi ${name}` : `Tải ${name} lên`}</button>
-      ${url && pct === null && html`<button type="button" onClick=${() => p.onChange("")}>Bỏ ảnh</button>`}
-    </div>`;
-}
-
 /** Thẻ cài đặt một object (đọc từ /api/admin/settings, lưu riêng khóa của nó). */
-function useSettingForm<K extends "donation" | "announcement">(key: K) {
+function useSettingForm<K extends "donation">(key: K) {
   const [form, setForm] = useState<MarketSettings[K] | null>(null);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -210,35 +170,6 @@ function DonationCard({ imageBase }: { imageBase: string }) {
         <input type="checkbox" checked=${form.enabled} disabled=${!form.image}
           onChange=${(e: Event) => edit({ enabled: (e.currentTarget as HTMLInputElement).checked })} />
         Bật hòm công đức trong chợ
-      </label>
-      <div class="row"><button class="primary" disabled=${busy}>Lưu</button></div>
-      ${msg && html`<p class=${msg.ok ? "ok" : "err"}>${msg.text}</p>`}
-    </form>`;
-}
-
-/** Box thông báo / quảng cáo góc trên bên phải trong chợ: tiêu đề, ảnh, mô tả, link "Xem chi tiết"; bật / tắt. */
-function AnnounceCard({ imageBase }: { imageBase: string }) {
-  const { form, msg, setMsg, busy, setBusy, edit, save } = useSettingForm("announcement");
-  if (!form) return html`<div class="card"><h3>Box thông báo</h3><p class=${msg ? "err" : "muted"}>${msg?.text ?? "Đang tải…"}</p></div>`;
-  return html`
-    <form class="card" onSubmit=${save}>
-      <h3>Box thông báo / quảng cáo</h3>
-      <p class="muted"><small>Hiện ở góc trên bên phải trong chợ (dưới bảng Độ mượt) cho mọi người: quảng cáo, thông báo sự kiện.
-        Người chơi thu gọn được; đổi nội dung thì box tự mở lại cho mọi người. Cần tiêu đề hoặc ảnh để bật.</small></p>
-      <label>Tiêu đề
-        <input value=${form.title} maxLength=${ANNOUNCE_TITLE_MAX} placeholder="vd. Đêm nhạc cuối tuần 20h thứ Bảy"
-          onInput=${(e: Event) => edit({ title: val(e) })} /></label>
-      <${ImageField} image=${form.image} imageBase=${imageBase} label="Ảnh"
-        onChange=${(image: string) => edit({ image })} onMsg=${setMsg} onBusy=${setBusy} />
-      <label>Mô tả
-        <textarea rows="4" maxLength=${ANNOUNCE_DESC_MAX} value=${form.description}
-          onInput=${(e: Event) => edit({ description: (e.currentTarget as HTMLTextAreaElement).value })}></textarea></label>
-      <label>Link (URL) <small class="muted">— nút "Xem chi tiết"; bấm vào ảnh cũng mở link này</small>
-        <input type="url" value=${form.url} placeholder="https://…" onInput=${(e: Event) => edit({ url: val(e) })} /></label>
-      <label class="check">
-        <input type="checkbox" checked=${form.enabled} disabled=${!form.title.trim() && !form.image}
-          onChange=${(e: Event) => edit({ enabled: (e.currentTarget as HTMLInputElement).checked })} />
-        Hiện box thông báo trong chợ
       </label>
       <div class="row"><button class="primary" disabled=${busy}>Lưu</button></div>
       ${msg && html`<p class=${msg.ok ? "ok" : "err"}>${msg.text}</p>`}

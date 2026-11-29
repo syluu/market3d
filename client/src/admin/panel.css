@@ -141,3 +141,14 @@
 .dash .lot-clock { font: 700 28px/1 "Be Vietnam Pro", system-ui, sans-serif; font-variant-numeric: tabular-nums; color: #e2554f; }
 .dash h3 { margin: 16px 0 8px; }
 .dash .setting-img { display: block; width: 140px; height: 140px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+.dash .ann-seconds input { width: 90px; }
+.dash .ann-list { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 8px; }
+.dash .ann-list li { padding: 8px; border: 1px solid var(--line); border-radius: 10px; }
+.dash .ann-list li.off { opacity: .6; }
+.dash .ann-row { display: flex; gap: 10px; align-items: center; }
+.dash .ann-thumb { flex: none; width: 64px; height: 48px; border-radius: 6px; background: #1b1d2e; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.dash .ann-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.dash .ann-name { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.dash .ann-name b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash .ann-edit { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+@media (max-width: 560px) { .dash .ann-row { flex-wrap: wrap; } }

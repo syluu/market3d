@@ -171,7 +171,7 @@ const applyPerfBox = (s: PublicSettings) => $("perf").classList.toggle("hidden",
 applyPerfBox(catalog.settings);
 /** Box thông báo / quảng cáo góc trên phải (announce.ts), dưới bảng Độ mượt, trên bảng đấu giá. */
 const announce = mountAnnounce($("rightCol"), appConfig.imageBaseUrl);
-announce.set(catalog.settings.announcement);
+announce.set(catalog.settings.announcements);
 /** Tên chợ trên thanh trên cùng (và tab trình duyệt) theo chữ trên cổng chào; chữ cuối tô màu nhấn như logo "CHỢ 3D". */
 function applyBrand(s: PublicSettings) {
   const words = s.gateTitle.trim().split(/\s+/);
@@ -298,7 +298,7 @@ async function reloadCatalog() {
     avatars.setStyle(avatarStyleFor(next.settings));
     ambience.setEffects(next.settings.effects);
     applyPerfBox(next.settings);
-    announce.set(next.settings.announcement);
+    announce.set(next.settings.announcements);
     applyBrand(next.settings);
     catalog = { ...catalog, settings: next.settings };
   }

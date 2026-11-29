@@ -147,6 +147,8 @@ export class AvatarSystem {
   private thighs: Part; private shins: Part; private shoes: Part;
   private bag: Part; private shadow: Part;
   readonly all: Avatar[] = [];
+  /** Nhịp nhảy chung (số phách theo giờ server), main.ts đặt mỗi khung hình qua update(). */
+  private beat = 0;
 
   constructor(scene: THREE.Scene) {
     const flat = (color: number) => new THREE.MeshLambertMaterial({ color, flatShading: true });
@@ -266,7 +268,8 @@ export class AvatarSystem {
     a.x = x; a.z = z;
   }
 
-  update(dt: number, cx: number, cz: number) {
+  update(dt: number, cx: number, cz: number, beat = 0) {
+    this.beat = beat;
     this.frame++;
     for (const a of this.all) {
       a.dist = Math.hypot(a.x - cx, a.z - cz);
@@ -319,7 +322,7 @@ export class AvatarSystem {
 
   private writeAvatar(a: Avatar, far: boolean) {
     const walk = far ? 0 : Math.min(a.speed / WALK_SPEED, 1);
-    const o = bodyPose(_pose, a.pose, a.emote, a.emoteT, walk, a.phase);
+    const o = bodyPose(_pose, a.pose, a.emote, a.emoteT, walk, a.phase, this.beat);
     const dress = a.look.topType === 1;
 
     // Gốc: vị trí + hướng (+ "mọc lên" khi mới vào tầm nhìn); nằm thì xoay ngửa quanh giữa người.

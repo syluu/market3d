@@ -112,8 +112,8 @@ class Bot {
       this.lastPatch = now;
       win.patches++; all.patches++;
     });
-    this.room.onMessage("pong", (t: number) => {
-      const rtt = performance.now() - t;
+    this.room.onMessage("pong", (m: { t: number }) => {
+      const rtt = performance.now() - m.t;
       win.rtt.push(rtt); all.rtt.push(rtt);
     });
     this.room.onMessage("correct", (m: { x: number; z: number }) => {

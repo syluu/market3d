@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { POSE_GROUND, POSE_LIE, POSE_SIT, POSE_STAND } from "./config.ts";
+import { POSE_DANCE, POSE_GROUND, POSE_LIE, POSE_SIT, POSE_STAND } from "./config.ts";
 import {
   EMOTES, EMOTE_BECKON, EMOTE_GROUND, EMOTE_KEYS, EMOTE_LIE, EMOTE_WAVE, REACTIONS, emoteById, emoteFromCommand, isRestPose, reactionById,
 } from "./emotes.ts";
@@ -36,6 +36,6 @@ describe("emotes", () => {
     expect(emoteById(EMOTE_LIE)?.pose).toBe(POSE_LIE);
     expect(emoteById("2")).toBeUndefined();
     expect(emoteById(99)).toBeUndefined();
-    expect([POSE_STAND, POSE_SIT, POSE_GROUND, POSE_LIE].map(isRestPose)).toEqual([false, false, true, true]);
+    expect([POSE_STAND, POSE_SIT, POSE_GROUND, POSE_LIE, POSE_DANCE].map(isRestPose)).toEqual([false, false, true, true, true]);
   });
 });

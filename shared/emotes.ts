@@ -1,10 +1,10 @@
-import { POSE_GROUND, POSE_LIE } from "./config.ts";
+import { POSE_DANCE, POSE_GROUND, POSE_LIE } from "./config.ts";
 
 /**
  * Động tác của nhân vật. Có hai loại:
  *  - Động tác ngắn (pose = undefined): diễn `dur` giây rồi tự về đứng. Server chỉ chuyển tiếp tin "emote"
  *    cho người đang nhìn thấy, không lưu lại.
- *  - Tư thế giữ (pose = POSE_GROUND / POSE_LIE): lưu trong Player.pose để người đến sau vẫn thấy.
+ *  - Tư thế giữ (pose = POSE_GROUND / POSE_LIE / POSE_DANCE): lưu trong Player.pose để người đến sau vẫn thấy.
  *    Bấm lại lần nữa hoặc đi tiếp thì đứng dậy.
  * Phím tắt theo thứ tự trong danh sách (EMOTE_KEYS). `cmds`: lệnh chat, so sánh sau khi bỏ dấu và khoảng trắng.
  */
@@ -42,7 +42,7 @@ export const EMOTES: readonly Emote[] = [
   { id: EMOTE_BOW, icon: "🙇", label: "Cúi chào", cmds: ["cuichao", "chao", "bow"], dur: 2.2 },
   { id: EMOTE_GROUND, icon: "🧘", label: "Ngồi bệt", cmds: ["ngoi", "ngoibet", "sit"], dur: 0, pose: POSE_GROUND },
   { id: EMOTE_LIE, icon: "🛌", label: "Nằm", cmds: ["nam", "lie"], dur: 0, pose: POSE_LIE },
-  { id: EMOTE_DANCE, icon: "💃", label: "Nhảy múa", cmds: ["mua", "nhaymua", "dance"], dur: 4 },
+  { id: EMOTE_DANCE, icon: "💃", label: "Nhảy múa", cmds: ["mua", "nhaymua", "dance"], dur: 0, pose: POSE_DANCE },
   { id: EMOTE_LAUGH, icon: "😂", label: "Cười", cmds: ["cuoi", "haha", "laugh"], dur: 2.5 },
   { id: EMOTE_NOPE, icon: "🙅", label: "Thôi khỏi", cmds: ["thoi", "khong", "lacdau", "no"], dur: 2.2 },
   { id: EMOTE_BECKON, icon: "👐", label: "Mời khách", cmds: ["moi", "moikhach", "come"], dur: 2.6, seated: true },
@@ -73,8 +73,15 @@ export const EMOTE_COOLDOWN_MS = 700;
 export const emoteById = (id: unknown): Emote | undefined =>
   typeof id === "number" ? EMOTES.find((e) => e.id === id) : undefined;
 
-/** Tư thế giữ do động tác tạo ra (ngồi bệt, nằm): đi tiếp là đứng dậy. */
-export const isRestPose = (pose: number) => pose === POSE_GROUND || pose === POSE_LIE;
+/** Tư thế giữ do động tác tạo ra (ngồi bệt, nằm, nhảy múa): đi tiếp là đứng dậy. */
+export const isRestPose = (pose: number) => pose === POSE_GROUND || pose === POSE_LIE || pose === POSE_DANCE;
+
+/**
+ * Nhịp nhảy chung: mọi người tính bài nhảy theo giờ server (không theo lúc bấm), nên ai đang nhảy
+ * cũng cùng phách và đổi động tác cùng lúc. Bài nhảy dài DANCE_BAR_BEATS nhịp rồi lặp lại.
+ */
+export const DANCE_BPM = 120;
+export const DANCE_BAR_BEATS = 8;
 
 const fold = (s: string) =>
   s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[đĐ]/g, "d").toLowerCase().replace(/[\s_-]+/g, "");

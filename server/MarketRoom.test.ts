@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "@colyseus/sdk";
-import { BOUNDS, JOIN_REPLACED, NO_STALL, POSE_GROUND, POSE_LIE, POSE_SIT, POSE_STAND, POS_SCALE, PRESENCE_ONLINE, ROOM_NAME } from "../shared/config.ts";
+import { BOUNDS, JOIN_REPLACED, NO_STALL, POSE_DANCE, POSE_GROUND, POSE_LIE, POSE_SIT, POSE_STAND, POS_SCALE, PRESENCE_ONLINE, ROOM_NAME } from "../shared/config.ts";
 import { seatPosition, standPosition } from "../shared/seat.ts";
-import { EMOTE_BECKON, EMOTE_COOLDOWN_MS, EMOTE_GROUND, EMOTE_LIE, EMOTE_WAVE } from "../shared/emotes.ts";
+import { EMOTE_BECKON, EMOTE_COOLDOWN_MS, EMOTE_DANCE, EMOTE_GROUND, EMOTE_LIE, EMOTE_WAVE } from "../shared/emotes.ts";
 import { SIT_NOT_OWNER, SIT_NO_STALL, SIT_TOO_FAR, SellerHeartbeats } from "./presence.ts";
 import { startRoomServer } from "./test/roomServer.ts";
 import { catalogChanged, sellerPing, setStallOwners, world, type StallOwner } from "./world.ts";
@@ -218,6 +218,22 @@ describe("MarketRoom: động tác", () => {
     await sleep(EMOTE_COOLDOWN_MS + 50);
     a.room.send("emote", EMOTE_GROUND);
     await until(() => a.me().pose === POSE_STAND);
+
+    await sleep(EMOTE_COOLDOWN_MS + 50);
+    a.room.send("emote", EMOTE_DANCE);
+    await until(() => a.me().pose === POSE_DANCE);
+    a.room.send("move", { x: 1, z: 0 });
+    await until(() => a.me().pose === POSE_STAND);
+  });
+
+  it("pong kèm giờ server để client đồng bộ nhịp nhảy", async () => {
+    const a = await join();
+    await until(() => a.me());
+    const before = Date.now();
+    a.room.send("ping", 123);
+    await until(() => last(a.msgs, "pong"));
+    expect(last(a.msgs, "pong").t).toBe(123);
+    expect(last(a.msgs, "pong").s).toBeGreaterThanOrEqual(before - 5);
   });
 
   it("bấm dồn trong thời gian chờ bị bỏ qua; id lạ bị bỏ qua", async () => {

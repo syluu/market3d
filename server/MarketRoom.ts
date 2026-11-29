@@ -4,7 +4,7 @@ import { Look, MarketState, Player } from "./schema.ts";
 import {
   AOI_HZ, CHAT_MAX_LEN, CHAT_RADIUS, JOIN_AUTH_REJECTED, JOIN_AUTH_UNAVAILABLE, JOIN_REPLACED, MAX_CLIENTS, MAX_SPEED,
   NAME_MAX_LEN, NO_STALL, POSE_SIT, POSE_STAND, POS_SCALE, RECONNECT_SECONDS, TICK_HZ, clamp, randomLook, randomSpawn,
-  sanitizeLook, type CorrectMsg, type EmoteMsg, type MoveMsg,
+  sanitizeLook, type CorrectMsg, type EmoteMsg, type MoveMsg, type PongMsg,
 } from "../shared/config.ts";
 import { EMOTE_COOLDOWN_MS, REACT_COOLDOWN_MS, emoteById, isRestPose, reactionById } from "../shared/emotes.ts";
 import { standPosition } from "../shared/seat.ts";
@@ -178,7 +178,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     // Đo RTT: client gửi timestamp, server trả lại nguyên vẹn.
     this.onMessage("ping", (client, t: number) => {
       roomStats.msgsIn++;
-      client.send("pong", t);
+      client.send("pong", { t, s: Date.now() } satisfies PongMsg);
     });
   }
 

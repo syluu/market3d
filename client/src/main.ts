@@ -2,10 +2,10 @@ import * as THREE from "three";
 import {
   INTERP_DELAY_MS, JOIN_AUTH_REJECTED, JOIN_REPLACED, LOOK_KEYS, MSG_REPLACED, NAME_MAX_LEN, NO_STALL, POSE_SIT, POSE_STAND,
   POS_SCALE, ROOM_NAME, SEND_HZ, SERVER_PORT, WALK_SPEED,
-  boundsForRows, clamp, type ChatMsg, type CorrectMsg, type EmoteMsg, type Look,
+  boundsForRows, clamp, type ChatMsg, type CorrectMsg, type EmoteMsg, type Look, type PongMsg,
 } from "../../shared/config.ts";
 import {
-  EMOTES, EMOTE_COOLDOWN_MS, EMOTE_KEYS, EMOTE_LAUGH, REACTIONS, REACT_COOLDOWN_MS, emoteById, emoteFromCommand, isRestPose,
+  DANCE_BPM, EMOTES, EMOTE_COOLDOWN_MS, EMOTE_KEYS, EMOTE_LAUGH, REACTIONS, REACT_COOLDOWN_MS, emoteById, emoteFromCommand, isRestPose,
 } from "../../shared/emotes.ts";
 import { ReactionFloats } from "./reactions.ts";
 import { labelDrop } from "./emotePose.ts";
@@ -168,6 +168,21 @@ let me: Avatar | null = null;
 const my = { x: 0, z: 0 };
 let lastSent = { x: NaN, z: NaN, t: 0 };
 let pingMs = NaN;
+/**
+ * Giờ server − giờ máy này (ms), ước lượng từ ping có RTT thấp nhất gần đây (giờ server ≈ lúc nhận − RTT/2).
+ * Dùng cho nhịp nhảy chung: mọi máy tính cùng một phách dù bấm nhảy lúc nào.
+ */
+let clockOffset = 0;
+const clockSamples: { rtt: number; offset: number }[] = [];
+function onPong(m: PongMsg) {
+  const now = performance.now();
+  pingMs = now - m.t;
+  clockSamples.push({ rtt: pingMs, offset: m.s - (Date.now() - pingMs / 2) });
+  if (clockSamples.length > 10) clockSamples.shift();
+  clockOffset = clockSamples.reduce((a, b) => (b.rtt < a.rtt ? b : a)).offset;
+}
+/** Nhịp chung của cả chợ: số phách kể từ mốc giờ server. */
+const danceBeat = () => ((Date.now() + clockOffset) / 60000) * DANCE_BPM;
 
 // ---------- Người bán: ngồi trong sạp ----------
 /** Sạp của mình theo server (Player.stall); NO_STALL = không có sạp. */
@@ -539,7 +554,7 @@ async function join() {
     if (m.pose !== undefined) setSitting(m.pose === POSE_SIT); // ngồi/đứng: vị trí và tư thế đổi cùng lúc
   });
   room.onMessage("sitDenied", (reason: string) => note(reason));
-  room.onMessage("pong", (t: number) => { pingMs = performance.now() - t; });
+  room.onMessage("pong", onPong);
   room.onMessage("catalog", () => scheduleCatalogReload());
   room.onMessage("emote", (m: EmoteMsg) => {
     const r = remotes.get(m.from);
@@ -1089,7 +1104,7 @@ function frame(now: number) {
     camera.lookAt(lookAt);
   }
 
-  avatars.update(dt, my.x, my.z);
+  avatars.update(dt, my.x, my.z, danceBeat());
 
   // 4) Nhãn tên & bong bóng chat chỉ cho người gần
   if (now - lastSeatTick > 250) { lastSeatTick = now; seatTick(now); }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { POSE_GROUND, POSE_LIE, POSE_SIT, POSE_STAND } from "../../shared/config.ts";
+import { POSE_DANCE, POSE_GROUND, POSE_LIE, POSE_SIT, POSE_STAND } from "../../shared/config.ts";
 import {
-  EMOTES, EMOTE_BECKON, EMOTE_BOW, EMOTE_CLAP, EMOTE_DANCE, EMOTE_JUMP, EMOTE_LAUGH, EMOTE_NOPE, EMOTE_RAISE,
+  DANCE_BAR_BEATS, EMOTES, EMOTE_BECKON, EMOTE_BOW, EMOTE_CLAP, EMOTE_DANCE, EMOTE_JUMP, EMOTE_LAUGH, EMOTE_NOPE, EMOTE_RAISE,
 } from "../../shared/emotes.ts";
 import { GROUND_DROP, bodyPose, envelope, labelDrop, newBodyPose } from "./emotePose.ts";
 
@@ -54,11 +54,23 @@ describe("emotePose", () => {
     expect(labelDrop(POSE_LIE)).toBeGreaterThan(labelDrop(POSE_GROUND));
   });
 
-  it("nhảy múa: xoay đúng một vòng, kết thúc về đứng thẳng", () => {
-    const dur = EMOTES.find((e) => e.id === EMOTE_DANCE)!.dur;
-    expect(pose(POSE_STAND, EMOTE_DANCE, 0).spin).toBe(0);
-    expect(pose(POSE_STAND, EMOTE_DANCE, dur).spin).toBeCloseTo(2 * Math.PI);
-    expect(pose(POSE_STAND, EMOTE_DANCE, dur).roll).toBeCloseTo(0);
+  it("nhảy múa theo nhịp chung: cùng phách thì mọi người cùng một dáng, không phụ thuộc lúc bấm", () => {
+    const dance = (beat: number, emoteT: number) => bodyPose(newBodyPose(), POSE_DANCE, 0, emoteT, 0, 0, beat);
+    expect(dance(12345.3, 0)).toEqual(dance(12345.3, 3.7));
+    // lặp lại sau mỗi bài 8 nhịp
+    const a = dance(3.3, 0), b = dance(3.3 + DANCE_BAR_BEATS * 5, 0);
+    expect(b.arm[0].x).toBeCloseTo(a.arm[0].x);
+    expect(b.roll).toBeCloseTo(a.roll);
+  });
+
+  it("bài nhảy: vỗ tay chạm nhau đúng phách (nhịp 2–3), xoay một vòng ở nhịp 6–7", () => {
+    const dance = (beat: number) => bodyPose(newBodyPose(), POSE_DANCE, 0, 0, 0, 0, beat);
+    expect(dance(3).arm[0].y).toBeCloseTo(-0.79, 2); // đúng phách: tay khép vào nhất
+    expect(dance(3.5).arm[0].y).toBeGreaterThan(-0.5);
+    expect(dance(6).spin).toBe(0);
+    expect(dance(7).spin).toBeCloseTo(Math.PI, 1);
+    expect(dance(7.95).spin).toBeGreaterThan(6);
+    expect(dance(8).spin).toBe(0);
   });
 
   it("cười ngả ra sau; thôi khỏi lắc đầu", () => {

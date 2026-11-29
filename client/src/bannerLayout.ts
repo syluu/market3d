@@ -1,4 +1,4 @@
-import { thumbPath } from "../../shared/seller.ts";
+import { BANNER_RATIO, thumbPath } from "../../shared/seller.ts";
 import { faceAisle, type SlotLike } from "./counterLayout.ts";
 import { SIGN_BOARD, SIGN_Y, signX } from "./stallLayout.ts";
 
@@ -7,9 +7,9 @@ import { SIGN_BOARD, SIGN_Y, signX } from "./stallLayout.ts";
  * Banner là tấm bảng dựng ngay trên biển tên sạp (cùng mặt phẳng, sát mép trên tấm nền biển), quay ra lối đi.
  */
 
-/** Tỉ lệ 2:1 như ảnh banner; hẹp hơn biển tên (4.2 m) để nằm gọn trên biển. */
-export const BANNER_W = 2.4;
-export const BANNER_H = 1.2;
+/** Rộng bằng tấm nền biển tên sạp (SIGN_BOARD.w = 4.4 m, kể cả viền); cao theo tỉ lệ 2:1 của ảnh banner (BANNER_RATIO). */
+export const BANNER_W = SIGN_BOARD.w;
+export const BANNER_H = BANNER_W / BANNER_RATIO;
 /** Mép trên tấm nền biển tên (stallLayout.ts). */
 export const SIGN_BOARD_TOP = SIGN_Y + SIGN_BOARD.h / 2;
 /** Tâm banner: mép dưới cao hơn mép trên tấm nền biển 3 cm → như dựng trên nóc biển. */

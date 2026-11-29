@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { slotPosition } from "../../shared/catalog.ts";
-import { signX } from "./stallLayout.ts";
-import { BANNER_H, SIGN_BOARD_TOP, bannerSpots, chooseBanners, diffBanners, type BannerSpot } from "./bannerLayout.ts";
+import { SIGN_BOARD, signX } from "./stallLayout.ts";
+import { BANNER_H, BANNER_W, SIGN_BOARD_TOP, bannerSpots, chooseBanners, diffBanners, type BannerSpot } from "./bannerLayout.ts";
 
 const slotOf = (slot: number, id: number | null, url: string | null) =>
   ({ ...slotPosition(slot), stall: id === null ? null : { id, bannerUrl: url } });
@@ -23,6 +23,8 @@ describe("bannerSpots", () => {
     expect(Math.abs(a.x)).toBeLessThan(Math.abs(sa.x)); // trước tâm sạp (phía lối đi), không phải sau mái
     expect(a.z).toBe(0);
     expect(a.y - BANNER_H / 2).toBeCloseTo(SIGN_BOARD_TOP + 0.03, 5); // mép dưới banner ngay trên mép trên biển
+    expect(BANNER_W).toBe(SIGN_BOARD.w); // rộng bằng biển tên
+    expect(BANNER_W / BANNER_H).toBe(2); // tỉ lệ ảnh banner
     expect(a.rotY).toBeCloseTo(Math.PI / 2); // bên trái: mặt trước (+z) quay về +x, tức về lối đi
     expect(b.rotY).toBeCloseTo(-Math.PI / 2);
   });

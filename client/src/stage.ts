@@ -22,7 +22,15 @@ import type { BeatState } from "./stageSync.ts";
 const TRUSS_Y = 12.4;
 const TOWER_X = 12.4;
 const TRUSS = 0.4;
-const SCREEN_W = 14, SCREEN_H = SCREEN_W * 9 / 16;
+/**
+ * Màn hình LED 16:9 (nội dung vẽ 1024 × 576, stageScreen.ts). To hết cỡ giữa hai cột LED sát giàn và dưới dàn laser
+ * (đỉnh màn hình ≈ 11.5 m < laser ở TRUSS_Y − 0.5).
+ */
+const SCREEN_W = 17, SCREEN_H = SCREEN_W * 9 / 16;
+/** Mép dưới màn hình cao hơn sàn sân khấu chừng này (m). */
+const SCREEN_LIFT = 0.6;
+/** Cột LED (VU) hai bên: sát cột giàn chính, chừa chỗ cho màn hình lớn. */
+const LED_COL_X = TOWER_X - 0.9;
 const EFFECT_FAR = 85;
 const GROUP_FAR = 125;
 
@@ -249,7 +257,7 @@ export function buildStage(rows: number, quality: "high" | "low"): Stage {
   for (const s of [-1, 1]) P.box(C.black, [s * (TOWER_X + 0.05), (DY + TRUSS_Y) / 2 + 0.2, (zf + 1.4 + zb) / 2], [0.06, TRUSS_Y - DY, zb - zf - 1.6]);
 
   // ---- Màn hình LED: viền đen, hai cột truss đỡ ----
-  const scrY = DY + 1.4 + SCREEN_H / 2;
+  const scrY = DY + SCREEN_LIFT + SCREEN_H / 2;
   P.box(C.bezel, [0, scrY, SZ + 0.12], [SCREEN_W + 0.5, SCREEN_H + 0.5, 0.25]);
   for (const s of [-1, 1]) truss(P, [s * (SCREEN_W / 2 + 0.6), DY, SZ + 0.45], [s * (SCREEN_W / 2 + 0.6), TRUSS_Y, SZ + 0.45], 2);
 
@@ -348,7 +356,7 @@ export function buildStage(rows: number, quality: "high" | "low"): Stage {
   const nCol = 16;
   for (const s of [-1, 1]) for (let i = 0; i < nCol; i++) {
     leds.push({ kind: "col", t: i / (nCol - 1), k: s });
-    ledXf.push({ p: [s * 9.4, DY + 0.5 + i * 0.62, SZ - 0.05], s: [0.9, 0.5, 0.08] });
+    ledXf.push({ p: [s * LED_COL_X, DY + 0.5 + i * 0.62, SZ - 0.05], s: [0.9, 0.5, 0.08] });
   }
   const nFascia = 52;
   for (let i = 0; i < nFascia; i++) {

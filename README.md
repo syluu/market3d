@@ -35,6 +35,17 @@ Chi phí:
 
 Khi đã đăng nhập, trang phục còn được lưu theo tài khoản trong DB (`PATCH /api/me`) và server dùng bản trong DB khi vào phòng; `localStorage` chỉ là bản dự phòng cho khách.
 
+### Chụp ảnh và selfie
+
+Nút **📷** cạnh ô chat (hoặc phím **P**) mở thanh máy ảnh, các bảng trên màn hình tạm ẩn để dễ ngắm.
+
+- **Thường:** chụp đúng góc camera đang nhìn. **Selfie:** camera ra trước mặt, nhân vật quay mặt vào ống kính. Kéo ngang để xoay quanh mình, kéo dọc để nâng / hạ máy, cuộn chuột hoặc chụm hai ngón để xa gần. Màn dọc (điện thoại) thì máy tự lùi xa hơn. Đi trong lúc selfie thì camera chạy trước như quay vlog. Bấm 😀 để tạo dáng (vẫy tay, nhảy…), người đứng cạnh cũng lên hình.
+- **Đèn rọi selfie:** đèn rọi gắn trên máy chiếu vào mặt (cảnh đêm mặt không bị tối), sáng như nhau dù xa hay gần, tầm chiếu ngắn nên không rọi cả hậu cảnh. Đèn luôn nằm trong cảnh với cường độ 0 khi tắt, để bật / tắt không biên dịch lại shader.
+- **Hẹn giờ 3 giây** (nhớ lựa chọn), có tiếng bíp, tiếng màn trập và đèn flash.
+- Ảnh là khung hình 3D vẽ lại ở **cạnh dài ≈ 1920 px** (không quá 4,2 triệu điểm ảnh), có nhãn tên, bong bóng chat, biểu cảm, nhưng **không có các bảng HTML**. Góc dưới đóng dấu tên chợ (chữ trên cổng), ngày giờ và "📷 tên người chụp".
+- Popup xem trước: **Tải về** (`cho3d-YYYYMMDD-HHMMSS.jpg`), **Chia sẻ** (bảng chia sẻ của điện thoại / Windows, khi trình duyệt chia sẻ được file), **Sao chép** (PNG vào bộ nhớ tạm, dán vào chat), **Chụp tiếp**.
+- Hoàn toàn ở trình duyệt: không tải ảnh lên server, không tốn băng thông. Mã: `client/src/photo/` (`shot.ts` tính toán có test, `photo.ts` giao diện), chỗ vẽ khung hình chụp là `takeShot()` trong `main.ts`.
+
 ## Load test bằng bot
 
 Server phải đang chạy (`npm run server` hoặc `npm run dev`). Bot vào chợ như **khách** (không đăng nhập), nên nếu server đã cấu hình Supabase thì phải chạy server với `ALLOW_GUESTS=1` (ví dụ `ALLOW_GUESTS=1 npm run server`), nếu không bot sẽ bị từ chối "Cần đăng nhập Google để vào chợ". Sau đó:
@@ -415,6 +426,7 @@ client/
   src/stage.ts         sân khấu: khối tĩnh, màn hình, loa, đèn, chùm sáng, laze, LED và hiệu ứng theo nhịp
   src/stageScreen.ts   màn hình LED: ScreenContent, slideshow, bố cục đấu giá, vẽ canvas, tải/giải phóng ảnh theo khoảng cách
   src/auction/         đấu giá phía người chơi: trạng thái, bảng góc phải, popup món, thanh trả nhanh, màn hình LED, thanh toán
+  src/photo/           chụp ảnh / selfie: thanh máy ảnh, camera selfie, đóng dấu, xem trước, tải về / chia sẻ
   src/stageMusic.ts    nhạc sân khấu: StageAudio chọn cách phát (audio / YouTube), tầm tải, tự phát bị chặn, link lỗi; HtmlAudioBackend (đồng bộ, CORS)
   src/stageYouTube.ts  nhạc sân khấu từ link YouTube: trình phát trong bảng "🎵 Nhạc sân khấu" (200×200, thu gọn = gỡ trình phát), đồng bộ, lặp, âm lượng, phát hiện bị chặn
   src/youtubeApi.ts    tải YouTube IFrame API khi cần, tham số trình phát, thử link YouTube cho trang admin

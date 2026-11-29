@@ -402,3 +402,54 @@ body.customizing .joystick { display: none; }
 .an-arrow:hover { color: var(--text); }
 .an-link:hover { text-decoration: underline; }
 @media (max-width: 560px) { .an { width: min(280px, calc(100vw - 16px)); } }
+
+/* ---------- Chụp ảnh (photo/photo.ts) ----------
+   Thanh máy ảnh: giữa dưới trên màn rộng; màn hẹp hơn (ô chat / joystick chiếm góc dưới) thì giữa trên.
+   Đang mở máy ảnh: ẩn các bảng góc trên / giữa dưới cho dễ nhìn khung hình (ảnh chụp vốn không có các bảng này). */
+.ph-bar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 7; display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px; background: rgba(22, 24, 28, 0.9); border: 1px solid var(--panel-line); border-radius: 999px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3); }
+.ph-bar button { font: 500 13px "Be Vietnam Pro", system-ui, sans-serif; color: var(--text); cursor: pointer; }
+.ph-modes { display: flex; background: rgba(255, 255, 255, 0.06); border-radius: 999px; padding: 2px; }
+.ph-mode, .ph-timer { padding: 7px 12px; border: 0; border-radius: 999px; background: none; white-space: nowrap; }
+.ph-mode[aria-pressed="true"] { background: var(--accent); color: #fff; font-weight: 600; }
+.ph-timer { border: 1px solid var(--panel-line); }
+.ph-timer[aria-pressed="true"] { border-color: var(--warn); color: var(--warn); }
+.ph-shutter { width: 56px; height: 56px; flex: none; border-radius: 50%; border: 4px solid #fff; background: #fff; box-shadow: inset 0 0 0 3px #16181c; }
+.ph-shutter:hover:not(:disabled) { background: #e8f3ff; }
+.ph-shutter:active:not(:disabled) { transform: scale(0.94); }
+.ph-shutter:disabled { opacity: 0.5; cursor: default; }
+.ph-close { width: 34px; height: 34px; flex: none; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.08); font-size: 20px !important; line-height: 1; }
+.ph-tip { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); white-space: nowrap; font-size: 12px; color: #fff;
+  background: rgba(22, 24, 28, 0.7); padding: 4px 10px; border-radius: 999px; pointer-events: none; transition: opacity 0.6s; }
+.ph-tip.faded { opacity: 0; }
+#photoBtn[aria-pressed="true"] { border-color: var(--accent); background: rgba(58, 160, 255, 0.25); }
+body.photo-mode .where, body.photo-mode .right-col, body.photo-mode .hint, body.photo-mode .seat-btn, body.photo-mode .qb,
+body.photo-mode .music-hint, body.photo-mode .topbar, body.photo-mode .chatlog { display: none !important; }
+body.customizing .ph-bar, body.customizing .ph-tip { display: none; }
+@media (max-width: 1100px) {
+  .ph-bar { bottom: auto; top: 62px; }
+  .ph-tip { bottom: auto; top: calc(100% + 8px); }
+}
+@media (max-width: 480px) {
+  .ph-bar { gap: 5px; padding: 6px; max-width: calc(100vw - 16px); }
+  .ph-mode, .ph-timer { padding: 7px 8px; font-size: 12px !important; }
+  .ph-shutter { width: 48px; height: 48px; }
+  .ph-tip { white-space: normal; width: max-content; max-width: calc(100vw - 32px); text-align: center; }
+}
+.ph-count { position: fixed; left: 50%; top: 45%; transform: translate(-50%, -50%); z-index: 8; font: 700 120px/1 "Be Vietnam Pro", system-ui, sans-serif;
+  color: #fff; text-shadow: 0 4px 24px rgba(0, 0, 0, 0.5); pointer-events: none; }
+.ph-count.pop { animation: ph-pop 1s ease-out; }
+@keyframes ph-pop { 0% { transform: translate(-50%, -50%) scale(1.6); opacity: 0; } 20% { transform: translate(-50%, -50%) scale(1); opacity: 1; } 100% { opacity: 0.2; } }
+.ph-flash { position: fixed; inset: 0; z-index: 30; background: #fff; opacity: 0; pointer-events: none; }
+.ph-flash.on { animation: ph-flash 0.5s ease-out; }
+@keyframes ph-flash { 0% { opacity: 0.85; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ph-flash.on { animation-duration: 0.2s; } .ph-count.pop { animation: none; } }
+/* Popup xem trước ảnh */
+.modal.modal-photo { width: min(820px, 100%); }
+.ph-img { display: block; width: 100%; max-height: calc(100vh - 220px); object-fit: contain; border-radius: 10px; background: #000; }
+.ph-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.ph-dl { display: inline-flex; align-items: center; padding: 8px 12px; border-radius: 9px; border: 1px solid var(--panel-line); background: rgba(255, 255, 255, 0.08);
+  color: var(--text); text-decoration: none; }
+.ph-dl.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.ph-msg { margin: 8px 0 0; color: var(--muted); min-height: 1em; }
+.ph-msg:empty { display: none; }

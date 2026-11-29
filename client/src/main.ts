@@ -54,6 +54,8 @@ import { mountAuctionBoard, mountQuickBid, resultLine } from "./auction/board.ts
 import { openWinModal } from "./auction/payment.ts";
 import { AuctionScreenContent } from "./auction/screenContent.ts";
 import type { AuctionMessage } from "../../shared/auction.ts";
+import { mountPhoto } from "./photo/photo.ts";
+import { selfieCamera, selfieZoomForAspect, shotPixelRatio, turnToward } from "./photo/shot.ts";
 
 /** Chép Look từ schema (đối tượng có getter) sang object thường. */
 function toLook(src: any): Look {
@@ -910,6 +912,7 @@ addEventListener("keydown", (e) => {
     return;
   }
   if (e.key === "Escape" && (emoteMenuOpen() || dancePickOpen())) { toggleEmoteMenu(false); closeDancePick(); return; }
+  if (e.key.toLowerCase() === "p" && !e.ctrlKey && !e.altKey && !e.metaKey) { if (!e.repeat) photo.shoot(); return; }
   // Phím 1–9, 0, -, =: động tác theo thứ tự trong bảng (không nhận Ctrl/Alt/Cmd + phím của trình duyệt).
   const n = e.key.length === 1 ? EMOTE_KEYS.indexOf(e.key) : -1;
   if (n >= 0 && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey) {
@@ -1111,6 +1114,67 @@ let camYaw = 0;
 let camPitch = 0;
 let moveTarget: { x: number; z: number } | null = null;
 let drag: { x: number; y: number; moved: number } | null = null;
+
+// ---------- Chụp ảnh / selfie (photo/) ----------
+/** Camera selfie: đứng trước mặt nhân vật theo hướng camYaw, nhân vật quay mặt vào ống kính khi đứng yên. */
+let selfie = false;
+/**
+ * Đèn rọi selfie (như đèn vòng của điện thoại): gắn trên máy ảnh, chiếu vào mặt, sáng dần khi vào selfie và tắt dần khi ra.
+ * Luôn nằm trong cảnh (tắt = cường độ 0) vì thêm / bớt đèn làm three.js biên dịch lại shader của mọi vật liệu (giật hình).
+ * Cường độ nhân bình phương khoảng cách → mặt sáng như nhau dù đứng xa hay gần; tầm chiếu giới hạn để không rọi cả hậu cảnh.
+ */
+const SELFIE_LIGHT = 1.3;
+const selfieLight = new THREE.SpotLight(0xfff1e0, 0, 0, Math.PI / 7, 0.65, 2);
+selfieLight.castShadow = false;
+scene.add(selfieLight, selfieLight.target);
+let selfieGlow = 0;
+function updateSelfieLight(dt: number) {
+  selfieGlow += ((selfie ? 1 : 0) - selfieGlow) * (1 - Math.exp(-6 * dt));
+  if (selfieGlow < 0.002) { selfieLight.intensity = 0; return; }
+  const d = camera.position.distanceTo(lookAt);
+  selfieLight.position.copy(camera.position);
+  selfieLight.position.y += 0.3;
+  selfieLight.target.position.copy(lookAt);
+  selfieLight.distance = d + 3;
+  selfieLight.intensity = selfieGlow * SELFIE_LIGHT * d * d;
+}
+/** Lời hẹn chụp: khung hình kế tiếp vẽ ở độ phân giải chụp rồi trả bản sao cho photo.ts. */
+let shotWaiters: { ok: (c: HTMLCanvasElement) => void; fail: (e: unknown) => void }[] = [];
+const photo = mountPhoto($("photoBtn"), {
+  grab: () => new Promise((ok, fail) => shotWaiters.push({ ok, fail })),
+  setSelfie: (on) => {
+    selfie = on;
+    // Vào selfie: camera ra trước mặt (hướng nhân vật đang nhìn). Ra: camera đi theo phía sau như thường.
+    if (on && me) { camYaw = me.yaw; camPitch = 0; }
+  },
+  title: () => catalog.settings.gateTitle,
+  who: () => myName,
+});
+/**
+ * Vẽ một khung hình ở độ phân giải chụp (shotPixelRatio) và chép ra canvas 2D ngay trong cùng lượt vẽ
+ * (canvas WebGL không giữ bộ đệm sau khi trình duyệt hiển thị), rồi trả tỉ lệ cũ và vẽ lại khung hình thường.
+ */
+function takeShot() {
+  const waiters = shotWaiters;
+  shotWaiters = [];
+  const pr = renderer.getPixelRatio();
+  const want = shotPixelRatio(innerWidth, innerHeight, pr);
+  const resize = (r: number) => { renderer.setPixelRatio(r); ambience.setSize(innerWidth, innerHeight); };
+  try {
+    if (want !== pr) resize(want);
+    ambience.render();
+    const src = renderer.domElement;
+    const out = document.createElement("canvas");
+    out.width = src.width;
+    out.height = src.height;
+    out.getContext("2d")!.drawImage(src, 0, 0);
+    for (const w of waiters) w.ok(out);
+  } catch (e) {
+    for (const w of waiters) w.fail(e);
+  } finally {
+    if (want !== pr) { resize(pr); ambience.render(); }
+  }
+}
 const raycaster = new THREE.Raycaster();
 const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const deckPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -1424,6 +1488,8 @@ function frame(now: number) {
       my.x = c.x; my.z = c.z;
     }
     avatars.moveTo(me, my.x, my.z, dt);
+    // Selfie: đứng yên thì quay mặt vào ống kính (đi thì vẫn quay theo hướng đi, camera chạy trước như quay vlog).
+    if (selfie && !vx && !vz) me.yaw = turnToward(me.yaw, camYaw, dt * 8);
 
     if (room && now - lastSent.t >= 1000 / SEND_HZ && (my.x !== lastSent.x || my.z !== lastSent.z)) {
       room.send("move", { x: my.x, z: my.z });
@@ -1465,6 +1531,13 @@ function frame(now: number) {
     camera.position.lerp(camPos, 1 - Math.exp(-6 * dt));
     lookAt.set(my.x - fz * side, (narrow ? 0.35 : 1.0) + camLift, my.z + fx * side);
     camera.lookAt(lookAt);
+  } else if (selfie && me) {
+    // Selfie: kéo ngang xoay quanh mình, kéo dọc nâng / hạ máy, cuộn / chụm để xa gần (shot.ts).
+    zoom = zoomStep(zoom, zoomTarget, dt);
+    const c = selfieCamera(my.x, my.z, camLift, camYaw, selfieZoomForAspect(zoom, camera.aspect), camPitch, sitting);
+    const r = clipCameraToRoofs(c.look.x, c.look.y, c.look.z, c.pos.x, c.pos.y, c.pos.z);
+    camera.position.lerp(camPos.set(r.x, r.y, r.z), 1 - Math.exp(-8 * dt));
+    camera.lookAt(lookAt.set(c.look.x, c.look.y, c.look.z));
   } else {
     // Đứng hay ngồi trong sạp đều dùng camera đi theo này: kéo để xoay quanh nhân vật, cuộn để zoom.
     zoom = zoomStep(zoom, zoomTarget, dt);
@@ -1481,6 +1554,7 @@ function frame(now: number) {
     camera.lookAt(lookAt);
   }
 
+  updateSelfieLight(dt);
   avatars.update(dt, my.x, my.z, serverNow());
 
   // 4) Nhãn tên & bong bóng chat chỉ cho người gần
@@ -1542,7 +1616,8 @@ function frame(now: number) {
   }
   updateHover();
   ambience.update(dt, now / 1000, my.x, my.z);
-  ambience.render();
+  if (shotWaiters.length) takeShot();
+  else ambience.render();
   updateHud(now);
   requestAnimationFrame(frame);
 }

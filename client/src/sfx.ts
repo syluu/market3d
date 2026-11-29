@@ -43,6 +43,29 @@ function click(c: AudioContext, out: AudioNode, t: number, gain: number) {
   src.start(t);
 }
 
+/** Tiếng màn trập máy ảnh: hai nhát "tách" sát nhau. */
+export function playShutter() {
+  if (!ctx || ctx.state !== "running") return;
+  const c = ctx, t = c.currentTime + 0.01;
+  click(c, c.destination, t, 0.8);
+  click(c, c.destination, t + 0.07, 0.55);
+}
+
+/** Tiếng "bíp" đếm ngược hẹn giờ chụp; tiếng cuối cao hơn. */
+export function playBeep(last = false) {
+  if (!ctx || ctx.state !== "running") return;
+  const c = ctx, t = c.currentTime + 0.01;
+  const o = c.createOscillator(), a = c.createGain();
+  o.type = "sine";
+  o.frequency.value = last ? 1760 : 880;
+  a.gain.setValueAtTime(0, t);
+  a.gain.linearRampToValueAtTime(0.18, t + 0.01);
+  a.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+  o.connect(a).connect(c.destination);
+  o.start(t);
+  o.stop(t + 0.2);
+}
+
 /**
  * Tiếng thanh toán "cạch – ting ting – xủng xẻng": ngăn kéo bật ra, hai tiếng chuông, vài đồng xu leng keng.
  * @param volume 0..1 (giảm theo khoảng cách tới sạp); @param pan −1 (trái) .. 1 (phải).

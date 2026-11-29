@@ -87,6 +87,20 @@ describe("cleanupOrphans", () => {
     expect((await cleanupOrphans(db.sql, store)).stage.removed.sort()).toEqual([used, used.replace(".webp", "_s.webp")]);
   });
 
+  it("ảnh QR hòm công đức và ảnh box thông báo (cũng ở stage/) không bị dọn", async () => {
+    const qr = "stage/3b7a3c1e-1234-4abc-8def-0123456789ab.webp";
+    const ad = "stage/4b7a3c1e-1234-4abc-8def-0123456789ab.webp";
+    await db.sql`insert into market_settings (key, value) values ('donation', ${db.sql.json({ enabled: true, image: qr, title: "A", message: "" })})
+      on conflict (key) do update set value = excluded.value`;
+    await db.sql`insert into market_settings (key, value) values ('announcement', ${db.sql.json({ enabled: true, image: ad, title: "B", description: "", url: "" })})
+      on conflict (key) do update set value = excluded.value`;
+    for (const f of [qr, ad]) { store.put(PUBLIC_BUCKET, f, 10, OLD); store.put(PUBLIC_BUCKET, f.replace(".webp", "_s.webp"), 10, OLD); }
+    const r = await cleanupOrphans(db.sql, store);
+    for (const f of [qr, ad]) expect(r.stage.removed).not.toContain(f);
+    expect(store.has(PUBLIC_BUCKET, qr) && store.has(PUBLIC_BUCKET, ad)).toBe(true);
+    await db.sql`delete from market_settings where key in ('donation', 'announcement')`;
+  });
+
   it("nhạc sân khấu (stage-audio/): giữ bài trong stage_tracks, bài đang chọn và file mới; xóa bài đã bỏ; ảnh stage/ không đụng", async () => {
     const f = (i: number, ext = "mp3") => `stage-audio/${i}b7a3c1e-1234-4abc-8def-0123456789ab.${ext}`;
     const set = (key: string, value: unknown) => db.sql`insert into market_settings (key, value) values (${key}, ${db.sql.json(value as never)})

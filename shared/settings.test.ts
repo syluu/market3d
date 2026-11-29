@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_DONATION, DEFAULT_EFFECTS, DEFAULT_SETTINGS, DONATION_MESSAGE_MAX, DEFAULT_STAGE_MUSIC, EFFECT_FIELDS, GATE_THEMES, GATE_TITLE_MAX, STAGE_SLIDES_MAX, STAGE_URL_MAX,
+  ANNOUNCE_TITLE_MAX, DEFAULT_ANNOUNCEMENT, DEFAULT_DONATION, DEFAULT_EFFECTS, DEFAULT_SETTINGS, DONATION_MESSAGE_MAX, DEFAULT_STAGE_MUSIC, EFFECT_FIELDS, GATE_THEMES, GATE_TITLE_MAX, STAGE_SLIDES_MAX, STAGE_URL_MAX,
   mergeTrackEdits, normalizeSettings, parseSettingsPatch, publicSettings, resolveStageMusic, stageMusicTrackProblem,
 } from "./settings.ts";
 import { STAGE_AUDIO_MAX_BYTES, STAGE_TRACKS_MAX } from "./stageAudio.ts";
@@ -241,5 +241,24 @@ describe("hòm công đức và bảng độ mượt", () => {
     expect(parseSettingsPatch({ showPerf: "no" }).ok).toBe(false);
     expect(normalizeSettings({ donation: 5 }).donation).toEqual(DEFAULT_DONATION);
     expect(publicSettings(DEFAULT_SETTINGS)).toMatchObject({ showPerf: true, donation: DEFAULT_DONATION });
+  });
+});
+
+describe("box thông báo", () => {
+  const IMG = "stage/0b7a3c1e-1234-4abc-8def-0123456789ab.webp";
+  it("mặc định tắt, công khai; bật cần tiêu đề hoặc ảnh", () => {
+    expect(DEFAULT_SETTINGS.announcement).toEqual(DEFAULT_ANNOUNCEMENT);
+    expect(publicSettings(DEFAULT_SETTINGS).announcement).toEqual(DEFAULT_ANNOUNCEMENT);
+    expect(parseSettingsPatch({ announcement: { enabled: true } }).ok).toBe(false);
+    expect(parseSettingsPatch({ announcement: { enabled: true, image: IMG } }).ok).toBe(true);
+    const r = parseSettingsPatch({ announcement: { enabled: true, title: " Đêm  nhạc ", description: "a\r\nb", url: "https://x.vn/e" } });
+    expect(r).toEqual({ ok: true, value: { announcement: { enabled: true, title: "Đêm nhạc", image: "", description: "a\nb", url: "https://x.vn/e" } } });
+  });
+  it("từ chối link / ảnh không phải http(s), trường lạ, chữ quá dài", () => {
+    expect(parseSettingsPatch({ announcement: { title: "A", url: "javascript:alert(1)" } }).ok).toBe(false);
+    expect(parseSettingsPatch({ announcement: { title: "A", image: "data:image/png;base64,xx" } }).ok).toBe(false);
+    expect(parseSettingsPatch({ announcement: { title: "A", x: 1 } }).ok).toBe(false);
+    expect(parseSettingsPatch({ announcement: { title: "x".repeat(ANNOUNCE_TITLE_MAX + 1) } }).ok).toBe(false);
+    expect(normalizeSettings({ announcement: "bad" }).announcement).toEqual(DEFAULT_ANNOUNCEMENT);
   });
 });

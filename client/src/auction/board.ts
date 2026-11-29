@@ -9,14 +9,15 @@ import { auctionState, BidError, clock, minBid, onAuctionChange, placeBid, showi
  * Bảng đấu giá góc phải (dưới bảng Độ mượt): món đang đấu (giá, người dẫn, đồng hồ) + các món sắp tới; trong khoảng hiện kết
  * quả là người thắng. Bấm vào món → popup xem / trả giá. Không có gì đang đấu / sắp tới thì ẩn. Màn hẹp: thu thành nút 🔨.
  */
-export function mountAuctionBoard(perf: HTMLElement): { refresh: () => void } {
+/** Bảng đấu giá trong cột góc phải (index.html #rightCol), dưới bảng Độ mượt và box thông báo. */
+export function mountAuctionBoard(column: HTMLElement): { refresh: () => void } {
   const list = h("div", { class: "ab-list" });
   const chip = h("button", { type: "button", class: "ab-chip", "aria-expanded": "false", title: "Đấu giá" }, "🔨");
   const head = h("div", { class: "ab-head" }, h("span", {}, "🔨 Đấu giá"),
     h("button", { type: "button", class: "ab-min", "aria-label": "Thu gọn", onclick: () => setOpen(false) }, "–"));
   const box = h("aside", { class: "ab hidden", "aria-label": "Đấu giá" }, head, list);
   const root = h("div", { class: "ab-root hidden" }, chip, box);
-  document.body.append(root);
+  column.append(root);
 
   let open = !matchMedia("(max-width: 560px)").matches;
   function setOpen(v: boolean) { open = v; chip.setAttribute("aria-expanded", String(v)); refresh(); }
@@ -47,8 +48,6 @@ export function mountAuctionBoard(perf: HTMLElement): { refresh: () => void } {
     root.classList.toggle("is-live", !!s.live);
     box.classList.toggle("hidden", !open);
     if (!has || !open) return;
-    // Ngay dưới bảng Độ mượt (bảng đó thu gọn / mở thì đi theo); admin ẩn bảng thì ở chỗ của bảng.
-    root.style.top = perf.classList.contains("hidden") ? "64px" : `${Math.round(perf.getBoundingClientRect().bottom + 8)}px`;
     const me = auctionCtx().meId();
     const rows: Node[] = [];
     if (s.live) rows.push(row(s.live, true));

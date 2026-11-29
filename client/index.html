@@ -13,8 +13,8 @@
   <div id="app"></div>
 
   <header class="topbar">
-    <div class="brand">CHỢ<span>3D</span></div>
-    <div class="status"><span class="dot" id="connDot"></span><span id="connText">Đang kết nối…</span> · <b id="ccu">0</b> người đang dạo</div>
+    <div class="brand" id="brand">CHỢ<span>3D</span></div>
+    <div class="status"><span class="dot" id="connDot"></span><span id="connText">Đang kết nối…</span> · <b id="ccu">0</b> người đang đi chợ</div>
     <div class="top-right">
       <button type="button" class="outfit-btn hidden" id="cartBtn">Giỏ (0)</button>
       <button type="button" class="outfit-btn hidden" id="loginBtn">Đăng nhập Google</button>
@@ -43,6 +43,8 @@
   </section>
   <button type="button" class="yt-chip hidden" id="ytChip" title="Mở lại trình phát YouTube và nghe nhạc sân khấu">🎵 Mở nhạc sân khấu</button>
 
+  <!-- Cột góc trên bên phải: bảng Độ mượt, box thông báo (announce.ts), bảng đấu giá (auction/board.ts) xếp chồng. -->
+  <div class="right-col" id="rightCol">
   <aside class="perf" id="perf">
     <div class="perf-head">Độ mượt <button id="perfToggle" type="button" aria-label="Thu gọn">–</button></div>
     <dl id="perfBody">
@@ -56,6 +58,7 @@
       <dt>Chất lượng</dt><dd><button id="qBtn" type="button">Cao</button></dd>
     </dl>
   </aside>
+  </div>
 
   <form class="chat" id="chatForm" autocomplete="off">
     <input id="chatInput" maxlength="120" placeholder="Nói với người đứng gần (Enter)" />

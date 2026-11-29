@@ -15,6 +15,7 @@ import { buildMarket, disposeMarket, nearestStall } from "./scene.ts";
 import { Ambience } from "./ambience.ts";
 import { buildGate, type Gate } from "./gate.ts";
 import { buildAltar } from "./altar.ts";
+import { mountAnnounce } from "./announce.ts";
 import { buildDonationBoxes, openDonationPopup, type DonationBoxes } from "./donationBox.ts";
 import { api, ApiError, getConfig, loadCatalog } from "./api.ts";
 import { clampWalk, groundHeight, nextWaypoint, stageCameraClip, walkRects } from "../../shared/stage.ts";
@@ -168,6 +169,19 @@ applyDonation(catalog.settings, catalog.rows);
 /** Bảng "Độ mượt" góc trên phải: admin ẩn / hiện cho mọi người (vẫn đo FPS để tự hạ chất lượng). */
 const applyPerfBox = (s: PublicSettings) => $("perf").classList.toggle("hidden", !s.showPerf);
 applyPerfBox(catalog.settings);
+/** Box thông báo / quảng cáo góc trên phải (announce.ts), dưới bảng Độ mượt, trên bảng đấu giá. */
+const announce = mountAnnounce($("rightCol"), appConfig.imageBaseUrl);
+announce.set(catalog.settings.announcement);
+/** Tên chợ trên thanh trên cùng (và tab trình duyệt) theo chữ trên cổng chào; chữ cuối tô màu nhấn như logo "CHỢ 3D". */
+function applyBrand(s: PublicSettings) {
+  const words = s.gateTitle.trim().split(/\s+/);
+  const last = words.length > 1 ? words.pop()! : "";
+  const el = $("brand");
+  el.replaceChildren(words.join(" ") + (last ? " " : ""));
+  if (last) { const sp = document.createElement("span"); sp.textContent = last; el.append(sp); }
+  document.title = s.gateTitle;
+}
+applyBrand(catalog.settings);
 /** Kiểu nhân vật admin chọn; máy chất lượng "Thấp" luôn dùng hình hộp (nhẹ hơn). */
 function avatarStyleFor(s: PublicSettings): AvatarStyle {
   return quality === "high" ? s.avatarStyle : "box";
@@ -284,6 +298,8 @@ async function reloadCatalog() {
     avatars.setStyle(avatarStyleFor(next.settings));
     ambience.setEffects(next.settings.effects);
     applyPerfBox(next.settings);
+    announce.set(next.settings.announcement);
+    applyBrand(next.settings);
     catalog = { ...catalog, settings: next.settings };
   }
   applyDonation(catalog.settings, catalog.rows);
@@ -550,7 +566,7 @@ renderCartBtn();
 // ---------- Đấu giá ----------
 // Bảng góc phải (mọi nơi trong chợ), popup món, thanh trả nhanh + thông báo chat khi đứng gần sân khấu (auction/*).
 configureAuctionUi({ imageBase: appConfig.imageBaseUrl, meId: () => meInfo?.id ?? null, signIn: () => { void signInWithGoogle(); } });
-mountAuctionBoard($("perf"));
+mountAuctionBoard($("rightCol"));
 const quickBid = mountQuickBid();
 /** Đứng ở sân trước / trên sân khấu: thấy thanh trả nhanh và thông báo đấu giá trong khung chat. */
 let nearStage = false;

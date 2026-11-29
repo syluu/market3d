@@ -132,6 +132,24 @@ export interface Donation {
 }
 export const DEFAULT_DONATION: Donation = { enabled: false, image: "", title: "Hòm công đức", message: "" };
 
+// ---- Box thông báo / quảng cáo góc trên bên phải ----
+
+export const ANNOUNCE_TITLE_MAX = 80;
+export const ANNOUNCE_DESC_MAX = 500;
+
+/**
+ * Box thông báo góc trên bên phải (client/src/announce.ts): quảng cáo, thông báo sự kiện. Ảnh: `stage/{uuid}.webp` đã
+ * upload (cùng luồng ảnh slide) hoặc URL http/https; url: link "Xem chi tiết" (mở tab mới). Bật cần tiêu đề hoặc ảnh.
+ */
+export interface Announcement {
+  enabled: boolean;
+  title: string;
+  image: string;
+  description: string;
+  url: string;
+}
+export const DEFAULT_ANNOUNCEMENT: Announcement = { enabled: false, title: "", image: "", description: "", url: "" };
+
 export interface MarketSettings {
   /** Trang trí cổng chào ở lối vào. */
   gateTheme: GateTheme;
@@ -149,6 +167,7 @@ export interface MarketSettings {
   /** Hiện bảng "Độ mượt" (FPS, ping…) ở góc trên bên phải cho mọi người. */
   showPerf: boolean;
   donation: Donation;
+  announcement: Announcement;
   /** Đấu giá: tài khoản công ty nhận tiền (null = chưa cài). Chỉ admin và người thắng thấy. */
   auctionPayment: PaymentInfo | null;
   /** Đấu giá: món chốt xong thì món kế tiếp tự mở sau gapSec giây (không chờ giờ hẹn). */
@@ -165,7 +184,7 @@ export const DEFAULT_STAGE_MUSIC: StageMusic = { url: null, playing: false, star
 export const DEFAULT_SETTINGS: MarketSettings = {
   gateTheme: "default", gateTitle: "CHỢ 3D",
   stageSlides: [], stageSlideSeconds: STAGE_SLIDE_SECONDS.default, stageMusic: DEFAULT_STAGE_MUSIC, stageTracks: [],
-  avatarStyle: "chibi", effects: DEFAULT_EFFECTS, showPerf: true, donation: DEFAULT_DONATION,
+  avatarStyle: "chibi", effects: DEFAULT_EFFECTS, showPerf: true, donation: DEFAULT_DONATION, announcement: DEFAULT_ANNOUNCEMENT,
   auctionPayment: null, auctionChain: DEFAULT_AUCTION_CHAIN, auctionResultSec: RESULT_SEC.default,
 };
 
@@ -404,21 +423,45 @@ function parseMessage(v: unknown, what: string, max: number): ParseResult<string
   return { ok: true, value: out };
 }
 
+/** Ảnh tùy chọn: "" / null = không có; ảnh đã upload (`stage/{uuid}.webp`) hoặc URL http/https. */
+function parseImage(v: unknown, what: string): ParseResult<string> {
+  if (v === undefined || v === null || v === "") return { ok: true, value: "" };
+  if (typeof v === "string" && STAGE_IMAGE_RE.test(v)) return { ok: true, value: v };
+  const u = parseHttpUrl(v, what);
+  return u.ok ? u : { ok: false, error: `${what} phải là ảnh đã upload hoặc URL http/https` };
+}
+
+function parseAnnouncement(v: unknown): ParseResult<Announcement> {
+  if (!isObj(v)) return { ok: false, error: "Box thông báo không hợp lệ" };
+  const bad = onlyKeys(v, ["enabled", "title", "image", "description", "url"], "Box thông báo");
+  if (bad) return { ok: false, error: bad };
+  const enabled = v.enabled ?? false;
+  if (typeof enabled !== "boolean") return { ok: false, error: "Bật box thông báo phải là true/false" };
+  const title = parseLine(v.title ?? "", "Tiêu đề thông báo", ANNOUNCE_TITLE_MAX);
+  if (!title.ok) return title;
+  const image = parseImage(v.image, "Ảnh thông báo");
+  if (!image.ok) return image;
+  const description = parseMessage(v.description ?? "", "Mô tả thông báo", ANNOUNCE_DESC_MAX);
+  if (!description.ok) return description;
+  let url = "";
+  if (v.url !== undefined && v.url !== null && v.url !== "") {
+    const u = parseHttpUrl(v.url, "Link thông báo");
+    if (!u.ok) return u;
+    url = u.value;
+  }
+  if (enabled && !title.value && !image.value) return { ok: false, error: "Box thông báo cần tiêu đề hoặc ảnh trước khi bật" };
+  return { ok: true, value: { enabled, title: title.value, image: image.value, description: description.value, url } };
+}
+
 function parseDonation(v: unknown): ParseResult<Donation> {
   if (!isObj(v)) return { ok: false, error: "Hòm công đức không hợp lệ" };
   const bad = onlyKeys(v, ["enabled", "image", "title", "message"], "Hòm công đức");
   if (bad) return { ok: false, error: bad };
   const enabled = v.enabled ?? false;
   if (typeof enabled !== "boolean") return { ok: false, error: "Bật hòm công đức phải là true/false" };
-  let image = "";
-  if (v.image !== undefined && v.image !== null && v.image !== "") {
-    if (typeof v.image === "string" && STAGE_IMAGE_RE.test(v.image)) image = v.image;
-    else {
-      const u = parseHttpUrl(v.image, "Ảnh QR");
-      if (!u.ok) return { ok: false, error: "Ảnh QR phải là ảnh đã upload hoặc URL http/https" };
-      image = u.value;
-    }
-  }
+  const img = parseImage(v.image, "Ảnh QR");
+  if (!img.ok) return img;
+  const image = img.value;
   const title = parseLine(v.title ?? "", "Tiêu đề hòm công đức", DONATION_TITLE_MAX);
   if (!title.ok) return title;
   const message = parseMessage(v.message ?? "", "Thông điệp", DONATION_MESSAGE_MAX);
@@ -485,6 +528,7 @@ export const SETTING_FIELDS: { [K in keyof MarketSettings]: FieldDef<K> } = {
   effects: { key: "effects", public: true, parse: parseEffects },
   showPerf: { key: "show_perf", public: true, parse: parseBool("Hiện bảng độ mượt") },
   donation: { key: "donation", public: true, parse: parseDonation },
+  announcement: { key: "announcement", public: true, parse: parseAnnouncement },
   auctionPayment: { key: "auction_payment", public: false, parse: parseAuctionPayment },
   auctionChain: { key: "auction_chain", public: false, parse: parseAuctionChain },
   auctionResultSec: { key: "auction_result_sec", public: false, parse: parseAuctionResultSec },

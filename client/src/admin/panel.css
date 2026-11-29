@@ -140,3 +140,4 @@
 .dash .lot-price { font-size: 20px; font-weight: 700; }
 .dash .lot-clock { font: 700 28px/1 "Be Vietnam Pro", system-ui, sans-serif; font-variant-numeric: tabular-nums; color: #e2554f; }
 .dash h3 { margin: 16px 0 8px; }
+.dash .setting-img { display: block; width: 140px; height: 140px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 8px; }

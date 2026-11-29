@@ -3,7 +3,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
   CLOTH_COLORS, HAIR_COLORS, HAIR_STYLES, POSE_SIT, POSE_STAND, SHOE_COLORS, SKIN_COLORS, WALK_SPEED, type Look,
 } from "../../shared/config.ts";
-import { emoteById } from "../../shared/emotes.ts";
+import { DANCE_BPM, emoteById } from "../../shared/emotes.ts";
 import { bodyPose, newBodyPose } from "./emotePose.ts";
 
 /**
@@ -61,6 +61,8 @@ export interface Avatar {
   /** Động tác ngắn đang diễn (0 = không) và số giây đã diễn. */
   emote: number;
   emoteT: number;
+  /** Mốc nhịp nhảy (giờ server, ms) = Player.dance; cùng mốc thì nhảy cùng phách. */
+  danceAt: number;
 }
 
 const _m = new THREE.Matrix4();
@@ -149,6 +151,8 @@ export class AvatarSystem {
   readonly all: Avatar[] = [];
   /** Độ cao mặt đất ở (x, z) — sàn / bậc sân khấu (shared/stage.ts groundHeight); null = mặt đất phẳng. */
   groundAt: ((x: number, z: number) => number) | null = null;
+  /** Giờ server ước lượng (ms), main.ts đặt mỗi khung hình qua update(); nhịp nhảy tính từ đây. */
+  private serverNow = 0;
 
   constructor(scene: THREE.Scene) {
     const flat = (color: number) => new THREE.MeshLambertMaterial({ color, flatShading: true });
@@ -202,15 +206,16 @@ export class AvatarSystem {
   /** Đổi tư thế; khi ngồi thì đứng yên và quay theo `yaw` (hướng ra lối đi). */
   setPose(a: Avatar, pose: number, yaw?: number) {
     a.pose = pose;
-    if (pose !== POSE_STAND) a.emote = 0;
+    if (pose !== POSE_STAND) a.emote = 0; // ngồi ghế / ngồi bệt / nằm: dừng động tác đang diễn
     if (pose === POSE_SIT) { a.speed = 0; if (yaw !== undefined) a.yaw = yaw; }
     this.writeAvatar(a, a.dist > FAR_DIST);
     this.markDirty();
   }
 
-  /** Diễn động tác ngắn (vẫy, nhảy…); đang ngồi/nằm thì bỏ qua (người gọi tự đứng dậy trước). */
+  /** Diễn động tác ngắn (vẫy, nhảy…); đang ngồi/nằm thì bỏ qua (người gọi tự đứng dậy trước), trừ động tác `seated` khi ngồi ghế. */
   playEmote(a: Avatar, id: number) {
-    if (a.pose !== POSE_STAND || !emoteById(id)) return;
+    const e = emoteById(id);
+    if (!e || !(a.pose === POSE_STAND || (a.pose === POSE_SIT && e.seated))) return;
     a.emote = id;
     a.emoteT = 0;
   }
@@ -223,7 +228,7 @@ export class AvatarSystem {
   add(x: number, z: number, look: Look): Avatar {
     const slot = this.free.length ? this.free.pop()! : this.used++;
     if (slot >= CAPACITY) throw new Error("Vượt quá số nhân vật tối đa");
-    const a: Avatar = { slot, x, z, yaw: 0, speed: 0, phase: Math.random() * 6, look: { ...look }, grow: 0, dist: 0, initialized: false, pose: POSE_STAND, emote: 0, emoteT: 0 };
+    const a: Avatar = { slot, x, z, yaw: 0, speed: 0, phase: Math.random() * 6, look: { ...look }, grow: 0, dist: 0, initialized: false, pose: POSE_STAND, emote: 0, emoteT: 0, danceAt: 0 };
     for (const p of this.parts) p.mesh.count = this.used * p.perAvatar;
     this.applyLook(a);
     this.all.push(a);
@@ -267,7 +272,8 @@ export class AvatarSystem {
     a.x = x; a.z = z;
   }
 
-  update(dt: number, cx: number, cz: number) {
+  update(dt: number, cx: number, cz: number, serverNow = 0) {
+    this.serverNow = serverNow;
     this.frame++;
     for (const a of this.all) {
       a.dist = Math.hypot(a.x - cx, a.z - cz);
@@ -320,20 +326,27 @@ export class AvatarSystem {
 
   private writeAvatar(a: Avatar, far: boolean) {
     const walk = far ? 0 : Math.min(a.speed / WALK_SPEED, 1);
-    const o = bodyPose(_pose, a.pose, a.emote, a.emoteT, walk, a.phase);
+    const beat = (Math.max(0, this.serverNow - a.danceAt) / 60000) * DANCE_BPM;
+    const o = bodyPose(_pose, a.pose, a.emote, a.emoteT, walk, a.phase, beat);
     const dress = a.look.topType === 1;
 
     // Gốc: vị trí + hướng (+ "mọc lên" khi mới vào tầm nhìn); nằm thì xoay ngửa quanh giữa người.
-    _root.makeRotationY(a.yaw);
+    _root.makeRotationY(a.yaw + o.spin);
     if (a.grow < 1) { const g = 1 - (1 - a.grow) ** 3; _root.scale(_scale.set(g, g, g)); }
     const gy = this.groundAt ? this.groundAt(a.x, a.z) : 0;
     _root.setPosition(a.x, o.y + gy, a.z);
     if (o.lie) _root.multiply(_rot.makeRotationX(-Math.PI / 2)).multiply(_rot.makeTranslation(0, -LIE_CENTER, 0));
-    // Thân trên cúi quanh hông, đầu cúi quanh cổ.
+    // Thân trên cúi / nghiêng quanh hông, đầu cúi / quay quanh cổ.
     _body.copy(_root);
-    if (o.pitch) _body.multiply(_rot.makeTranslation(0, HIP_Y, 0)).multiply(_m.makeRotationX(o.pitch)).multiply(_rot.makeTranslation(0, -HIP_Y, 0));
+    if (o.pitch || o.roll) {
+      _m.makeRotationFromEuler(_euler.set(o.pitch, 0, o.roll, "XYZ"));
+      _body.multiply(_rot.makeTranslation(0, HIP_Y, 0)).multiply(_m).multiply(_rot.makeTranslation(0, -HIP_Y, 0));
+    }
     _headM.copy(_body);
-    if (o.head) _headM.multiply(_rot.makeTranslation(0, NECK_Y, 0)).multiply(_m.makeRotationX(o.head)).multiply(_rot.makeTranslation(0, -NECK_Y, 0));
+    if (o.head || o.headYaw) {
+      _m.makeRotationFromEuler(_euler.set(o.head, o.headYaw, 0, "YXZ"));
+      _headM.multiply(_rot.makeTranslation(0, NECK_Y, 0)).multiply(_m).multiply(_rot.makeTranslation(0, -NECK_Y, 0));
+    }
 
     this.torso.mesh.setMatrixAt(a.slot, _body);
     this.bag.mesh.setMatrixAt(a.slot, _body);
@@ -341,7 +354,7 @@ export class AvatarSystem {
     this.skirt.mesh.setMatrixAt(a.slot, dress ? _root : ZERO);
 
     // Bóng: nằm thì kéo dài theo thân, nhảy thì thu nhỏ.
-    _m.makeRotationY(a.yaw).scale(_scale.set(o.shadow, 1, o.shadow * (o.lie ? 2.2 : 1))).setPosition(a.x, gy, a.z);
+    _m.makeRotationY(a.yaw + o.spin).scale(_scale.set(o.shadow, 1, o.shadow * (o.lie ? 2.2 : 1))).setPosition(a.x, gy, a.z);
     this.shadow.mesh.setMatrixAt(a.slot, _m);
 
     for (let k = 0; k < 2; k++) {

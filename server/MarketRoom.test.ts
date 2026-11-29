@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "@colyseus/sdk";
-import { BOUNDS, JOIN_REPLACED, MIN_ROWS, boundsForRows, NO_STALL, POSE_GROUND, POSE_LIE, POSE_SIT, POSE_STAND, POS_SCALE, PRESENCE_ONLINE, ROOM_NAME } from "../shared/config.ts";
+import { BOUNDS, JOIN_REPLACED, MIN_ROWS, boundsForRows, NO_STALL, POSE_DANCE, POSE_GROUND, POSE_LIE, POSE_SIT, POSE_STAND, POS_SCALE, PRESENCE_ONLINE, ROOM_NAME } from "../shared/config.ts";
 import { seatPosition, standPosition } from "../shared/seat.ts";
-import { EMOTE_COOLDOWN_MS, EMOTE_GROUND, EMOTE_LIE, EMOTE_WAVE } from "../shared/emotes.ts";
+import { EMOTE_BECKON, EMOTE_COOLDOWN_MS, EMOTE_DANCE, EMOTE_GROUND, EMOTE_LIE, EMOTE_WAVE } from "../shared/emotes.ts";
 import { SIT_NOT_OWNER, SIT_NO_STALL, SIT_TOO_FAR, SellerHeartbeats } from "./presence.ts";
 import { startRoomServer } from "./test/roomServer.ts";
 import { clampWalk, stageLayout, STAGE_RAIL_GAP, walkRects } from "../shared/stage.ts";
@@ -30,7 +30,7 @@ afterAll(async () => { await srv.stop(); });
 async function join(opts: Record<string, unknown> = {}) {
   const room: any = await new Client(srv.url).joinOrCreate(ROOM_NAME, { name: "T", ...opts });
   const msgs: { type: string; data: any }[] = [];
-  for (const type of ["correct", "sitDenied", "catalog", "pong", "chat", "emote"]) room.onMessage(type, (data: any) => msgs.push({ type, data }));
+  for (const type of ["correct", "sitDenied", "catalog", "pong", "chat", "emote", "react"]) room.onMessage(type, (data: any) => msgs.push({ type, data }));
   let leftCode: number | null = null;
   room.onLeave((code: number) => { leftCode = code; });
   open.push(room);
@@ -219,6 +219,51 @@ describe("MarketRoom: động tác", () => {
     await sleep(EMOTE_COOLDOWN_MS + 50);
     a.room.send("emote", EMOTE_GROUND);
     await until(() => a.me().pose === POSE_STAND);
+
+    await sleep(EMOTE_COOLDOWN_MS + 50);
+    a.room.send("emote", EMOTE_DANCE);
+    await until(() => a.me().pose === POSE_DANCE);
+    a.room.send("move", { x: 1, z: 0 });
+    await until(() => a.me().pose === POSE_STAND);
+  });
+
+  it("nhảy một mình: mốc nhịp riêng lúc bấm; nhảy cùng: chép mốc của người kia", async () => {
+    const a = await join({ x: 0, z: 0 });
+    const b = await join({ x: 1, z: 0 });
+    const c = await join({ x: 2, z: 0 });
+    await until(() => a.me() && b.me() && c.me());
+    a.room.send("emote", EMOTE_DANCE);
+    await until(() => a.me().pose === POSE_DANCE && a.me().dance > 0);
+    await sleep(50);
+    b.room.send("emote", EMOTE_DANCE); // một mình: mốc khác a
+    await until(() => b.me().pose === POSE_DANCE);
+    expect(b.me().dance).not.toBe(a.me().dance);
+
+    await until(() => c.room.state.players.get(a.room.sessionId)?.pose === POSE_DANCE);
+    c.room.send("dance", { with: a.room.sessionId });
+    await until(() => c.me().pose === POSE_DANCE);
+    expect(c.me().dance).toBe(a.me().dance);
+  });
+
+  it("nhảy cùng người không nhảy / không tồn tại: bỏ qua", async () => {
+    const a = await join({ x: 0, z: 0 });
+    const b = await join({ x: 1, z: 0 });
+    await until(() => a.me() && b.me() && b.room.state.players.get(a.room.sessionId));
+    b.room.send("dance", { with: a.room.sessionId });
+    b.room.send("dance", { with: "không-có" });
+    b.room.send("dance", null);
+    await sleep(200);
+    expect(b.me().pose).toBe(POSE_STAND);
+  });
+
+  it("pong kèm giờ server để client đồng bộ nhịp nhảy", async () => {
+    const a = await join();
+    await until(() => a.me());
+    const before = Date.now();
+    a.room.send("ping", 123);
+    await until(() => last(a.msgs, "pong"));
+    expect(last(a.msgs, "pong").t).toBe(123);
+    expect(last(a.msgs, "pong").s).toBeGreaterThanOrEqual(before - 5);
   });
 
   it("bấm dồn trong thời gian chờ bị bỏ qua; id lạ bị bỏ qua", async () => {
@@ -233,14 +278,32 @@ describe("MarketRoom: động tác", () => {
     expect(a.me().pose).toBe(POSE_GROUND);
   });
 
-  it("người bán đang ngồi ghế sạp không làm động tác được (phải đứng dậy trước)", async () => {
+  it("người bán đang ngồi ghế: chỉ mời khách được (vẫn ngồi), động tác khác bị bỏ qua", async () => {
     const s = await join({ token: "tok1", x: 6, z: 0.5 });
-    await until(() => s.me());
+    const g = await join({ x: 5, z: 0.5 });
+    await until(() => s.me() && g.me());
     s.room.send("sit");
-    await until(() => s.me()?.pose === POSE_SIT);
+    await until(() => s.me()?.pose === POSE_SIT && g.room.state.players.get(s.room.sessionId));
     s.room.send("emote", EMOTE_LIE);
     await sleep(200);
     expect(s.me().pose).toBe(POSE_SIT);
+    expect(last(g.msgs, "emote")).toBeUndefined();
+    await sleep(EMOTE_COOLDOWN_MS);
+    s.room.send("emote", EMOTE_BECKON);
+    await until(() => last(g.msgs, "emote"));
+    expect(last(g.msgs, "emote")).toEqual({ from: s.room.sessionId, id: EMOTE_BECKON });
+    expect(s.me().pose).toBe(POSE_SIT);
+  });
+
+  it("bong bóng cảm xúc: chuyển cho người xung quanh, id lạ bị bỏ qua", async () => {
+    const a = await join({ x: 0, z: 0 });
+    const b = await join({ x: 1, z: 0 });
+    await until(() => a.me() && b.me());
+    await until(() => b.room.state.players.get(a.room.sessionId));
+    a.room.send("react", 42);
+    a.room.send("react", 1);
+    await until(() => last(b.msgs, "react"));
+    expect(b.msgs.filter((m) => m.type === "react").map((m) => m.data)).toEqual([{ from: a.room.sessionId, id: 1 }]);
   });
 });
 

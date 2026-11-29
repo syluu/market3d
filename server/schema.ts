@@ -33,6 +33,11 @@ export const Player = schema({
   stall: t.int16().default(NO_STALL),
   /** POSE_STAND (0), POSE_SIT (1, ghế người bán), POSE_GROUND (2, ngồi bệt), POSE_LIE (3, nằm). */
   pose: t.uint8().default(POSE_STAND),
+  /**
+   * Mốc nhịp nhảy (giờ server, ms) khi pose = POSE_DANCE: bài nhảy tính từ mốc này. Nhảy một mình = lúc bấm;
+   * "nhảy cùng" ai đó = chép mốc của họ → cùng phách với cả nhóm của họ.
+   */
+  dance: t.float64(),
 }, "Player");
 export type Player = SchemaType<typeof Player>;
 

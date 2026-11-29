@@ -1,6 +1,7 @@
-import { POSE_GROUND, POSE_LIE, POSE_SIT } from "../../shared/config.ts";
+import { POSE_DANCE, POSE_GROUND, POSE_LIE, POSE_SIT } from "../../shared/config.ts";
 import {
-  EMOTE_BOW, EMOTE_CHEER, EMOTE_CLAP, EMOTE_JUMP, EMOTE_RAISE, EMOTE_WAVE, emoteById,
+  DANCE_BAR_BEATS, EMOTE_BECKON, EMOTE_BOW, EMOTE_CHEER, EMOTE_CLAP, EMOTE_JUMP, EMOTE_LAUGH, EMOTE_NOPE, EMOTE_RAISE,
+  EMOTE_WAVE, emoteById,
 } from "../../shared/emotes.ts";
 import { SIT_DROP } from "../../shared/seat.ts";
 
@@ -14,7 +15,9 @@ import { SIT_DROP } from "../../shared/seat.ts";
  *    (−π = thẳng lên). Tay buông xuôi: z = sgn·a dang ra ngoài; tay giơ lên: z = −sgn·a dang ra ngoài.
  *    y = −sgn·a đưa tay đang chìa ra trước vào giữa (vỗ tay).
  *  - Chân: rotX(x) quanh hông (x < 0 = đá ra trước), knee > 0 gập ống chân ra sau.
- *  - pitch: thân trên cúi về trước quanh hông; head: cúi đầu quanh cổ.
+ *  - pitch: thân trên cúi về trước quanh hông (âm = ngả ra sau); roll: nghiêng thân sang bên (lắc hông).
+ *  - head: cúi đầu quanh cổ (âm = ngửa lên); headYaw: quay đầu sang bên (lắc đầu).
+ *  - spin: cả người xoay thêm quanh trục đứng (xoay vòng khi nhảy múa).
  *  - lie: cả người xoay nằm ngửa (avatars.ts xử lý), y là độ nâng khỏi mặt đất.
  */
 export interface Limb { x: number; y: number; z: number }
@@ -23,7 +26,10 @@ export interface BodyPose {
   lie: boolean;
   y: number;
   pitch: number;
+  roll: number;
   head: number;
+  headYaw: number;
+  spin: number;
   arm: [Limb, Limb];
   leg: [Leg, Leg];
   /** Bóng dưới chân thu nhỏ khi nhảy lên cao. */
@@ -32,7 +38,7 @@ export interface BodyPose {
 
 export function newBodyPose(): BodyPose {
   return {
-    lie: false, y: 0, pitch: 0, head: 0, shadow: 1,
+    lie: false, y: 0, pitch: 0, roll: 0, head: 0, headYaw: 0, spin: 0, shadow: 1,
     arm: [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }],
     leg: [{ x: 0, knee: 0 }, { x: 0, knee: 0 }],
   };
@@ -64,9 +70,10 @@ export function labelDrop(pose: number): number {
  * Ghi tư thế vào `o`.
  * @param emote id động tác ngắn đang diễn (0 = không có), `t` = số giây đã diễn.
  * @param walk 0..1 mức đang đi, `phase` = pha vung tay chân khi đi.
+ * @param beat nhịp chung của cả chợ (số phách, có phần lẻ), dùng cho nhảy múa.
  */
-export function bodyPose(o: BodyPose, pose: number, emote: number, t: number, walk: number, phase: number): BodyPose {
-  o.lie = false; o.y = 0; o.pitch = 0; o.head = 0; o.shadow = 1;
+export function bodyPose(o: BodyPose, pose: number, emote: number, t: number, walk: number, phase: number, beat = 0): BodyPose {
+  o.lie = false; o.y = 0; o.pitch = 0; o.roll = 0; o.head = 0; o.headYaw = 0; o.spin = 0; o.shadow = 1;
   for (let k = 0; k < 2; k++) {
     o.arm[k].x = o.arm[k].y = o.arm[k].z = 0;
     o.leg[k].x = o.leg[k].knee = 0;
@@ -75,6 +82,7 @@ export function bodyPose(o: BodyPose, pose: number, emote: number, t: number, wa
   if (pose === POSE_SIT) {
     o.y = -SIT_DROP;
     for (let k = 0; k < 2; k++) { o.leg[k].x = -Math.PI / 2; o.leg[k].knee = Math.PI / 2; o.arm[k].x = SEATED_ARM; }
+    if (emote === EMOTE_BECKON) beckon(o, t);
     return o;
   }
   if (pose === POSE_GROUND) {
@@ -86,6 +94,7 @@ export function bodyPose(o: BodyPose, pose: number, emote: number, t: number, wa
     }
     return o;
   }
+  if (pose === POSE_DANCE) { dance(o, beat); return o; }
   if (pose === POSE_LIE) {
     // Nằm ngửa, tay dang nhẹ, hơi gối đầu.
     o.lie = true; o.y = LIE_LIFT; o.head = 0.45;
@@ -123,8 +132,117 @@ export function bodyPose(o: BodyPose, pose: number, emote: number, t: number, wa
     case EMOTE_BOW:
       o.pitch = 0.7 * w; o.head = 0.2 * w;
       break;
+    case EMOTE_LAUGH: {
+      // Ôm bụng, ngả ra sau, ngửa mặt, người rung theo tiếng cười.
+      const shake = Math.sin(t * 32);
+      o.pitch = (-0.22 + 0.05 * shake) * w;
+      o.head = -0.35 * w;
+      o.y += 0.025 * Math.abs(shake) * w;
+      for (let k = 0; k < 2; k++) {
+        o.arm[k].x = mix(o.arm[k].x, -0.55, w);
+        o.arm[k].y = -SGN[k] * 0.75 * w;
+      }
+      break;
+    }
+    case EMOTE_NOPE:
+      // Lắc đầu + tay phải giơ trước mặt xua qua xua lại.
+      o.headYaw = 0.45 * Math.sin(t * 11) * w;
+      R.x = mix(R.x, -1.9, w);
+      R.y = (0.15 + 0.4 * Math.sin(t * 11 + 1)) * w;
+      break;
+    case EMOTE_BECKON: beckon(o, t); break;
   }
   return o;
+}
+
+/** Mời khách: hai tay chìa ra trước, vẫy về phía mình ("vào đây em ơi"), người hơi đổ về trước. */
+function beckon(o: BodyPose, t: number) {
+  const w = envelope(t, emoteById(EMOTE_BECKON)!.dur);
+  const pull = 0.5 + 0.5 * Math.sin(t * 9);
+  o.pitch += 0.12 * w;
+  for (let k = 0; k < 2; k++) {
+    o.arm[k].x = mix(o.arm[k].x, -1.15 - 0.75 * pull, w);
+    o.arm[k].y = -SGN[k] * 0.25 * w;
+  }
+}
+
+/**
+ * Bài nhảy 8 nhịp, tính theo nhịp chung `beat` (số phách kể từ mốc giờ server, có phần lẻ) nên mọi người
+ * đang nhảy đều cùng phách và cùng đổi động tác:
+ *   nhịp 0–1 lắc hông · 2–3 vỗ tay · 4–5 đấm tay lên trời so le · 6–7 dang tay xoay một vòng.
+ * Cuối mỗi đoạn chuyển mềm sang đoạn sau (DANCE_BLEND phách). Mỗi phách nhún gối một lần.
+ */
+export const DANCE_SECTIONS = 4;
+const SECTION_BEATS = DANCE_BAR_BEATS / DANCE_SECTIONS;
+const DANCE_BLEND = 0.25;
+const _a = newBodyPose();
+const _b = newBodyPose();
+
+export function dance(o: BodyPose, beat: number) {
+  const inBar = ((beat % DANCE_BAR_BEATS) + DANCE_BAR_BEATS) % DANCE_BAR_BEATS;
+  const sec = Math.floor(inBar / SECTION_BEATS);
+  const b = inBar - sec * SECTION_BEATS; // 0..SECTION_BEATS
+  danceSection(_a, sec, b, beat);
+  const w = smooth((b - (SECTION_BEATS - DANCE_BLEND)) / DANCE_BLEND);
+  if (w > 0) {
+    danceSection(_b, (sec + 1) % DANCE_SECTIONS, 0, beat);
+    blendPose(o, _a, _b, w);
+  } else blendPose(o, _a, _a, 0);
+  o.spin = _a.spin; // xoay hết vòng (2π) trùng hướng ban đầu: không trộn để khỏi quay ngược
+}
+
+function danceSection(o: BodyPose, sec: number, b: number, beat: number) {
+  o.lie = false; o.pitch = 0; o.roll = 0; o.head = 0; o.headYaw = 0; o.spin = 0; o.shadow = 1;
+  const frac = beat - Math.floor(beat);
+  const bounce = Math.sin(Math.PI * frac); // 0 đúng phách → 1 giữa phách
+  o.y = 0.05 * bounce;
+  for (let k = 0; k < 2; k++) {
+    o.leg[k].x = -0.18 * (1 - bounce);
+    o.leg[k].knee = 0.35 * (1 - bounce); // khuỵu gối đúng phách
+    o.arm[k].x = o.arm[k].y = o.arm[k].z = 0;
+  }
+  const ph = Math.PI * b; // nửa chu kỳ mỗi phách
+  switch (sec) {
+    case 0: // lắc hông: hông nghiêng trái/phải mỗi phách, tay dang theo
+      o.roll = 0.2 * Math.sin(ph);
+      o.head = 0.08 * Math.sin(2 * ph);
+      for (let k = 0; k < 2; k++) {
+        o.arm[k].x = -0.45;
+        o.arm[k].z = SGN[k] * (0.45 + 0.25 * SGN[k] * Math.sin(ph));
+      }
+      break;
+    case 1: // vỗ tay đúng phách, gật đầu
+      o.head = 0.15 * (1 - bounce);
+      for (let k = 0; k < 2; k++) {
+        o.arm[k].x = -1.35;
+        o.arm[k].y = -SGN[k] * (0.62 + 0.17 * Math.cos(2 * Math.PI * frac));
+      }
+      break;
+    case 2: // đấm tay lên trời, tay trái phách đầu, tay phải phách sau
+      o.head = -0.15;
+      for (let k = 0; k < 2; k++) {
+        const up = k === Math.floor(b) % 2 ? Math.sin(Math.PI * frac) : 0;
+        o.arm[k].x = -1.9 - 1.0 * up;
+        o.arm[k].z = -SGN[k] * 0.3;
+      }
+      break;
+    default: // dang tay xoay một vòng trong 2 phách
+      o.spin = 2 * Math.PI * smooth(b / SECTION_BEATS);
+      for (let k = 0; k < 2; k++) { o.arm[k].z = SGN[k] * 1.35; o.arm[k].x = -0.2; }
+      break;
+  }
+}
+
+/** o = mix(a, b, w) cho mọi khớp (trừ lie). */
+function blendPose(o: BodyPose, a: BodyPose, b: BodyPose, w: number) {
+  o.lie = false;
+  o.y = mix(a.y, b.y, w); o.pitch = mix(a.pitch, b.pitch, w); o.roll = mix(a.roll, b.roll, w);
+  o.head = mix(a.head, b.head, w); o.headYaw = mix(a.headYaw, b.headYaw, w); o.spin = mix(a.spin, b.spin, w);
+  o.shadow = mix(a.shadow, b.shadow, w);
+  for (let k = 0; k < 2; k++) {
+    o.arm[k].x = mix(a.arm[k].x, b.arm[k].x, w); o.arm[k].y = mix(a.arm[k].y, b.arm[k].y, w); o.arm[k].z = mix(a.arm[k].z, b.arm[k].z, w);
+    o.leg[k].x = mix(a.leg[k].x, b.leg[k].x, w); o.leg[k].knee = mix(a.leg[k].knee, b.leg[k].knee, w);
+  }
 }
 
 /** Nhún xuống → bật lên (tay giơ, chân co) → tiếp đất nhún nhẹ. */

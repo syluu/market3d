@@ -3,10 +3,10 @@ import { StateView } from "@colyseus/schema";
 import { Look, MarketState, Player } from "./schema.ts";
 import {
   AOI_HZ, CHAT_MAX_LEN, CHAT_RADIUS, JOIN_AUTH_REJECTED, JOIN_AUTH_UNAVAILABLE, JOIN_REPLACED, MAX_CLIENTS, MAX_SPEED,
-  NAME_MAX_LEN, NO_STALL, POSE_SIT, POSE_STAND, POS_SCALE, RECONNECT_SECONDS, TICK_HZ, clamp, randomLook, randomSpawn,
-  sanitizeLook, type CorrectMsg, type EmoteMsg, type MoveMsg,
+  NAME_MAX_LEN, NO_STALL, POSE_DANCE, POSE_SIT, POSE_STAND, POS_SCALE, RECONNECT_SECONDS, TICK_HZ, clamp, randomLook, randomSpawn,
+  sanitizeLook, type CorrectMsg, type DanceMsg, type EmoteMsg, type MoveMsg, type PongMsg,
 } from "../shared/config.ts";
-import { EMOTE_COOLDOWN_MS, emoteById, isRestPose } from "../shared/emotes.ts";
+import { EMOTE_COOLDOWN_MS, REACT_COOLDOWN_MS, emoteById, isRestPose, reactionById } from "../shared/emotes.ts";
 import { standPosition } from "../shared/seat.ts";
 import { clampWalk, walkSegment } from "../shared/stage.ts";
 import { AOI_HYSTERESIS, aoiSettings } from "./aoiSettings.ts";
@@ -30,6 +30,8 @@ interface Track {
   seatSlot: number;
   /** Lần làm động tác gần nhất (performance.now), để chặn spam. */
   emoteAt: number;
+  /** Lần thả bong bóng cảm xúc gần nhất. */
+  reactAt: number;
 }
 
 export class MarketRoom extends Room<{ state: MarketState }> {
@@ -149,28 +151,57 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     });
 
     // Động tác: tư thế giữ (ngồi bệt, nằm) đổi Player.pose; động tác ngắn chỉ chuyển cho người đang nhìn thấy.
-    // Đang ngồi ghế người bán thì không làm được (phải đứng dậy trước).
+    // Đang ngồi ghế người bán thì chỉ làm được động tác `seated` (mời khách), vẫn ngồi nguyên.
     this.onMessage("emote", (client, id: unknown) => {
       roomStats.msgsIn++;
       const e = emoteById(id);
       const p = this.state.players.get(client.sessionId);
       const tr = this.tracks.get(client.sessionId);
-      if (!e || !p || !tr || p.pose === POSE_SIT) return;
+      if (!e || !p || !tr || (p.pose === POSE_SIT && !e.seated)) return;
       const now = performance.now();
       if (now - tr.emoteAt < EMOTE_COOLDOWN_MS) return;
       tr.emoteAt = now;
-      if (e.pose !== undefined) { p.pose = p.pose === e.pose ? POSE_STAND : e.pose; return; }
-      p.pose = POSE_STAND;
-      const msg: EmoteMsg = { from: client.sessionId, id: e.id };
-      for (const c of this.clients) {
-        if (c.sessionId !== client.sessionId && this.visible.get(c.sessionId)?.has(client.sessionId)) c.send("emote", msg);
+      if (e.pose !== undefined) {
+        p.pose = p.pose === e.pose ? POSE_STAND : e.pose;
+        if (p.pose === POSE_DANCE) p.dance = Date.now(); // nhảy một mình: nhịp riêng, bắt đầu từ bây giờ
+        return;
       }
+      if (p.pose !== POSE_SIT) p.pose = POSE_STAND;
+      this.toWatchers(client.sessionId, "emote", { from: client.sessionId, id: e.id } satisfies EmoteMsg);
+    });
+
+    // Nhảy cùng một người đang nhảy (mình phải đang nhìn thấy họ): chép mốc nhịp của họ → cùng phách cả nhóm.
+    this.onMessage("dance", (client, msg: DanceMsg) => {
+      roomStats.msgsIn++;
+      const p = this.state.players.get(client.sessionId);
+      const tr = this.tracks.get(client.sessionId);
+      const sid = typeof msg?.with === "string" ? msg.with : "";
+      const o = this.state.players.get(sid);
+      if (!p || !tr || p.pose === POSE_SIT || !o || o.pose !== POSE_DANCE) return;
+      if (!this.visible.get(client.sessionId)?.has(sid)) return;
+      const now = performance.now();
+      if (now - tr.emoteAt < EMOTE_COOLDOWN_MS) return;
+      tr.emoteAt = now;
+      p.pose = POSE_DANCE;
+      p.dance = o.dance;
+    });
+
+    // Bong bóng cảm xúc (❤️ 😂 …): không đổi tư thế, chỉ chuyển cho người đang nhìn thấy.
+    this.onMessage("react", (client, id: unknown) => {
+      roomStats.msgsIn++;
+      const r = reactionById(id);
+      const tr = this.tracks.get(client.sessionId);
+      if (!r || !tr) return;
+      const now = performance.now();
+      if (now - tr.reactAt < REACT_COOLDOWN_MS) return;
+      tr.reactAt = now;
+      this.toWatchers(client.sessionId, "react", { from: client.sessionId, id: r.id } satisfies EmoteMsg);
     });
 
     // Đo RTT: client gửi timestamp, server trả lại nguyên vẹn.
     this.onMessage("ping", (client, t: number) => {
       roomStats.msgsIn++;
-      client.send("pong", t);
+      client.send("pong", { t, s: Date.now() } satisfies PongMsg);
     });
   }
 
@@ -209,7 +240,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     // Sạp theo DB lúc vào phòng (mới hơn catalog trong RAM nếu sạp vừa được nối khi đăng nhập lần đầu).
     p.stall = id?.stallId ?? NO_STALL;
     p.pose = POSE_STAND;
-    this.tracks.set(client.sessionId, { x: spawn.x, z: spawn.z, t: performance.now(), userId: id?.userId ?? null, seatSlot: -1, emoteAt: -Infinity });
+    this.tracks.set(client.sessionId, { x: spawn.x, z: spawn.z, t: performance.now(), userId: id?.userId ?? null, seatSlot: -1, emoteAt: -Infinity, reactAt: -Infinity });
     // Cùng tài khoản vào lần nữa (tab/trình duyệt khác): ngắt các phiên cũ, mỗi tài khoản chỉ một nhân vật.
     // Khách (không đăng nhập) không có danh tính nên không gộp được.
     if (id) this.replaceOlderSessions(client.sessionId, id.userId);
@@ -244,6 +275,13 @@ export class MarketRoom extends Room<{ state: MarketState }> {
   onDispose() {
     this.offCatalog?.();
     this.offSellerOnline?.();
+  }
+
+  /** Gửi cho những người đang nhìn thấy `sessionId` (theo AOI), không gửi lại cho chính họ. */
+  private toWatchers(sessionId: string, type: string, msg: unknown) {
+    for (const c of this.clients) {
+      if (c.sessionId !== sessionId && this.visible.get(c.sessionId)?.has(sessionId)) c.send(type, msg);
+    }
   }
 
   // ---------- Người bán ----------

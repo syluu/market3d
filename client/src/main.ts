@@ -1,14 +1,17 @@
 import * as THREE from "three";
 import {
-  INTERP_DELAY_MS, JOIN_AUTH_REJECTED, JOIN_REPLACED, LOOK_KEYS, MSG_REPLACED, NAME_MAX_LEN, NO_STALL, POSE_SIT, POSE_STAND,
+  INTERP_DELAY_MS, JOIN_AUTH_REJECTED, JOIN_REPLACED, LOOK_KEYS, MSG_REPLACED, NAME_MAX_LEN, NO_STALL, POSE_DANCE, POSE_SIT, POSE_STAND,
   POS_SCALE, ROOM_NAME, SEND_HZ, SERVER_PORT, WALK_SPEED,
-  type ChatMsg, type CorrectMsg, type EmoteMsg, type Look,
+  boundsForRows, clamp, type ChatMsg, type CorrectMsg, type DanceMsg, type EmoteMsg, type Look, type PongMsg,
 } from "../../shared/config.ts";
-import { EMOTES, EMOTE_COOLDOWN_MS, emoteById, emoteFromCommand, isRestPose } from "../../shared/emotes.ts";
+import {
+  EMOTES, EMOTE_COOLDOWN_MS, EMOTE_DANCE, EMOTE_KEYS, EMOTE_LAUGH, REACTIONS, REACT_COOLDOWN_MS, emoteById, emoteFromCommand, isRestPose,
+} from "../../shared/emotes.ts";
+import { ReactionFloats } from "./reactions.ts";
 import { labelDrop } from "./emotePose.ts";
 import { applyShowLight, buildMarket, disposeMarket, nearestStall } from "./scene.ts";
 import { buildGate, type Gate } from "./gate.ts";
-import { api, ApiError, getConfig, loadCatalog, serverNow } from "./api.ts";
+import { api, ApiError, getConfig, loadCatalog } from "./api.ts";
 import { clampWalk, groundHeight, nextWaypoint, stageCameraClip, walkRects } from "../../shared/stage.ts";
 import type { PublicSettings } from "../../shared/settings.ts";
 import { buildStage, type Stage } from "./stage.ts";
@@ -115,7 +118,7 @@ stageScreen.setTarget((t) => stage?.setScreenTexture(t));
 const MUTE_KEY = "cho3d-stage-mute";
 let stageMuted = (() => { try { return localStorage.getItem(MUTE_KEY) === "1"; } catch { return false; } })();
 /** Nhạc sân khấu (stageMusic.ts): phát khi admin bật, to/nhỏ theo khoảng cách, đồng bộ theo giờ server. */
-const stageAudio = new StageAudio({ now: serverNow, onBlocked: (b) => $("musicHint").classList.toggle("hidden", !b) });
+const stageAudio = new StageAudio({ now: () => serverNow(), onBlocked: (b) => $("musicHint").classList.toggle("hidden", !b) });
 stageAudio.setMuted(stageMuted);
 let musicStartMs = NaN;
 function applyMusic(s: PublicSettings) {
@@ -143,6 +146,9 @@ avatars.groundAt = (x, z) => (stage ? groundHeight(stage.layout, x, z) : 0);
 const groundAt = (x: number, z: number) => (stage ? groundHeight(stage.layout, x, z) : 0);
 const labels = new NameLabels(scene);
 const bubbles = new ChatBubbles(scene);
+const reactions = new ReactionFloats(scene);
+/** 😂 bay lên cùng động tác "Cười". */
+const LAUGH_REACTION = 2;
 const sellerSeats = new SellerSeats(avatars);
 applyQuality();
 /** Chi tiết sạp cho popup: tải khi bấm lần đầu, giữ theo version của sạp trong catalog. */
@@ -240,6 +246,21 @@ let me: Avatar | null = null;
 const my = { x: 0, z: 0 };
 let lastSent = { x: NaN, z: NaN, t: 0 };
 let pingMs = NaN;
+/**
+ * Giờ server − giờ máy này (ms), ước lượng từ ping có RTT thấp nhất gần đây (giờ server ≈ lúc nhận − RTT/2).
+ * Dùng cho nhịp nhảy chung: mọi máy tính cùng một phách dù bấm nhảy lúc nào.
+ */
+let clockOffset = 0;
+const clockSamples: { rtt: number; offset: number }[] = [];
+function onPong(m: PongMsg) {
+  const now = performance.now();
+  pingMs = now - m.t;
+  clockSamples.push({ rtt: pingMs, offset: m.s - (Date.now() - pingMs / 2) });
+  if (clockSamples.length > 10) clockSamples.shift();
+  clockOffset = clockSamples.reduce((a, b) => (b.rtt < a.rtt ? b : a)).offset;
+}
+/** Giờ server ước lượng (ms): nhịp nhảy của mỗi người tính từ mốc Player.dance theo giờ này. */
+const serverNow = () => Date.now() + clockOffset;
 
 // ---------- Người bán: ngồi trong sạp ----------
 /** Sạp của mình theo server (Player.stall); NO_STALL = không có sạp. */
@@ -303,7 +324,10 @@ function seatTick(now: number) {
       setSitting(st.pose === POSE_SIT);
     }
     // Ngồi bệt / nằm: client đổi ngay khi bấm, server xác nhận sau; lệch quá 1 s thì theo server.
-    if (me && !sitting && st.pose !== POSE_SIT && st.pose !== me.pose && now - lastLocalPoseT > 1000) avatars.setPose(me, st.pose);
+    if (me && !sitting && st.pose !== POSE_SIT && now - lastLocalPoseT > 1000) {
+      if (st.pose !== me.pose) avatars.setPose(me, st.pose);
+      if (st.pose === POSE_DANCE) me.danceAt = st.dance ?? me.danceAt; // mốc nhịp do server quyết định
+    }
   }
   const seatedInView = new Set<number>();
   for (const r of remotes.values()) if (r.state.pose === POSE_SIT && r.state.stall >= 0) seatedInView.add(r.state.stall);
@@ -611,11 +635,16 @@ async function join() {
     if (m.pose !== undefined) setSitting(m.pose === POSE_SIT); // ngồi/đứng: vị trí và tư thế đổi cùng lúc
   });
   room.onMessage("sitDenied", (reason: string) => note(reason));
-  room.onMessage("pong", (t: number) => { pingMs = performance.now() - t; });
+  room.onMessage("pong", onPong);
   room.onMessage("catalog", () => scheduleCatalogReload());
   room.onMessage("emote", (m: EmoteMsg) => {
     const r = remotes.get(m.from);
-    if (r) avatars.playEmote(r.avatar, m.id);
+    if (!r) return;
+    avatars.playEmote(r.avatar, m.id);
+    if (m.id === EMOTE_LAUGH) reactions.spawn(m.from, LAUGH_REACTION, performance.now());
+  });
+  room.onMessage("react", (m: EmoteMsg) => {
+    if (remotes.has(m.from)) reactions.spawn(m.from, m.id, performance.now());
   });
   room.onMessage("chat", (m: ChatMsg) => {
     const who = m.from === myKey ? myName : remotes.get(m.from)?.name ?? "?";
@@ -717,11 +746,11 @@ addEventListener("keydown", (e) => {
     if (!e.repeat) { if (sitting) requestSeat("stand"); else if (canSitHere()) requestSeat("sit"); }
     return;
   }
-  if (e.key === "Escape" && emoteMenuOpen()) { toggleEmoteMenu(false); return; }
-  // Phím 1–8: động tác thứ 1–8 trong bảng (không nhận Ctrl/Alt/Cmd + số của trình duyệt).
-  const n = Number(e.key);
-  if (!e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && Number.isInteger(n) && n >= 1 && n <= EMOTES.length) {
-    doEmote(EMOTES[n - 1].id);
+  if (e.key === "Escape" && (emoteMenuOpen() || dancePickOpen())) { toggleEmoteMenu(false); closeDancePick(); return; }
+  // Phím 1–9, 0, -, =: động tác theo thứ tự trong bảng (không nhận Ctrl/Alt/Cmd + phím của trình duyệt).
+  const n = e.key.length === 1 ? EMOTE_KEYS.indexOf(e.key) : -1;
+  if (n >= 0 && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    doEmote(EMOTES[n].id);
     return;
   }
   keys.add(e.key.toLowerCase());
@@ -755,32 +784,120 @@ let lastLocalPoseT = -Infinity;
 function doEmote(id: number) {
   const e = emoteById(id);
   if (!e || !me || !room || customizing) return;
-  if (sitting) { note("Đứng dậy khỏi ghế (E) rồi mới làm động tác được"); return; }
+  if (sitting && !e.seated) { note("Đang ngồi ghế chỉ mời khách được. Đứng dậy (E) để làm động tác khác"); return; }
   const now = performance.now();
   if (now - lastEmoteT < EMOTE_COOLDOWN_MS) return;
+  // Bắt đầu nhảy mà gần đó có người đang nhảy: hỏi nhảy một mình hay nhảy cùng ai.
+  if (id === EMOTE_DANCE && me.pose !== POSE_DANCE && !pickedSolo && openDancePick()) return;
+  pickedSolo = false;
   lastEmoteT = lastLocalPoseT = now;
   if (e.pose !== undefined) {
     moveTarget = null;
     avatars.setPose(me, me.pose === e.pose ? POSE_STAND : e.pose);
+    if (me.pose === POSE_DANCE) me.danceAt = serverNow(); // nhảy một mình: nhịp riêng từ bây giờ
   } else {
-    if (me.pose !== POSE_STAND) avatars.setPose(me, POSE_STAND);
+    if (!sitting && me.pose !== POSE_STAND) avatars.setPose(me, POSE_STAND);
     avatars.playEmote(me, id);
+    if (id === EMOTE_LAUGH) reactions.spawn(myKey, LAUGH_REACTION, now);
   }
   room.send("emote", id);
   renderEmoteMenu();
 }
 
+// ---------- Nhảy cùng ai ----------
+/** Người đang nhảy trong bán kính này mới được gợi ý "nhảy cùng". */
+const DANCE_PICK_RADIUS = 12;
+const dancePick = $("dancePick");
+const dancePickOpen = () => !dancePick.classList.contains("hidden");
+const closeDancePick = () => dancePick.classList.add("hidden");
+/** Đã chọn "Nhảy một mình" trong bảng: lần doEmote kế tiếp không hỏi lại. */
+let pickedSolo = false;
+
+/**
+ * Mở bảng chọn nếu gần đó có người đang nhảy; trả về false (không mở) nếu không có ai → nhảy một mình luôn.
+ * Người cùng mốc nhịp gộp thành một nhóm: "Nhảy cùng An, Bình".
+ */
+function openDancePick(): boolean {
+  const groups = new Map<number, { names: string[]; key: string; dist: number }>();
+  for (const r of remotes.values()) {
+    if (r.state.pose !== POSE_DANCE || r.avatar.dist > DANCE_PICK_RADIUS) continue;
+    const g = groups.get(r.state.dance);
+    if (g) { g.names.push(r.name); if (r.avatar.dist < g.dist) { g.dist = r.avatar.dist; g.key = r.key; } }
+    else groups.set(r.state.dance, { names: [r.name], key: r.key, dist: r.avatar.dist });
+  }
+  if (!groups.size) return false;
+  toggleEmoteMenu(false);
+  const title = document.createElement("p");
+  title.textContent = "Nhảy cùng nhịp với ai?";
+  const solo = document.createElement("button");
+  solo.type = "button";
+  solo.textContent = "💃 Nhảy một mình";
+  solo.addEventListener("click", () => { closeDancePick(); pickedSolo = true; doEmote(EMOTE_DANCE); });
+  const items = [...groups.values()].sort((a, b) => a.dist - b.dist).slice(0, 5).map((g) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("role", "menuitem");
+    const names = g.names.length > 3 ? `${g.names.slice(0, 3).join(", ")} +${g.names.length - 3}` : g.names.join(", ");
+    b.textContent = `👯 Nhảy cùng ${names}`;
+    b.title = g.names.join(", ");
+    b.addEventListener("click", () => { closeDancePick(); danceWith(g.key); });
+    return b;
+  });
+  dancePick.replaceChildren(title, ...items, solo);
+  dancePick.classList.remove("hidden");
+  items[0]?.focus();
+  return true;
+}
+
+/** Nhảy cùng người `key`: lấy ngay mốc nhịp của họ (server xác nhận bằng Player.dance). */
+function danceWith(key: string) {
+  const r = remotes.get(key);
+  if (!me || !room || !r || r.state.pose !== POSE_DANCE) return;
+  const now = performance.now();
+  lastEmoteT = lastLocalPoseT = now;
+  moveTarget = null;
+  avatars.setPose(me, POSE_DANCE);
+  me.danceAt = r.state.dance;
+  room.send("dance", { with: key } satisfies DanceMsg);
+  renderEmoteMenu();
+}
+
+let lastReactT = -Infinity;
+/** Thả bong bóng cảm xúc: hiện ngay trên đầu mình, server chuyển cho người xung quanh. Ngồi ghế vẫn thả được. */
+function doReact(id: number) {
+  if (!me || !room || customizing) return;
+  const now = performance.now();
+  if (now - lastReactT < REACT_COOLDOWN_MS) return;
+  lastReactT = now;
+  reactions.spawn(myKey, id, now);
+  room.send("react", id);
+}
+
 const emoteMenu = $("emoteMenu");
 const emoteBtn = $("emoteBtn");
 const emoteMenuOpen = () => !emoteMenu.classList.contains("hidden");
+// Hàng đầu: bong bóng cảm xúc. Bấm không đóng bảng, để thả liên tục.
+const reactRow = document.createElement("div");
+reactRow.className = "react-row";
+for (const r of REACTIONS) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.setAttribute("role", "menuitem");
+  b.title = r.label;
+  b.setAttribute("aria-label", r.label);
+  b.textContent = r.icon;
+  b.addEventListener("click", () => doReact(r.id));
+  reactRow.append(b);
+}
+emoteMenu.append(reactRow);
 for (const [i, e] of EMOTES.entries()) {
   const b = document.createElement("button");
   b.type = "button";
   b.setAttribute("role", "menuitem");
   b.dataset.id = String(e.id);
-  b.title = `${e.label} — phím ${i + 1} hoặc gõ /${e.cmds[0]}`;
+  b.title = `${e.label} — phím ${EMOTE_KEYS[i]} hoặc gõ /${e.cmds[0]}${e.seated ? " (làm được cả khi ngồi ghế)" : ""}`;
   const kbd = document.createElement("kbd");
-  kbd.textContent = String(i + 1);
+  kbd.textContent = EMOTE_KEYS[i];
   const ico = document.createElement("span");
   ico.className = "ico";
   ico.textContent = e.icon;
@@ -795,9 +912,10 @@ for (const [i, e] of EMOTES.entries()) {
 }
 /** Tư thế đang giữ được tô sáng (bấm lại để đứng dậy). */
 function renderEmoteMenu() {
-  for (const b of emoteMenu.querySelectorAll<HTMLButtonElement>("button")) {
-    const pose = emoteById(Number(b.dataset.id))?.pose;
-    b.classList.toggle("on", pose !== undefined && me?.pose === pose);
+  for (const b of emoteMenu.querySelectorAll<HTMLButtonElement>("button[data-id]")) {
+    const e = emoteById(Number(b.dataset.id));
+    b.classList.toggle("on", e?.pose !== undefined && me?.pose === e.pose);
+    b.classList.toggle("off", sitting && !e?.seated); // ngồi ghế: chỉ mời khách
   }
 }
 function toggleEmoteMenu(open = !emoteMenuOpen()) {
@@ -809,6 +927,7 @@ emoteBtn.addEventListener("click", () => toggleEmoteMenu());
 // Bấm ra ngoài bảng thì đóng.
 addEventListener("pointerdown", (e) => {
   if (emoteMenuOpen() && !emoteMenu.contains(e.target as Node) && e.target !== emoteBtn) toggleEmoteMenu(false);
+  if (dancePickOpen() && !dancePick.contains(e.target as Node)) closeDancePick();
 });
 
 // Kéo để xoay camera, cuộn chuột / chụm hai ngón để zoom, chạm/nhấp để đi tới điểm đó.
@@ -1118,6 +1237,7 @@ function frame(now: number) {
   if (predict) predict.tick(now);
   for (const r of remotes.values()) {
     const pose = r.state.pose ?? POSE_STAND;
+    r.avatar.danceAt = r.state.dance ?? 0;
     if (pose !== r.avatar.pose) {
       avatars.setPose(r.avatar, pose, seatYawForX(r.state.x / POS_SCALE));
       r.snapUntil = now + INTERP_DELAY_MS + 150;
@@ -1162,7 +1282,7 @@ function frame(now: number) {
     camera.lookAt(lookAt);
   }
 
-  avatars.update(dt, my.x, my.z);
+  avatars.update(dt, my.x, my.z, serverNow());
 
   // 4) Nhãn tên & bong bóng chat chỉ cho người gần
   if (now - lastSeatTick > 250) { lastSeatTick = now; seatTick(now); }
@@ -1187,10 +1307,12 @@ function frame(now: number) {
   }
   labels.update(customizing ? [] : people);
   // Bong bóng chat ngay trên nhãn tên (người ngồi: trên nhãn đã đặt tránh biển), vẽ đè lên sạp.
-  bubbles.update(now, (key) => {
+  const anchor = (key: string) => {
     const a = key === myKey ? me : remotes.get(key)?.avatar;
     return a ? { x: a.x, z: a.z, labelY: seatedY.get(key) ?? LABEL_Y - labelDrop(a.pose) + groundAt(a.x, a.z) } : null;
-  });
+  };
+  bubbles.update(now, anchor);
+  reactions.update(now, anchor, LABEL_Y);
 
   const st = nearestStall(market.slots, my.x, my.z);
   const where = stage && my.z > stage.layout.z0

@@ -2,8 +2,10 @@ import * as THREE from "three";
 import {
   INTERP_DELAY_MS, JOIN_AUTH_REJECTED, JOIN_REPLACED, LOOK_KEYS, MSG_REPLACED, NAME_MAX_LEN, NO_STALL, POSE_SIT, POSE_STAND,
   POS_SCALE, ROOM_NAME, SEND_HZ, SERVER_PORT, WALK_SPEED,
-  boundsForRows, clamp, type ChatMsg, type CorrectMsg, type Look,
+  boundsForRows, clamp, type ChatMsg, type CorrectMsg, type EmoteMsg, type Look,
 } from "../../shared/config.ts";
+import { EMOTES, EMOTE_COOLDOWN_MS, emoteById, emoteFromCommand, isRestPose } from "../../shared/emotes.ts";
+import { labelDrop } from "./emotePose.ts";
 import { buildMarket, disposeMarket, nearestStall } from "./scene.ts";
 import { api, ApiError, getConfig, loadCatalog } from "./api.ts";
 import { accessToken, authEnabled, initAuth, onAuthChange, signInWithGoogle, signOut } from "./auth.ts";
@@ -17,7 +19,7 @@ import { stockOf } from "./stockCache.ts";
 import { StallDetailCache } from "./stallData.ts";
 import { BannerManager } from "./banners.ts";
 import { CounterCards } from "./counterCards.ts";
-import { CAM_PIVOT_Y, SEATED_LABEL_Y, clipCameraToRoofs, seatedCamYaw, seatedLabelY } from "./stallLayout.ts";
+import { CAM_PIVOT_Y, LABEL_Y, SEATED_LABEL_Y, clipCameraToRoofs, seatedCamYaw, seatedLabelY } from "./stallLayout.ts";
 import { ZOOM_STORAGE_KEY, followCamOffset, parseZoom, pinchZoom, wheelZoom, zoomStep } from "./cameraZoom.ts";
 import { onUiLockChange, uiLocked } from "./uiLock.ts";
 import { SIT_RANGE, counterFrontMid, seatYawForX } from "../../shared/seat.ts";
@@ -222,6 +224,8 @@ function seatTick(now: number) {
       my.x = st.x / POS_SCALE; my.z = st.z / POS_SCALE;
       setSitting(st.pose === POSE_SIT);
     }
+    // Ngồi bệt / nằm: client đổi ngay khi bấm, server xác nhận sau; lệch quá 1 s thì theo server.
+    if (me && !sitting && st.pose !== POSE_SIT && st.pose !== me.pose && now - lastLocalPoseT > 1000) avatars.setPose(me, st.pose);
   }
   const seatedInView = new Set<number>();
   for (const r of remotes.values()) if (r.state.pose === POSE_SIT && r.state.stall >= 0) seatedInView.add(r.state.stall);
@@ -531,6 +535,10 @@ async function join() {
   room.onMessage("sitDenied", (reason: string) => note(reason));
   room.onMessage("pong", (t: number) => { pingMs = performance.now() - t; });
   room.onMessage("catalog", () => scheduleCatalogReload());
+  room.onMessage("emote", (m: EmoteMsg) => {
+    const r = remotes.get(m.from);
+    if (r) avatars.playEmote(r.avatar, m.id);
+  });
   room.onMessage("chat", (m: ChatMsg) => {
     const who = m.from === myKey ? myName : remotes.get(m.from)?.name ?? "?";
     bubbles.show(m.from, m.text, performance.now());
@@ -631,6 +639,13 @@ addEventListener("keydown", (e) => {
     if (!e.repeat) { if (sitting) requestSeat("stand"); else if (canSitHere()) requestSeat("sit"); }
     return;
   }
+  if (e.key === "Escape" && emoteMenuOpen()) { toggleEmoteMenu(false); return; }
+  // Phím 1–8: động tác thứ 1–8 trong bảng (không nhận Ctrl/Alt/Cmd + số của trình duyệt).
+  const n = Number(e.key);
+  if (!e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && Number.isInteger(n) && n >= 1 && n <= EMOTES.length) {
+    doEmote(EMOTES[n - 1].id);
+    return;
+  }
   keys.add(e.key.toLowerCase());
 });
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
@@ -642,9 +657,80 @@ $("chatForm").addEventListener("submit", (e) => {
   e.preventDefault();
   const input = $("chatInput") as HTMLInputElement;
   const text = input.value.trim();
-  if (text && room) room.send("chat", text);
+  // Lệnh "/vẫy", "/nằm"…: làm động tác, không gửi thành chat.
+  const cmd = emoteFromCommand(text);
+  if (cmd) doEmote(cmd.id);
+  else if (cmd === undefined) note("Lệnh động tác: " + EMOTES.map((x) => "/" + x.cmds[0]).join(" "));
+  else if (text && room) room.send("chat", text);
   input.value = "";
   input.blur();
+});
+
+// ---------- Động tác (giơ tay, vẫy, nhảy, ngồi bệt, nằm…) ----------
+let lastEmoteT = -Infinity;
+/** Lần cuối máy mình tự đổi tư thế (bấm động tác / đi để đứng dậy): chờ server xác nhận trước khi đối chiếu. */
+let lastLocalPoseT = -Infinity;
+/**
+ * Làm động tác: diễn ngay ở máy mình rồi báo server (server chuyển động tác ngắn cho người xung quanh,
+ * tư thế giữ thì lưu vào Player.pose). Bấm lại tư thế đang giữ = đứng dậy.
+ */
+function doEmote(id: number) {
+  const e = emoteById(id);
+  if (!e || !me || !room || customizing) return;
+  if (sitting) { note("Đứng dậy khỏi ghế (E) rồi mới làm động tác được"); return; }
+  const now = performance.now();
+  if (now - lastEmoteT < EMOTE_COOLDOWN_MS) return;
+  lastEmoteT = lastLocalPoseT = now;
+  if (e.pose !== undefined) {
+    moveTarget = null;
+    avatars.setPose(me, me.pose === e.pose ? POSE_STAND : e.pose);
+  } else {
+    if (me.pose !== POSE_STAND) avatars.setPose(me, POSE_STAND);
+    avatars.playEmote(me, id);
+  }
+  room.send("emote", id);
+  renderEmoteMenu();
+}
+
+const emoteMenu = $("emoteMenu");
+const emoteBtn = $("emoteBtn");
+const emoteMenuOpen = () => !emoteMenu.classList.contains("hidden");
+for (const [i, e] of EMOTES.entries()) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.setAttribute("role", "menuitem");
+  b.dataset.id = String(e.id);
+  b.title = `${e.label} — phím ${i + 1} hoặc gõ /${e.cmds[0]}`;
+  const kbd = document.createElement("kbd");
+  kbd.textContent = String(i + 1);
+  const ico = document.createElement("span");
+  ico.className = "ico";
+  ico.textContent = e.icon;
+  const label = document.createElement("span");
+  label.textContent = e.label;
+  b.append(kbd, ico, label);
+  b.addEventListener("click", () => {
+    doEmote(e.id);
+    toggleEmoteMenu(false);
+  });
+  emoteMenu.append(b);
+}
+/** Tư thế đang giữ được tô sáng (bấm lại để đứng dậy). */
+function renderEmoteMenu() {
+  for (const b of emoteMenu.querySelectorAll<HTMLButtonElement>("button")) {
+    const pose = emoteById(Number(b.dataset.id))?.pose;
+    b.classList.toggle("on", pose !== undefined && me?.pose === pose);
+  }
+}
+function toggleEmoteMenu(open = !emoteMenuOpen()) {
+  emoteMenu.classList.toggle("hidden", !open);
+  emoteBtn.setAttribute("aria-expanded", String(open));
+  if (open) renderEmoteMenu();
+}
+emoteBtn.addEventListener("click", () => toggleEmoteMenu());
+// Bấm ra ngoài bảng thì đóng.
+addEventListener("pointerdown", (e) => {
+  if (emoteMenuOpen() && !emoteMenu.contains(e.target as Node) && e.target !== emoteBtn) toggleEmoteMenu(false);
 });
 
 // Kéo để xoay camera, cuộn chuột / chụm hai ngón để zoom, chạm/nhấp để đi tới điểm đó.
@@ -897,6 +983,8 @@ function frame(now: number) {
     if (keys.has("s") || keys.has("arrowdown")) iz -= 1;
     if (keys.has("a") || keys.has("arrowleft")) ix += 1;
     if (keys.has("d") || keys.has("arrowright")) ix -= 1;
+    // Đang ngồi bệt / nằm mà đi → đứng dậy ngay (server cũng tự đứng dậy khi nhận move).
+    if (isRestPose(me.pose) && (ix || iz || moveTarget)) { avatars.setPose(me, POSE_STAND); lastLocalPoseT = now; }
     let vx = 0, vz = 0;
     if (ix || iz) {
       moveTarget = null;
@@ -969,12 +1057,12 @@ function frame(now: number) {
   if (now - lastSeatTick > 250) { lastSeatTick = now; seatTick(now); }
   const people: LabelEntry[] = [];
   if (me && !customizing) {
-    people.push({ key: myKey, name: sellerLabel(myName, myStall >= 0, sitting), x: me.x, z: me.z, dist: 0, self: true, y: sitting ? SEATED_LABEL_Y : undefined });
+    people.push({ key: myKey, name: sellerLabel(myName, myStall >= 0, sitting), x: me.x, z: me.z, dist: 0, self: true, y: sitting ? SEATED_LABEL_Y : undefined, drop: labelDrop(me.pose) });
   }
   for (const r of remotes.values()) {
     people.push({
       key: r.key, name: sellerLabel(r.name, (r.state.stall ?? NO_STALL) >= 0, r.avatar.pose === POSE_SIT), x: r.avatar.x, z: r.avatar.z, dist: r.avatar.dist,
-      y: r.avatar.pose === POSE_SIT ? SEATED_LABEL_Y : undefined,
+      y: r.avatar.pose === POSE_SIT ? SEATED_LABEL_Y : undefined, drop: labelDrop(r.avatar.pose),
     });
   }
   people.push(...sellerSeats.labelEntries(my.x, my.z));
@@ -990,7 +1078,7 @@ function frame(now: number) {
   // Bong bóng chat ngay trên nhãn tên (người ngồi: trên nhãn đã đặt tránh biển), vẽ đè lên sạp.
   bubbles.update(now, (key) => {
     const a = key === myKey ? me : remotes.get(key)?.avatar;
-    return a ? { x: a.x, z: a.z, labelY: seatedY.get(key) } : null;
+    return a ? { x: a.x, z: a.z, labelY: seatedY.get(key) ?? LABEL_Y - labelDrop(a.pose) } : null;
   });
 
   const st = nearestStall(market.slots, my.x, my.z);

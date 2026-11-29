@@ -4,8 +4,9 @@ import { Look, MarketState, Player } from "./schema.ts";
 import {
   AOI_HZ, CHAT_MAX_LEN, CHAT_RADIUS, JOIN_AUTH_REJECTED, JOIN_AUTH_UNAVAILABLE, JOIN_REPLACED, MAX_CLIENTS, MAX_SPEED,
   NAME_MAX_LEN, NO_STALL, POSE_SIT, POSE_STAND, POS_SCALE, RECONNECT_SECONDS, TICK_HZ, clamp, randomLook, randomSpawn,
-  sanitizeLook, type CorrectMsg, type MoveMsg,
+  sanitizeLook, type CorrectMsg, type EmoteMsg, type MoveMsg,
 } from "../shared/config.ts";
+import { EMOTE_COOLDOWN_MS, emoteById, isRestPose } from "../shared/emotes.ts";
 import { standPosition } from "../shared/seat.ts";
 import { AOI_HYSTERESIS, aoiSettings } from "./aoiSettings.ts";
 import { onCatalogChanged, onSellerOnline, world } from "./world.ts";
@@ -26,6 +27,8 @@ interface Track {
   userId: string | null;
   /** Ô của ghế đang ngồi (−1 = không ngồi). Giữ lại để đứng dậy đúng chỗ kể cả khi sạp vừa bị gỡ. */
   seatSlot: number;
+  /** Lần làm động tác gần nhất (performance.now), để chặn spam. */
+  emoteAt: number;
 }
 
 export class MarketRoom extends Room<{ state: MarketState }> {
@@ -84,6 +87,8 @@ export class MarketRoom extends Room<{ state: MarketState }> {
         corrected = true;
       }
 
+      // Đang ngồi bệt / nằm mà đi tiếp → đứng dậy.
+      if (isRestPose(p.pose) && dist > 0.02) p.pose = POSE_STAND;
       tr.x = nx; tr.z = nz; tr.t = now;
       p.x = Math.round(nx * POS_SCALE);
       p.z = Math.round(nz * POS_SCALE);
@@ -140,6 +145,25 @@ export class MarketRoom extends Room<{ state: MarketState }> {
       if (p && tr && p.pose === POSE_SIT) { this.standUp(client.sessionId, p, tr); this.refreshPresence(); }
     });
 
+    // Động tác: tư thế giữ (ngồi bệt, nằm) đổi Player.pose; động tác ngắn chỉ chuyển cho người đang nhìn thấy.
+    // Đang ngồi ghế người bán thì không làm được (phải đứng dậy trước).
+    this.onMessage("emote", (client, id: unknown) => {
+      roomStats.msgsIn++;
+      const e = emoteById(id);
+      const p = this.state.players.get(client.sessionId);
+      const tr = this.tracks.get(client.sessionId);
+      if (!e || !p || !tr || p.pose === POSE_SIT) return;
+      const now = performance.now();
+      if (now - tr.emoteAt < EMOTE_COOLDOWN_MS) return;
+      tr.emoteAt = now;
+      if (e.pose !== undefined) { p.pose = p.pose === e.pose ? POSE_STAND : e.pose; return; }
+      p.pose = POSE_STAND;
+      const msg: EmoteMsg = { from: client.sessionId, id: e.id };
+      for (const c of this.clients) {
+        if (c.sessionId !== client.sessionId && this.visible.get(c.sessionId)?.has(client.sessionId)) c.send("emote", msg);
+      }
+    });
+
     // Đo RTT: client gửi timestamp, server trả lại nguyên vẹn.
     this.onMessage("ping", (client, t: number) => {
       roomStats.msgsIn++;
@@ -182,7 +206,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     // Sạp theo DB lúc vào phòng (mới hơn catalog trong RAM nếu sạp vừa được nối khi đăng nhập lần đầu).
     p.stall = id?.stallId ?? NO_STALL;
     p.pose = POSE_STAND;
-    this.tracks.set(client.sessionId, { x: spawn.x, z: spawn.z, t: performance.now(), userId: id?.userId ?? null, seatSlot: -1 });
+    this.tracks.set(client.sessionId, { x: spawn.x, z: spawn.z, t: performance.now(), userId: id?.userId ?? null, seatSlot: -1, emoteAt: -Infinity });
     // Cùng tài khoản vào lần nữa (tab/trình duyệt khác): ngắt các phiên cũ, mỗi tài khoản chỉ một nhân vật.
     // Khách (không đăng nhập) không có danh tính nên không gộp được.
     if (id) this.replaceOlderSessions(client.sessionId, id.userId);

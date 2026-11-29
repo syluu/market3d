@@ -51,10 +51,12 @@
 
   <form class="chat" id="chatForm" autocomplete="off">
     <input id="chatInput" maxlength="120" placeholder="Nói với người đứng gần (Enter)" />
+    <button type="button" class="emote-btn" id="emoteBtn" aria-label="Động tác" aria-expanded="false" aria-controls="emoteMenu" title="Động tác (phím 1–8)">😀</button>
+    <div class="emote-menu hidden" id="emoteMenu" role="menu" aria-label="Động tác"></div>
   </form>
   <div class="chatlog" id="chatLog"></div>
 
-  <div class="hint" id="hint">WASD / mũi tên: đi · Chạm/nhấp mặt đất: đi tới · Kéo: xoay camera · Cuộn chuột: zoom · Bấm bảng MENU / món trên quầy: xem hàng · E: ngồi/đứng ở sạp của bạn</div>
+  <div class="hint" id="hint">WASD / mũi tên: đi · Chạm/nhấp mặt đất: đi tới · Kéo: xoay camera · Cuộn chuột: zoom · Bấm bảng MENU / món trên quầy: xem hàng · E: ngồi/đứng ở sạp của bạn · 1–8: động tác</div>
 
   <div class="join" id="join">
     <form id="joinForm" class="join-card" autocomplete="off">

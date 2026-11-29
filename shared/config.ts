@@ -145,6 +145,9 @@ export const JOIN_AUTH_UNAVAILABLE = 4503;
 export const NO_STALL = -1;
 export const POSE_STAND = 0;
 export const POSE_SIT = 1;
+/** Ngồi bệt xuống đất / nằm: tư thế do động tác (shared/emotes.ts), ở đâu cũng được, đi tiếp là đứng dậy. */
+export const POSE_GROUND = 2;
+export const POSE_LIE = 3;
 /**
  * Giá trị trong MarketState.presence (không có khóa = vắng): 1 = trong chợ, đang dạo; 2 = đang ngồi ở sạp;
  * 3 = không ở trong chợ nhưng đang mở trang quản lý /seller (online). Ở trong chợ luôn thắng 3.
@@ -163,5 +166,7 @@ export const MSG_REPLACED = "Bạn đã vào chợ ở tab khác";
 // ---- Kiểu message ----
 export interface MoveMsg { x: number; z: number }
 export interface ChatMsg { from: string; text: string }
+/** Động tác ngắn của người khác (server chỉ gửi cho người đang nhìn thấy họ). */
+export interface EmoteMsg { from: string; id: number }
 /** pose có mặt khi server đặt chỗ vì ngồi/đứng; client đổi tư thế cùng lúc với vị trí. */
 export interface CorrectMsg { x: number; z: number; pose?: number }

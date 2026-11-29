@@ -15,7 +15,7 @@ Không có `DATABASE_URL` thì chợ vẫn chạy, nhưng mọi ô là "Cho thu�
 
 Khi đã cấu hình Supabase (`SUPABASE_URL` + `DATABASE_URL`), **phải đăng nhập Google mới vào được chợ**: client gửi token khi vào phòng, server kiểm tra trong `onAuth` và từ chối nếu thiếu/sai token hoặc tài khoản bị khóa. Tên trên đầu nhân vật mặc định là tên Google; lần đầu vào chợ được hỏi có muốn đổi không, sau đó bấm vào tên trên thanh trên cùng để đổi. Tên và trang phục lưu trong DB (`users.display_name`, `users.look`) nên đi theo tài khoản.
 
-**Test:** `npm run test:db` (một lần, cần Docker — Postgres 16 ở cổng 54329) rồi `npm test`. Dev với DB local: `DATABASE_URL=postgres://postgres:test@localhost:54329/postgres npm run db:seed` để có 24 sạp mẫu.
+**Test:** `npm run test:db` (một lần, cần Docker — Postgres 16 ở cổng 54329) rồi `npm test`. Dev với DB local: `DATABASE_URL=postgres://postgres:test@localhost:54329/postgres npm run db:seed` để có 24 sạp mẫu (chợ thành 12 hàng).
 
 - **WASD / phím mũi tên**: đi · **chạm/nhấp mặt đất**: đi tới đó · **kéo**: xoay camera · **cuộn chuột** (điện thoại: **chụm/mở hai ngón**): zoom gần/xa · **Enter**: chat với người đứng gần (≤ 14 m) · **bấm bảng MENU / món trên quầy**: xem hàng (≤ 8 m)
 - **Zoom camera:** từ sát sau vai (lùi ≈ 3.4 m, cao ≈ 2 m) tới nhìn rộng (lùi 13.5 m, cao ≈ 7.9 m); mặc định như trước (lùi 7.5 m, cao 4.4 m). Khoảng lùi và độ cao đổi cùng tỉ lệ nên góc nhìn xuống giữ nguyên; camera không bao giờ thấp hơn 1.6 m (đang ngồi trong sạp: 2.6 m). Zoom chạy mượt tới mức mới, dùng được cả khi đứng lẫn khi ngồi trong sạp, và được nhớ trong `localStorage` (`cho3d-cam-zoom`). Chỉ cuộn trên khung cảnh mới zoom: cuộn trong khung chat, popup, bảng chọn vẫn như thường; popup/modal đang mở hoặc đang chọn trang phục thì cuộn không đổi zoom. Nhãn tên vẫn chỉ cho người cách mình ≤ 22 m, nhân vật vẫn theo AOI của server (≤ 26 m), nên zoom xa không tốn thêm gì (người ở xa hơn hiện như trước, không có nhãn).
@@ -104,10 +104,12 @@ Repo có sẵn `render.yaml`. Chỉ cần **một** web service: server Node v�
 
 Đăng nhập Google bằng email có quyền admin (email trong `ADMIN_EMAILS`, hoặc được admin khác cấp quyền). Gồm các tab:
 
-- **Sạp:** tạo sạp ở ô trống hoặc ô mới (dãy tự dài ra, tối đa 64 hàng); đặt tên, màu mái và email Google của người bán. Có thể sửa hoặc gỡ sạp. Người đang ở trong chợ thấy thay đổi sau khoảng 1 giây mà không phải tải lại trang.
+- **Sạp:** tạo sạp ở ô trống hoặc ô mới; đặt tên, màu mái và email Google của người bán. Có thể sửa hoặc gỡ sạp. Người đang ở trong chợ thấy thay đổi sau khoảng 1 giây mà không phải tải lại trang. Chợ mặc định 5 hàng (10 ô) và dài ra / ngắn lại theo từng hàng, xem [Kích thước chợ](#kích-thước-chợ-cuối-chợ-và-chỗ-cho-sân-khấu).
 - **Người dùng:** tìm theo email hoặc tên; cấp hoặc bỏ quyền admin; khóa tài khoản.
 - **Duyệt banner:** banner người bán gửi lên. Mỗi banner hiện bản lớn, bản 400 px (đúng ảnh sẽ hiện trong chợ) và banner đang hiện của sạp (nếu có). Bấm **Duyệt**, hoặc **Từ chối** kèm lý do (≤ 200 ký tự, người bán sẽ thấy). Link xem trước hết hạn sau 10 phút; bấm **Tải lại** để lấy link mới.
-- **Cài đặt:** bật hoặc tắt AOI, chỉnh số người tối đa và bán kính tầm nhìn. Có hiệu lực ngay nhưng chỉ lưu trong RAM; giá trị mặc định lúc khởi động lấy từ `AOI_ENABLED`, `AOI_MAX`, `AOI_RADIUS`.
+- **Cài đặt:**
+  - **Cổng chào:** chọn chủ đề (Mặc định, Giáng sinh, Năm mới / Tết, Trung thu) và chữ trên cổng (≤ 40 ký tự, mặc định "CHỢ 3D"), bấm Lưu. Lưu trong DB (bảng `market_settings`), người trong chợ thấy cổng mới sau khoảng 1 giây, không phải tải lại trang. Xem [Cổng chào](#cổng-chào-4-chủ-đề).
+  - **AOI:** bật hoặc tắt AOI, chỉnh số người tối đa và bán kính tầm nhìn. Có hiệu lực ngay nhưng chỉ lưu trong RAM; giá trị mặc định lúc khởi động lấy từ `AOI_ENABLED`, `AOI_MAX`, `AOI_RADIUS`.
 
 **Tắt AOI tốn bao nhiêu?** Mỗi người nhận dữ liệu của tất cả người còn lại, nên tổng băng thông tăng theo **số người²**. Đo với 60 bot: bật AOI thì mỗi người thấy khoảng 29 người, nhận 1.8 KB/s; tắt AOI thì thấy 59 người, nhận khoảng 3.0 KB/s. Với 100 người, ước tính khoảng 5–6 KB/s mỗi người, tức 2–2.5 GB/giờ. Cách ở giữa: giữ AOI bật nhưng tăng số người (ví dụ 60) và bán kính (ví dụ 45 m).
 
@@ -119,6 +121,55 @@ Repo có sẵn `render.yaml`. Chỉ cần **một** web service: server Node v�
 - **Băng thông 5 GB/tháng** (vượt thì $0.15/GB; nếu chưa gắn thẻ thanh toán thì service bị tạm khóa đến hết tháng). Với cấu hình hiện tại, 100 người dùng ~0.8 GB/giờ, tức 5 GB đủ ~6 giờ chợ đông. 30 người dùng khoảng 0.15 GB/giờ. Tải trang lần đầu khoảng 0.3–0.8 MB mỗi người.
 - **0.1 CPU:** mượt với ~50 người cùng lúc (xem bảng trên). Đông hơn thì nên lên gói Starter ($7, 0.5 CPU) hoặc VPS.
 - Ổ đĩa không lưu lại: mọi thứ cần giữ (tài khoản, sạp…) phải để ở database ngoài.
+
+### Kích thước chợ, cuối chợ và chỗ cho sân khấu
+
+```
+z âm ← CỔNG CHÀO (GATE_Z = −24) · lối lát đá · chỗ xuất hiện · hàng 1 (z = 0) … hàng cuối · CUỐI CHỢ (marketEndZ) · SÂN KHẤU (stageZone, 36 m) → z dương
+```
+
+- **Mặc định 5 hàng = 10 ô** (A01–A05 bên trái, B01–B05 bên phải), kể cả khi chưa có sạp nào; ô trống hiện "Cho thuê". Ô số `slot` ở hàng `floor(slot / 2)`, bên A nếu chẵn, B nếu lẻ (`slotPosition`).
+- **Dài ra theo cả hàng:** số hàng = `max(5, hàng của ô xa nhất đang có sạp)` (`rowsFor` / `rowsForStalls` ở `shared/catalog.ts`). "+ Thêm sạp" của admin luôn lấy ô trống nhỏ nhất, nên sạp thứ 11 nằm ở A06 và dãy thành 6 hàng (B06 là "Cho thuê"); với N sạp không chọn ô tay, dãy có `max(5, ceil(N/2))` hàng. Admin vẫn chọn được ô tùy ý trong các hàng đang có cộng thêm hàng kế tiếp (tối đa ô 127 = 64 hàng, DB chặn bằng `stalls_slot_max`); chọn ô xa thì các ô ở giữa là "Cho thuê".
+- **Ngắn lại:** gỡ hết sạp ở các hàng cuối thì dãy ngắn lại (không dưới 5 hàng). Sạp đang có không bao giờ đổi chỗ, cây và chậu của các ô cũ cũng giữ nguyên (mỗi ô gọi `rand()` theo đúng thứ tự cũ; cây hai bên dùng dãy số ngẫu nhiên riêng mỗi bên, chợ dài ra chỉ thêm cây ở cuối).
+- **Mọi thứ đi theo ngay:** catalog có `rows` → server đổi vùng đi (`setRows`), người đang đứng ngoài vùng đi mới (vd. ở hàng vừa bị gỡ) được đưa về mép gần nhất và nhận `correct` (giữ tư thế; người đang ngồi ghế sạp không bị đụng tới); client dựng lại chợ (`buildMarket`) và đổi vùng đi; người vào lại với vị trí cũ ngoài dãy bị kẹp vào trong.
+- **Cuối chợ để trống cho sân khấu:** dùng các hàm ở `shared/config.ts`, đừng tự cộng `STALL_SPACING`:
+  - `streetLength(rows)`: z của hàng sạp cuối;
+  - `marketEndZ(rows)`: mép cuối vùng đi (sau hàng cuối 6 m); sạp và cây hai bên dừng ở đây;
+  - `stageZone(rows)`: `{ minX: −16, maxX: 16, minZ: marketEndZ, maxZ: marketEndZ + 36 }` — hiện trống, nền gạch trải tới hết khoảng này (+20 m). Chợ dài ra thì khoảng này lùi theo. Người chơi chưa đi vào được (vùng đi dừng ở `marketEndZ`); muốn cho đứng xem thì mở rộng `boundsForRows`. Fog bắt đầu ở 45 m, camera nhìn xa 140 m.
+
+### Cổng chào (4 chủ đề)
+
+Cổng ở lối vào (`GATE_Z = −24`, sau chỗ xuất hiện, đủ xa để camera lùi xa nhất không chui vào cổng), quay lưng nhìn từ đầu dãy là thấy, đi từ ngoài vào thì đọc được chữ ở mặt ngoài. Bảng tên và câu đối có ở cả hai mặt. Không phụ thuộc số hàng, nên thêm/bớt sạp không dựng lại cổng; đổi chủ đề/chữ chỉ dựng lại cổng (`client/src/gate.ts`), không dựng lại chợ.
+
+| Chủ đề | Trang trí | Đồ động |
+|---|---|---|
+| Mặc định | cột than chì viền vàng, dải LED xanh ngọc ở 4 cạnh cột, vòm trắng, huy hiệu ngôi sao, cờ trên đỉnh cột, dây cờ đuôi nheo, bồn cây và đèn nấm | đèn chạy dọc vòm |
+| Giáng sinh | cột kẹo gậy đỏ trắng, tuyết đọng trên xà và mũ cột, vòng nguyệt quế + nơ đỏ, ngôi sao vàng, 6 cây thông phủ tuyết có quả châu và sao, hộp quà, tuyết phủ mặt đất | đèn đỏ–xanh và quả châu nhấp nháy, chuông đung đưa, tuyết rơi (1100 hạt) |
+| Năm mới / Tết | cột sơn son, mái ngói đầu đao cong, "lưỡng long chầu nguyệt" cách điệu, câu đối đỏ chữ vàng, chậu mai vàng và đào hồng có bao lì xì, thảm đỏ | đèn lồng đỏ đung đưa, đèn vàng–đỏ, pháo hoa (5 chùm × 70 hạt) |
+| Trung thu | cột tím than viền vàng, trăng tròn có quầng, mây, thỏ ngọc ngồi trên xà, câu đối | đèn ông sao và đèn lồng tròn đung đưa, đom đóm bay (260 hạt) |
+
+- **Chữ trên cổng** lấy từ cài đặt `gateTitle` (mặc định "CHỢ 3D"; trước đây cố định "DÃY LAPTOP & ĐIỆN THOẠI"), tự co chữ cho vừa bảng; dòng nhỏ bên dưới và câu đối theo chủ đề.
+- **Chi phí** (mỗi mục 1 draw call, không tăng theo số người/sạp): khối tĩnh màu đỉnh gộp một geometry (Lambert) · phần phát sáng tĩnh gộp một geometry (Basic) · bảng tên + 4 câu đối: một mesh, một canvas 1536 × 840 (≈ 6.9 MB GPU kể cả mipmap) · bóng đèn: một InstancedMesh, đổi màu instance ~15 lần/giây · mỗi loại đồ treo đung đưa một InstancedMesh (5 ma trận/khung hình) · hạt: một `Points`, chuyển động trong vertex shader (CPU chỉ đổi một uniform).
+
+  | | draw call | tam giác | hạt |
+  |---|---|---|---|
+  | Cổng cũ (2 cột + băng rôn) | 3 | ~30 | 0 |
+  | Mặc định | 4 | 2.8k | 0 |
+  | Giáng sinh | 6 | 9.7k | 1100 |
+  | Năm mới / Tết | 6 | 6.9k | 350 |
+  | Trung thu | 7 | 4.5k | 260 |
+
+  Đo ở server demo (Chrome headless, 1280 × 800, chất lượng Cao): đứng đầu dãy nhìn ra cổng 45 draw call trước (cổng cũ ở cuối dãy, không trong khung hình) → 50 (Mặc định) / 52–54 (các chủ đề khác); từ ngoài cổng nhìn vào cả chợ 61–67. Hạt có cỡ tối đa ~9–11 px nên đứng sát cũng không tốn fill-rate.
+- **Chất lượng Thấp** (nút Chất lượng hoặc tự hạ khi FPS thấp): ẩn hạt (tuyết, đom đóm, pháo hoa), đèn nháy ~5 lần/giây; cổng vẫn hiện đủ.
+- **Thử không cần DB:** `DEMO_STALLS=12 GATE_THEME=christmas GATE_TITLE="CHỢ NOEL" npm run demo:presence`, hoặc đổi lúc đang chạy: `curl 'http://localhost:2567/api/demo/set?theme=tet&stalls=12'` (`theme`, `title`, `stalls` — sạp thêm vào lấy ô trống nhỏ nhất như admin). `window.__game.gate` cho biết chủ đề, số mesh, tam giác, hạt; `__game.freeCam = { pos: [x, y, z], look: [x, y, z] }` đặt camera tùy ý để chụp màn hình (null để trả lại).
+
+### Cài đặt chung của chợ (`market_settings`) — thêm cài đặt mới
+
+- Bảng `market_settings (key text primary key, value jsonb, updated_at, updated_by)` (migration `008_market_settings.sql`): mỗi cài đặt một dòng. Khóa chưa có dòng = giá trị mặc định; giá trị hỏng trong DB cũng về mặc định (có log).
+- Danh sách cài đặt, giá trị mặc định, cách kiểm tra và cài đặt nào công khai nằm ở **một chỗ**: `shared/settings.ts` (`MarketSettings`, `DEFAULT_SETTINGS`, `SETTING_FIELDS`). Hiện có `gateTheme` (khóa `gate_theme`, chỉ nhận 4 chủ đề) và `gateTitle` (`gate_title`, chuỗi 1–40 ký tự sau khi gộp khoảng trắng, không có NUL / ký tự điều khiển / ký tự định hướng).
+- API (chỉ admin, trong router `/api/admin`): `GET /api/admin/settings` → `{ settings }`; `PUT /api/admin/settings` với một phần cài đặt (vd. `{ "gateTheme": "tet" }`) → kiểm tra, ghi trong một transaction, nạp lại catalog rồi trả `{ settings }`. Trường lạ, body rỗng, giá trị sai → 400 kèm lý do tiếng Việt; không token 401; không phải admin 403.
+- Phần công khai đi theo catalog: `GET /api/stalls` có `settings`. Ghi cài đặt = catalog đổi ETag → room gửi `catalog` → mọi client tải lại sau 0.4–1 giây; client so riêng phần sạp và phần cài đặt nên đổi cài đặt chỉ dựng lại phần liên quan (`main.ts` `reloadCatalog`).
+- **Thêm cài đặt (vd. sân khấu: danh sách slide, nhạc):** thêm trường vào `MarketSettings` + `DEFAULT_SETTINGS`, thêm một dòng vào `SETTING_FIELDS` (khóa DB, `public`, hàm kiểm tra trả `{ ok, value } | { ok: false, error }`), thêm ô trong tab Cài đặt (`client/src/admin/settings.ts`), và ở client đọc `catalog.settings.<trường>` (thêm nhánh so sánh trong `reloadCatalog` nếu muốn chỉ dựng lại sân khấu). Không cần migration mới. Cài đặt không công khai (`public: false`) chỉ có ở API admin.
 
 ### Trang quản lý sạp `/seller/`
 
@@ -185,7 +236,7 @@ Người bán đăng nhập Google bằng đúng email mà admin đã gán cho s
 - **Mở tab thứ hai:** áp dụng cho mọi tài khoản đã đăng nhập (không chỉ người bán): mỗi tài khoản chỉ có một nhân vật. Tab cũ bị ngắt, hiện "Bạn đã vào chợ ở tab khác" và nút **Vào chợ ở tab này**. Khách không đăng nhập không có danh tính nên mỗi tab vẫn là một người.
 - **Admin đổi người bán của sạp:** người bán cũ đang trong chợ trở thành người thường ngay (đang ngồi thì đứng dậy), không bị ngắt kết nối. Người được gán sạp trong lúc đang ở chợ có sạp ngay, không cần vào lại.
 - **Chi phí:** người ngồi tĩnh dùng chung các InstancedMesh của nhân vật (không thêm draw call). Ghế đẩu thêm 1 draw call. Bảng "đang dạo" dùng chung pool nhãn tên. Ping của trang `/seller`: 2 request/phút mỗi người bán đang mở trang, không đụng DB (chỉ kiểm tra token).
-- **Thử không cần Google:** `npm run demo:presence` (server demo, cổng 2567, không DB) và `npm run client`. Mở `http://localhost:5173/?name=Khach` để xem các trạng thái (bot sạp B01 ngồi/đứng/rời theo chu kỳ 15 giây; A03 luôn vắng; B03 giả như người bán đang mở `/seller`), hoặc `?name=A&devToken=demo-a` để làm người bán sạp A01. Đồ trên quầy có ảnh SVG giả (một ảnh cố ý lỗi 404 ở B01) và sạp A01 có banner, để xem thẻ ảnh, bảng menu và banner. `devToken` chỉ có tác dụng khi chạy Vite dev. Chạy song song với một server khác: `PORT=2667 npm run demo:presence` và `cd client && SERVER_PORT=2667 VITE_SERVER_URL=ws://localhost:2667 npx vite --port 5273`.
+- **Thử không cần Google:** `npm run demo:presence` (server demo, cổng 2567, không DB; `DEMO_STALLS`, `GATE_THEME`, `GATE_TITLE` và `/api/demo/set` để đổi số sạp và cổng, xem mục Cổng chào) và `npm run client`. Mở `http://localhost:5173/?name=Khach` để xem các trạng thái (bot sạp B01 ngồi/đứng/rời theo chu kỳ 15 giây; A03 luôn vắng; B03 giả như người bán đang mở `/seller`), hoặc `?name=A&devToken=demo-a` để làm người bán sạp A01. Đồ trên quầy có ảnh SVG giả (một ảnh cố ý lỗi 404 ở B01) và sạp A01 có banner, để xem thẻ ảnh, bảng menu và banner. `devToken` chỉ có tác dụng khi chạy Vite dev. Chạy song song với một server khác: `PORT=2667 npm run demo:presence` và `cd client && SERVER_PORT=2667 VITE_SERVER_URL=ws://localhost:2667 npx vite --port 5273`.
 
 ### Banner quảng cáo
 
@@ -209,7 +260,8 @@ Người bán đăng nhập Google bằng đúng email mà admin đã gán cho s
 ## Cấu trúc
 
 ```
-shared/config.ts       hằng số dùng chung: tick rate, tốc độ đi, bố cục sạp, vùng được đi
+shared/config.ts       hằng số dùng chung: tick rate, tốc độ đi, bố cục sạp, vùng được đi, cuối chợ / chỗ sân khấu, vị trí cổng
+shared/settings.ts     cài đặt chung của chợ (chủ đề, chữ cổng…): mặc định, kiểm tra, phần công khai
 shared/catalog.ts      kiểu dữ liệu API, loại sản phẩm, công thức ô → vị trí (A01, B01…)
 shared/orders.ts       kiểu đơn hàng, trạng thái và giới hạn dùng chung
 shared/vietqr.ts       tạo nội dung và mã VietQR (số tiền, mã đơn M3D…)
@@ -221,13 +273,14 @@ server/
   auth.ts              kiểm tra JWT Supabase (chỉ Google), tạo user, vai trò, nối người bán
   api/public.ts        /api/config, /api/me, /api/stalls, /api/stalls/:id
   world.ts             vùng đi theo số hàng sạp
+  settings.ts          đọc/ghi bảng market_settings
   schema.ts            state: players (lọc theo StateView), online, presence; Player { name, x, z: int16, look, stall, pose }
   MarketRoom.ts        vị trí + kiểm tra tốc độ/biên, AOI, chat theo bán kính, trang phục, reconnect, người bán ngồi/đứng
   presence.ts          presence người bán, ping từ trang /seller (SellerHeartbeats), kiểm tra ngồi (hàm thuần)
   aoiSettings.ts       cấu hình AOI đổi được lúc chạy (tab Cài đặt của /admin)
   admin/               hàm DB cho trang quản trị (stalls.ts, users.ts)
   orders/              đơn hàng: giữ kho, chuyển trạng thái, thanh toán VietQR, số liệu doanh thu, kiểm tra đầu vào
-  api/admin.ts         /api/admin/* — sạp, người dùng, duyệt banner, AOI (chỉ admin)
+  api/admin.ts         /api/admin/* — sạp, người dùng, duyệt banner, AOI, cài đặt chợ (chỉ admin)
   api/banners.ts       route banner: người bán (hủy, gỡ) và admin (danh sách, duyệt, từ chối)
   seller/              hàm DB cho người bán (products, stall, uploads, banner, cleanup)
   api/seller.ts        /api/seller/* và /api/uploads/* (người bán có sạp)
@@ -240,6 +293,8 @@ render.yaml            Blueprint deploy Render Free
 client/
   index.html, src/style.css
   src/scene.ts         dựng chợ từ catalog bằng InstancedMesh + biển tên dùng texture atlas
+  src/gate.ts          cổng chào 4 chủ đề (khối gộp màu đỉnh, đèn nháy, đồ treo đung đưa, hạt bằng shader)
+  src/gateTexture.ts   canvas bảng tên + câu đối của cổng
   src/stallLayout.ts   hình học khung sạp (mái, diềm, biển tên, đèn), camera đi theo, độ cao nhãn người ngồi (hàm thuần)
   src/counterLayout.ts vị trí 5 món trên quầy, bảng menu (hàm thuần)
   src/menuBoard.ts     giá vẽ chữ A của bảng menu: một geometry + một texture
@@ -260,7 +315,7 @@ client/
   src/api.ts           gọi /api kèm token, tải catalog (dự phòng localStorage)
   src/auth.ts          supabase-js: đăng nhập/đăng xuất Google
   src/ui/              nén ảnh và upload (dùng cho trang người bán)
-client/admin/ + src/admin/  trang /admin (Preact + htm): tab Sạp, Người dùng, Duyệt banner, Cài đặt
+client/admin/ + src/admin/  trang /admin (Preact + htm): tab Sạp, Đơn hàng, Doanh thu, Người dùng, Duyệt banner, Cài đặt (cổng chào, AOI)
 client/seller/ + src/seller/  trang /seller (Preact + htm); src/seller/presence.ts gửi ping "đang mở trang"
 bots/loadtest.ts       N bot + đo RTT / độ đều patch / băng thông
 docs/                  report stack & lưu ý
@@ -269,7 +324,7 @@ docs/                  report stack & lưu ý
 ## Các quyết định kỹ thuật chính
 
 - **Số draw call không tăng theo số người.** Nhân vật dùng InstancedMesh, tay chân xoay bằng ma trận, không có skeleton. 100 hay 250 người vẫn là ~17 draw call, kể cả trang phục. Người ở xa hơn 32 m được cập nhật mỗi 3 khung hình và không vung tay chân. Người xa hơn 105 m bị ẩn.
-- **Cảnh tĩnh khoảng 30 draw call.** Mỗi loại vật thể (cột, quầy, mái, sọc mái, cây, đèn…) là một InstancedMesh. Biển tên của 24 sạp dùng chung một texture atlas trên một mesh. Không có bóng đổ realtime, nhân vật dùng bóng tròn giả.
+- **Cảnh tĩnh khoảng 30 draw call.** Mỗi loại vật thể (cột, quầy, mái, sọc mái, cây, đèn…) là một InstancedMesh. Biển tên của mọi ô dùng chung một texture atlas trên một mesh. Cổng chào thêm 4–7 draw call tùy chủ đề. Không có bóng đổ realtime, nhân vật dùng bóng tròn giả.
 - **Gói tin nhỏ.** Vị trí dùng int16 tính theo cm. Hướng mặt và trạng thái đi/đứng do client tự suy ra, không gửi qua mạng. Patch gửi ở **10 Hz**.
 - **AOI (interest management) bằng `StateView`.** `players` được đánh dấu `.view()`. Mỗi client chỉ nhận tối đa **30 người gần nhất** trong bán kính 26 m. Người đã thấy được giữ đến 31 m để không nhấp nháy ở ranh giới. Server tính lại 4 lần mỗi giây. Ai vừa vào tầm nhìn sẽ "mọc lên" trong 0.25 giây thay vì hiện đột ngột. Số "người đang dạo" là trường `online`, không bị lọc. Giá trị mặc định nằm trong `shared/config.ts` (`AOI_*`). Admin có thể **tắt AOI** hoặc đổi số người/bán kính lúc đang chạy qua `/admin` (xem phần Deploy).
 - **Người khác được nội suy** bằng `Predict.get(room, { mode: "lerp", delay: 150 })` của Colyseus 0.18.

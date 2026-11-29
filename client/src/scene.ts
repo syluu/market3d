@@ -15,7 +15,7 @@ import {
 /**
  * Dựng khu chợ low‑poly với số draw call tối thiểu:
  *  - Vật thể lặp lại (cột, quầy, mái, cây, đèn…) → InstancedMesh, mỗi loại 1 draw call.
- *  - Biển tên 24 sạp → 1 texture atlas + 1 geometry gộp = 1 draw call.
+ *  - Biển tên mọi ô → 1 texture atlas + 1 geometry gộp = 1 draw call.
  *  - Không bóng đổ realtime; ánh sáng hemisphere + directional, vật liệu Lambert (rẻ).
  */
 

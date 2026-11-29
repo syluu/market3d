@@ -346,7 +346,7 @@ setProductActions((stall, product) => buyButton({ id: stall.id, name: stall.name
  * checking: đang kiểm tra đăng nhập · login: cần đăng nhập Google
  * blocked: tài khoản bị khóa / email trùng → chỉ cho đăng xuất
  * confirm: đã đăng nhập lần đầu → hỏi có đổi tên không · joining: đang vào phòng.
- * replaced: tài khoản người bán vừa vào chợ ở tab khác → mời vào lại ở tab này.
+ * replaced: tài khoản này vừa vào chợ ở tab khác → mời vào lại ở tab này.
  */
 type JoinView = "guest" | "checking" | "login" | "blocked" | "confirm" | "joining" | "replaced";
 let joinView: JoinView = "checking";
@@ -545,7 +545,7 @@ async function join() {
   room.onLeave((code: number) => {
     if (room !== thisRoom) return;
     resetWorld();
-    // Cùng tài khoản người bán vừa vào chợ ở tab khác: không tự vào lại (sẽ giành qua giành lại).
+    // Cùng tài khoản vừa vào chợ ở tab khác: không tự vào lại (sẽ giành qua giành lại).
     if (code === JOIN_REPLACED) { setConn("bad", MSG_REPLACED); showJoin("replaced"); return; }
     void rejoin();
   });

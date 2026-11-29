@@ -41,7 +41,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
   /** Hủy đăng ký sự kiện catalog / người bán online khi room đóng. */
   private offCatalog: (() => void) | null = null;
   private offSellerOnline: (() => void) | null = null;
-  /** Phiên bị thay bởi tab mới của cùng người bán: không giữ chỗ kết nối lại. */
+  /** Phiên bị thay bởi tab mới của cùng tài khoản: không giữ chỗ kết nối lại. */
   private replaced = new Set<string>();
   /** Phiên đang chờ kết nối lại (để hủy khi bị tab mới thay). */
   private reconnecting = new Map<string, ReturnType<Room["allowReconnection"]>>();
@@ -183,8 +183,9 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     p.stall = id?.stallId ?? NO_STALL;
     p.pose = POSE_STAND;
     this.tracks.set(client.sessionId, { x: spawn.x, z: spawn.z, t: performance.now(), userId: id?.userId ?? null, seatSlot: -1 });
-    // Người bán vào lần nữa (tab khác): ngắt các phiên cũ của cùng tài khoản.
-    if (id && p.stall >= 0) this.replaceOlderSessions(client.sessionId, id.userId);
+    // Cùng tài khoản vào lần nữa (tab/trình duyệt khác): ngắt các phiên cũ, mỗi tài khoản chỉ một nhân vật.
+    // Khách (không đăng nhập) không có danh tính nên không gộp được.
+    if (id) this.replaceOlderSessions(client.sessionId, id.userId);
     this.state.online = this.state.players.size;
     this.refreshPresence();
     this.initView(client);

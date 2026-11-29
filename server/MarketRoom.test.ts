@@ -121,6 +121,21 @@ describe("MarketRoom: người bán", () => {
     expect(b.room.state.online).toBe(1);
   });
 
+  it("tab thứ hai của người không có sạp cũng ngắt tab cũ; hai khách thì vẫn là hai người", async () => {
+    const a = await join({ token: "tok3" });
+    await until(() => a.me());
+    const b = await join({ token: "tok3" });
+    await until(() => a.left() !== null);
+    expect(a.left()).toBe(JOIN_REPLACED);
+    await until(() => b.room.state.online === 1);
+
+    const g1 = await join();
+    const g2 = await join();
+    await until(() => b.room.state.online === 3);
+    expect(g1.left()).toBeNull();
+    expect(g2.left()).toBeNull();
+  });
+
   it("rời phòng → presence của sạp bị xóa", async () => {
     const g = await join();
     const s = await join({ token: "tok2" });

@@ -227,7 +227,7 @@ Sân khấu lớn trong `stageZone`, quay mặt về phía cổng (`client/src/s
 | Đầu chợ quay lưng (nhìn cổng) | 51 → 53 (+2) | 51 → 54 (+3) | 45 → 46 (+1) |
 | Chợ 12 hàng, đầu chợ (sân khấu cách ~94 m) | — | 45 → 50 (+5, hiệu ứng tắt, màn hình chưa tải, không tải nhạc) | |
 
-- Draw call: khối tĩnh (1) · màn hình (1) · màng loa (1) · thân đèn (1) · LED (1) · chùm sáng (1) · vệt sáng (1) · laze (1) — tối đa 8, không tăng theo số người. Khối tĩnh ≈ 17k tam giác (truss bằng lăng trụ tam giác hở 6 tam giác mỗi thanh).
+- Draw call: khối tĩnh (1) · màn hình (1) · màng loa (1) · thân đèn (1) · LED (1) · chùm sáng (1) · vệt sáng (1) · laze (1) — tối đa 8, không tăng theo số người. Cả sân khấu ≈ 14.7k tam giác (truss bằng lăng trụ tam giác hở, 6 tam giác mỗi thanh).
 - Ở xa > 85 m (từ camera tới giữa sân khấu): ẩn chùm sáng, vệt sáng, laze, không cập nhật gì; > 125 m ẩn cả sân khấu. Chùm sáng / laze là mesh cộng màu (`AdditiveBlending`, không ghi depth, không fog), mờ dần từ 65 m tới 85 m.
 - **Chất lượng Thấp:** không laze, không vệt sáng, chỉ 6 chùm đèn giàn trước, đèn đứng yên ánh sáng ấm (kể cả khi có nhạc), LED cập nhật thưa hơn; loa vẫn nhún.
 - Tắt nhạc: đèn gần như đứng yên → chỉ cập nhật 4 lần/giây.

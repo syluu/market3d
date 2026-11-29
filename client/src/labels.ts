@@ -12,7 +12,7 @@ function makeCanvasSprite(w: number, h: number) {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.minFilter = THREE.LinearFilter;
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ toneMapped: false, map: tex, transparent: true, depthWrite: false }));
   sprite.renderOrder = 10;
   sprite.visible = false;
   return { canvas, tex, sprite, ctx: canvas.getContext("2d")! };

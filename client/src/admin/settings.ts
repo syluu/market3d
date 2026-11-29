@@ -2,7 +2,9 @@ import { useEffect, useState } from "preact/hooks";
 import { errMsg, html, val } from "./html.ts";
 import { api } from "../api.ts";
 import type { AoiStatus } from "../../../shared/admin.ts";
-import { GATE_THEMES, GATE_TITLE_MAX, type GateTheme, type MarketSettings } from "../../../shared/settings.ts";
+import {
+  AVATAR_STYLES, EFFECT_FIELDS, GATE_THEMES, GATE_TITLE_MAX, type AvatarStyle, type Effects, type GateTheme, type MarketSettings,
+} from "../../../shared/settings.ts";
 
 /** Cài đặt chung của chợ (lưu DB): chủ đề và chữ trên cổng chào. Mọi người trong chợ thấy sau ~1 giây. */
 function MarketCard() {
@@ -18,7 +20,9 @@ function MarketCard() {
     e.preventDefault();
     setBusy(true);
     try {
-      const r = await api<{ settings: MarketSettings }>("/api/admin/settings", { method: "PUT", body: JSON.stringify(form) });
+      // Chỉ gửi phần cổng: các thẻ khác (sân khấu, nhân vật…) lưu riêng, không bị ghi đè bằng giá trị cũ.
+      const body = { gateTheme: form.gateTheme, gateTitle: form.gateTitle };
+      const r = await api<{ settings: MarketSettings }>("/api/admin/settings", { method: "PUT", body: JSON.stringify(body) });
       setForm(r.settings);
       setMsg({ text: "Đã lưu lúc " + new Date().toLocaleTimeString("vi-VN") + " — người trong chợ thấy sau khoảng 1 giây", ok: true });
     } catch (err) { setMsg({ text: errMsg(err), ok: false }); }
@@ -45,7 +49,60 @@ function MarketCard() {
 }
 
 export function SettingsTab() {
-  return html`<${MarketCard} /><${AoiCard} />`;
+  return html`<${MarketCard} /><${LookCard} /><${AoiCard} />`;
+}
+
+/**
+ * Kiểu nhân vật và hiệu ứng không khí cho cả chợ. Người trong chợ thấy sau ~1 giây (không cần tải lại).
+ * Ánh sáng theo giờ máy người xem: trước 12h trưa, 12–16h chiều, từ 16h tối.
+ */
+function LookCard() {
+  const [form, setForm] = useState<{ avatarStyle: AvatarStyle; effects: Effects } | null>(null);
+  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api<{ settings: MarketSettings }>("/api/admin/settings").then(
+      (r) => setForm({ avatarStyle: r.settings.avatarStyle, effects: r.settings.effects }),
+      (e) => setMsg({ text: errMsg(e), ok: false }),
+    );
+  }, []);
+  if (!form) return html`<div class="card"><h3>Nhân vật & không khí</h3><p class=${msg ? "err" : "muted"}>${msg?.text ?? "Đang tải…"}</p></div>`;
+
+  const save = async (e: Event) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const r = await api<{ settings: MarketSettings }>("/api/admin/settings", { method: "PUT", body: JSON.stringify(form) });
+      setForm({ avatarStyle: r.settings.avatarStyle, effects: r.settings.effects });
+      setMsg({ text: "Đã lưu lúc " + new Date().toLocaleTimeString("vi-VN") + " — người trong chợ thấy sau khoảng 1 giây", ok: true });
+    } catch (err) { setMsg({ text: errMsg(err), ok: false }); }
+    setBusy(false);
+  };
+  // Cập nhật theo giá trị mới nhất (đổi nhiều ô liền nhau không mất thay đổi trước).
+  const setEffect = (key: keyof Effects, on: boolean) => setForm((f) => f && { ...f, effects: { ...f.effects, [key]: on } });
+
+  return html`
+    <form class="card" onSubmit=${save}>
+      <h3>Nhân vật & không khí</h3>
+      <label>Kiểu nhân vật
+        <select value=${form.avatarStyle} onChange=${(e: Event) => { const v = val(e) as AvatarStyle; setForm((f) => f && { ...f, avatarStyle: v }); }}>
+          ${AVATAR_STYLES.map((t) => html`<option value=${t.id}>${t.label}</option>`)}
+        </select>
+      </label>
+      <p class="muted"><small>Máy yếu (người chơi chọn hoặc tự hạ chất lượng "Thấp") luôn thấy nhân vật hình hộp cho mượt.</small></p>
+      ${EFFECT_FIELDS.map((f) => html`
+        <label class="check">
+          <input type="checkbox" checked=${form.effects[f.key]}
+            disabled=${f.key !== "dayCycle" && !form.effects.dayCycle}
+            onChange=${(e: Event) => setEffect(f.key, (e.currentTarget as HTMLInputElement).checked)} />
+          ${f.label}
+        </label>`)}
+      <p class="muted"><small>Ánh sáng theo giờ trên máy người xem: trước 12h là trưa, 12h–16h là chiều, từ 16h là tối.
+        Tắt "Ánh sáng theo giờ" thì về ánh sáng ban ngày như trước và các hiệu ứng khác cũng tắt theo.
+        Máy chất lượng "Thấp" tự bỏ bóng đổ, glow và viền tối.</small></p>
+      <div class="row"><button class="primary" disabled=${busy}>Lưu</button></div>
+      ${msg && html`<p class=${msg.ok ? "ok" : "err"}>${msg.text}</p>`}
+    </form>`;
 }
 
 function AoiCard() {

@@ -23,7 +23,7 @@ export class ReactionFloats {
   constructor(scene: THREE.Scene) {
     for (const r of REACTIONS) this.textures.set(r.id, emojiTexture(r.icon));
     for (let i = 0; i < POOL; i++) {
-      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, depthTest: false }));
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ toneMapped: false, transparent: true, depthWrite: false, depthTest: false }));
       sprite.renderOrder = 12;
       sprite.visible = false;
       scene.add(sprite);

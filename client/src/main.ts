@@ -9,11 +9,12 @@ import {
 } from "../../shared/emotes.ts";
 import { ReactionFloats } from "./reactions.ts";
 import { labelDrop } from "./emotePose.ts";
-import { applyShowLight, buildMarket, disposeMarket, nearestStall } from "./scene.ts";
+import { buildMarket, disposeMarket, nearestStall } from "./scene.ts";
+import { Ambience } from "./ambience.ts";
 import { buildGate, type Gate } from "./gate.ts";
 import { api, ApiError, getConfig, loadCatalog } from "./api.ts";
 import { clampWalk, groundHeight, nextWaypoint, stageCameraClip, walkRects } from "../../shared/stage.ts";
-import type { PublicSettings } from "../../shared/settings.ts";
+import type { AvatarStyle, PublicSettings } from "../../shared/settings.ts";
 import { buildStage, type Stage } from "./stage.ts";
 import { SlideshowContent, StageScreen } from "./stageScreen.ts";
 import { StageAudio } from "./stageMusic.ts";
@@ -80,11 +81,24 @@ const SERVER_URL: string = import.meta.env.VITE_SERVER_URL ?? (() => {
 // ---------- Renderer & cảnh ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
 let quality: "high" | "low" = "high";
+/**
+ * Tỉ lệ điểm ảnh: Cao ≤ 1.5, Thấp 0.85 — nhưng không vẽ quá MAX_DRAW_PIXELS điểm ảnh. Màn hình rất lớn (2560 px trở lên)
+ * ở 1.5× là ~7 triệu điểm ảnh, cộng các bộ đệm hậu kỳ (glow, viền tối) đủ làm GPU tích hợp của laptop nghẽn.
+ */
+const MAX_DRAW_PIXELS = 2_400_000;
+const pixelRatioFor = (q: "high" | "low") => {
+  const want = Math.min(devicePixelRatio, q === "high" ? 1.5 : 0.85);
+  return Math.min(want, Math.sqrt(MAX_DRAW_PIXELS / Math.max(1, innerWidth * innerHeight)));
+};
 const applyQuality = () => {
-  renderer.setPixelRatio(Math.min(devicePixelRatio, quality === "high" ? 1.5 : 0.85));
+  renderer.setPixelRatio(pixelRatioFor(quality));
+  ambience?.setSize(innerWidth, innerHeight);
   for (const o of market.decor) o.visible = quality === "high";
   gate?.setQuality(quality);
   stage?.setQuality(quality);
+  // Máy chất lượng thấp: nhân vật hình hộp, bỏ bóng đổ và hậu kỳ.
+  avatars?.setStyle(avatarStyleFor(catalog.settings));
+  ambience?.setQuality(quality);
   $("qBtn").textContent = quality === "high" ? "Cao" : "Thấp";
 };
 renderer.setSize(innerWidth, innerHeight);
@@ -111,6 +125,16 @@ scene.add(gate.group);
 /** Sân khấu cuối chợ (stage.ts): dựng lại khi số hàng đổi (sân khấu lùi theo cuối chợ). */
 let stage: Stage | null = buildStage(catalog.rows, quality);
 scene.add(stage.group);
+/** Ánh sáng theo giờ + hiệu ứng không khí (ambience.ts); admin bật/tắt từng hiệu ứng trong Cài đặt. */
+const ambience = new Ambience(renderer, scene, camera);
+ambience.attach(market);
+ambience.shadowFlags(gate.group);
+ambience.shadowFlags(stage.group);
+ambience.setEffects(catalog.settings.effects);
+/** Kiểu nhân vật admin chọn; máy chất lượng "Thấp" luôn dùng hình hộp (nhẹ hơn). */
+function avatarStyleFor(s: PublicSettings): AvatarStyle {
+  return quality === "high" ? s.avatarStyle : "box";
+}
 const slideshowFor = (s: PublicSettings) => new SlideshowContent(s.stageSlides, s.stageSlideSeconds, appConfig.imageBaseUrl, s.gateTitle);
 /** Màn hình LED: vẽ slide hiện tại vào canvas; chỉ khi ở gần sân khấu (stageScreen.ts). */
 const stageScreen = new StageScreen(slideshowFor(catalog.settings), Math.min(4, renderer.capabilities.getMaxAnisotropy()));
@@ -145,7 +169,7 @@ $("muteBtn").addEventListener("click", () => {
 $("musicHint").addEventListener("click", () => stageAudio.resume());
 applyMusic(catalog.settings);
 const beatState = newBeatState();
-const avatars = new AvatarSystem(scene);
+const avatars = new AvatarSystem(scene, avatarStyleFor(catalog.settings));
 avatars.groundAt = (x, z) => (stage ? groundHeight(stage.layout, x, z) : 0);
 const groundAt = (x: number, z: number) => (stage ? groundHeight(stage.layout, x, z) : 0);
 const labels = new NameLabels(scene);
@@ -196,6 +220,7 @@ async function reloadCatalog() {
       gate?.dispose();
       gate = buildGate(next.settings, quality);
       scene.add(gate.group);
+      ambience.shadowFlags(gate.group);
       gateJson = gateKey(next.settings);
     }
     if (slidesKey(next.settings) !== slidesJson) {
@@ -203,17 +228,21 @@ async function reloadCatalog() {
       slidesJson = slidesKey(next.settings);
     }
     applyMusic(next.settings);
+    avatars.setStyle(avatarStyleFor(next.settings));
+    ambience.setEffects(next.settings.effects);
     catalog = { ...catalog, settings: next.settings };
   }
   const json = marketKey(next);
   if (json === catalogJson) return;
   const old = market;
   market = await buildMarket(scene, next);
+  ambience.attach(market);
   if (!stage || stage.rows !== next.rows) {
     // Chợ dài ra / ngắn lại: sân khấu lùi theo cuối chợ.
     stage?.dispose();
     stage = buildStage(next.rows, quality);
     scene.add(stage.group);
+    ambience.shadowFlags(stage.group);
     stageScreen.setTarget((t) => stage?.setScreenTexture(t));
   }
   banners.setSlots(market.slots); // banner đổi ảnh / bị gỡ → gỡ ngay; banner không đổi → giữ nguyên
@@ -232,7 +261,9 @@ async function reloadCatalog() {
 addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  renderer.setPixelRatio(pixelRatioFor(quality)); // giữ trần số điểm ảnh khi đổi kích thước cửa sổ
   renderer.setSize(innerWidth, innerHeight);
+  ambience.setSize(innerWidth, innerHeight);
 });
 
 // ---------- Trạng thái người chơi ----------
@@ -1342,12 +1373,13 @@ function frame(now: number) {
     // "Đêm nhạc": có nhạc và đứng gần sân khấu (≤ 40 m tối nhất, ≥ 70 m ban ngày) → trời tối dần trong ~1 s.
     const showTarget = beat ? Math.min(1, Math.max(0, (70 - Math.hypot(camera.position.x, camera.position.z - stage.layout.center.z)) / 30)) : 0;
     const nextShow = showK + (showTarget - showK) * (1 - Math.exp(-2.5 * dt));
-    if (Math.abs(nextShow - showK) > 1e-4 || showDirty) { showK = nextShow; showDirty = false; applyShowLight(scene, market, showK); }
+    if (Math.abs(nextShow - showK) > 1e-4 || showDirty) { showK = nextShow; showDirty = false; ambience.setShow(showK); }
     stageScreen.update(sNow, sd);
     stageAudio.update(sd);
   }
   updateHover();
-  renderer.render(scene, camera);
+  ambience.update(dt, now / 1000, my.x, my.z);
+  ambience.render();
   updateHud(now);
   requestAnimationFrame(frame);
 }

@@ -52,6 +52,43 @@ export interface StageMusic {
   volume: number;
 }
 
+// ---- Nhân vật và không khí ----
+
+/** Kiểu nhân vật cho cả chợ: chibi bo tròn (mặc định) hoặc hình hộp low-poly. Máy chất lượng "Thấp" luôn dùng hình hộp. */
+export const AVATAR_STYLES = [
+  { id: "chibi", label: "Chibi (bo tròn, đầu to)" },
+  { id: "box", label: "Hình hộp (low-poly)" },
+] as const;
+export type AvatarStyle = (typeof AVATAR_STYLES)[number]["id"];
+
+/**
+ * Hiệu ứng không khí (client/src/ambience.ts). Ánh sáng theo giờ máy người xem: trước 12h trưa, 12–16h chiều, từ 16h tối.
+ * Admin tắt/bật từng hiệu ứng; mặc định bật hết. Máy chất lượng "Thấp" tự bỏ bóng đổ và hậu kỳ (glow, viền tối).
+ */
+export interface Effects {
+  /** Trời, nắng, sương đổi theo giờ (tắt = ánh sáng ban ngày cố định như cũ; các hiệu ứng khác cũng tắt theo). */
+  dayCycle: boolean;
+  /** Bóng đổ mềm quanh người chơi. */
+  shadows: boolean;
+  /** Đèn / lồng đèn phát sáng lan toả (chiều, tối). */
+  glow: boolean;
+  /** Bụi nắng ban ngày, đom đóm buổi tối. */
+  particles: boolean;
+  /** Lá rơi buổi chiều. */
+  leaves: boolean;
+  /** Viền tối quanh màn hình. */
+  vignette: boolean;
+}
+export const EFFECT_FIELDS: { key: keyof Effects; label: string }[] = [
+  { key: "dayCycle", label: "Ánh sáng theo giờ (trưa / chiều / tối)" },
+  { key: "shadows", label: "Bóng đổ mềm" },
+  { key: "glow", label: "Đèn phát sáng (glow)" },
+  { key: "particles", label: "Bụi nắng / đom đóm" },
+  { key: "leaves", label: "Lá rơi buổi chiều" },
+  { key: "vignette", label: "Viền tối quanh màn hình" },
+];
+export const DEFAULT_EFFECTS: Effects = { dayCycle: true, shadows: true, glow: true, particles: true, leaves: true, vignette: true };
+
 export interface MarketSettings {
   /** Trang trí cổng chào ở lối vào. */
   gateTheme: GateTheme;
@@ -62,6 +99,8 @@ export interface MarketSettings {
   /** Mỗi slide hiện chừng này giây. */
   stageSlideSeconds: number;
   stageMusic: StageMusic;
+  avatarStyle: AvatarStyle;
+  effects: Effects;
 }
 
 export const DEFAULT_STAGE_MUSIC: StageMusic = { url: null, playing: false, startedAt: null, volume: 0.8 };
@@ -69,6 +108,7 @@ export const DEFAULT_STAGE_MUSIC: StageMusic = { url: null, playing: false, star
 export const DEFAULT_SETTINGS: MarketSettings = {
   gateTheme: "default", gateTitle: "CHỢ 3D",
   stageSlides: [], stageSlideSeconds: STAGE_SLIDE_SECONDS.default, stageMusic: DEFAULT_STAGE_MUSIC,
+  avatarStyle: "chibi", effects: DEFAULT_EFFECTS,
 };
 
 /** Phần gửi cho mọi người (trong catalog). Cài đặt không công khai (nếu sau này có) bị bỏ ra. */
@@ -202,6 +242,27 @@ export function resolveStageMusic(prev: StageMusic, next: StageMusic, nowIso: st
   return { ...next, startedAt: keep ? prev.startedAt : nowIso };
 }
 
+function parseAvatarStyle(v: unknown): ParseResult<AvatarStyle> {
+  return typeof v === "string" && AVATAR_STYLES.some((x) => x.id === v)
+    ? { ok: true, value: v as AvatarStyle }
+    : { ok: false, error: "Kiểu nhân vật không hợp lệ" };
+}
+
+/** Hiệu ứng: object chỉ gồm các khóa đã biết, giá trị true/false; khóa thiếu = bật (mặc định). */
+function parseEffects(v: unknown): ParseResult<Effects> {
+  if (!isObj(v)) return { ok: false, error: "Hiệu ứng không hợp lệ" };
+  const keys = EFFECT_FIELDS.map((f) => f.key);
+  const bad = onlyKeys(v, keys, "Hiệu ứng");
+  if (bad) return { ok: false, error: bad };
+  const out = { ...DEFAULT_EFFECTS };
+  for (const k of keys) {
+    if (v[k] === undefined) continue;
+    if (typeof v[k] !== "boolean") return { ok: false, error: `Hiệu ứng "${k}" phải là true/false` };
+    out[k] = v[k] as boolean;
+  }
+  return { ok: true, value: out };
+}
+
 interface FieldDef<K extends keyof MarketSettings> {
   /** Khóa trong bảng market_settings. */
   key: string;
@@ -216,6 +277,8 @@ export const SETTING_FIELDS: { [K in keyof MarketSettings]: FieldDef<K> } = {
   stageSlides: { key: "stage_slides", public: true, parse: parseSlides },
   stageSlideSeconds: { key: "stage_slide_seconds", public: true, parse: parseSlideSeconds },
   stageMusic: { key: "stage_music", public: true, parse: parseMusic },
+  avatarStyle: { key: "avatar_style", public: true, parse: parseAvatarStyle },
+  effects: { key: "effects", public: true, parse: parseEffects },
 };
 
 export const SETTING_NAMES = Object.keys(SETTING_FIELDS) as (keyof MarketSettings)[];

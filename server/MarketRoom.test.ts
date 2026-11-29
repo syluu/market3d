@@ -1,11 +1,11 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "@colyseus/sdk";
-import { BOUNDS, JOIN_REPLACED, NO_STALL, POSE_GROUND, POSE_LIE, POSE_SIT, POSE_STAND, POS_SCALE, PRESENCE_ONLINE, ROOM_NAME } from "../shared/config.ts";
+import { BOUNDS, JOIN_REPLACED, MIN_ROWS, boundsForRows, NO_STALL, POSE_GROUND, POSE_LIE, POSE_SIT, POSE_STAND, POS_SCALE, PRESENCE_ONLINE, ROOM_NAME } from "../shared/config.ts";
 import { seatPosition, standPosition } from "../shared/seat.ts";
 import { EMOTE_COOLDOWN_MS, EMOTE_GROUND, EMOTE_LIE, EMOTE_WAVE } from "../shared/emotes.ts";
 import { SIT_NOT_OWNER, SIT_NO_STALL, SIT_TOO_FAR, SellerHeartbeats } from "./presence.ts";
 import { startRoomServer } from "./test/roomServer.ts";
-import { catalogChanged, sellerPing, setStallOwners, world, type StallOwner } from "./world.ts";
+import { catalogChanged, sellerPing, setRows, setStallOwners, world, type StallOwner } from "./world.ts";
 
 const PORT = 25681;
 // Sạp 1 ở ô 1 (B01: x = 8.6, z = 0); sạp 2 ở ô 20 (A11, z = 65).
@@ -240,5 +240,34 @@ describe("MarketRoom: động tác", () => {
     s.room.send("emote", EMOTE_LIE);
     await sleep(200);
     expect(s.me().pose).toBe(POSE_SIT);
+  });
+});
+
+describe("MarketRoom: dãy dài ra / ngắn lại theo số hàng", () => {
+  afterEach(() => { setRows(MIN_ROWS); });
+
+  it("dãy dài ra: vào được hàng mới; dãy ngắn lại: người đứng ngoài được đưa về mép mới (giữ tư thế), người trong dãy không bị đụng", async () => {
+    setRows(8);
+    const far = await join({ x: 1, z: boundsForRows(8).maxZ });
+    const near = await join({ x: 0, z: 2 });
+    await until(() => far.me() && near.me());
+    expect(far.me().z).toBe(Math.round(boundsForRows(8).maxZ * POS_SCALE));
+    far.room.send("emote", EMOTE_LIE);
+    await until(() => far.me().pose === POSE_LIE);
+
+    setRows(MIN_ROWS);
+    catalogChanged();
+    const maxZ = boundsForRows(MIN_ROWS).maxZ;
+    await until(() => last(far.msgs, "correct"));
+    expect(last(far.msgs, "correct")).toEqual({ x: 1, z: maxZ, pose: POSE_LIE });
+    await until(() => far.me().z === Math.round(maxZ * POS_SCALE));
+    expect(far.me().pose).toBe(POSE_LIE);
+    expect(last(near.msgs, "correct")).toBeUndefined();
+  });
+
+  it("vào phòng với vị trí cũ ngoài dãy hiện tại thì bị kẹp vào trong", async () => {
+    const a = await join({ x: 0, z: 200 });
+    await until(() => a.me());
+    expect(a.me().z).toBe(Math.round(boundsForRows(MIN_ROWS).maxZ * POS_SCALE));
   });
 });

@@ -42,20 +42,62 @@ export const CHAT_MAX_LEN = 120;
 export const NAME_MAX_LEN = 24;
 
 // ---- Bố cục chợ: một dãy hàng dài, sạp hai bên lối đi ----
-export const STALLS_PER_SIDE = 12;
+//
+//   z âm  ←  CỔNG (GATE_Z) · lối vào · hàng 1 (z = 0) · hàng 2 · … · hàng cuối (streetLength) · CUỐI CHỢ (marketEndZ) · SÂN KHẤU  →  z dương
+//
+// Mỗi hàng có 2 ô: A (x âm, ô chẵn) và B (x dương, ô lẻ). Số hàng do catalog quyết định (shared/catalog.ts rowsFor):
+// mặc định MIN_ROWS hàng; có sạp ở hàng xa hơn thì dãy dài thêm từng hàng một. Mọi thứ phụ thuộc chiều dài dãy
+// (vùng đi, nền, cây, sân khấu) phải tính từ các hàm dưới đây, không tự cộng STALL_SPACING.
+
+/** Chợ luôn có ít nhất chừng này hàng (5 hàng = 10 ô); thêm sạp ở ô xa hơn thì dãy dài ra theo từng hàng (2 ô). */
+export const MIN_ROWS = 5;
 export const STALL_SPACING = 6.5; // m giữa hai sạp
 export const STALL_OFFSET_X = 8.6; // tâm sạp cách giữa lối đi
 export const STREET_HALF_WIDTH = 5.2; // nửa bề rộng lối đi lát gạch
 
 export interface Bounds { minX: number; maxX: number; minZ: number; maxZ: number }
 
-/** Vùng người chơi được đi (server kiểm tra), theo số hàng sạp hiện có. */
-export function boundsForRows(rows: number): Bounds {
-  return { minX: -6.2, maxX: 6.2, minZ: -6, maxZ: (rows - 1) * STALL_SPACING + 6 };
+/** z của tâm hàng sạp cuối cùng (hàng đầu ở z = 0). */
+export function streetLength(rows: number): number {
+  return (rows - 1) * STALL_SPACING;
 }
 
-/** Vùng đi mặc định (12 hàng). Server/client dùng boundsForRows(catalog.rows) khi đã có catalog. */
-export const BOUNDS: Bounds = boundsForRows(STALLS_PER_SIDE);
+/** Vùng người chơi được đi (server kiểm tra), theo số hàng sạp hiện có. */
+export function boundsForRows(rows: number): Bounds {
+  return { minX: -6.2, maxX: 6.2, minZ: -6, maxZ: streetLength(rows) + 6 };
+}
+
+/**
+ * Cuối chợ: mép cuối vùng đi được (sau hàng sạp cuối 6 m). Mọi thứ của chợ (sạp, cây hai bên) dừng ở đây;
+ * phía sau (z > marketEndZ) để trống cho sân khấu, xem stageZone.
+ */
+export function marketEndZ(rows: number): number {
+  return boundsForRows(rows).maxZ;
+}
+
+/** Chiều sâu khoảng trống dành cho sân khấu sau cuối chợ (m). Nền gạch luôn trải tới hết khoảng này. */
+export const STAGE_ZONE_DEPTH = 36;
+/** Nửa bề ngang khoảng trống sân khấu (cây hai bên chợ ở |x| ≥ 14). */
+export const STAGE_ZONE_HALF_WIDTH = 16;
+
+/**
+ * Khoảng trống cuối chợ dành cho sân khấu (màn hình, loa, đèn). Đi theo số hàng: chợ dài ra thì khoảng này lùi theo.
+ * Hiện chưa có gì ở đây và người chơi chưa đi vào được (vùng đi dừng ở marketEndZ); khi dựng sân khấu, mở rộng
+ * boundsForRows nếu muốn cho người đứng xem.
+ */
+export function stageZone(rows: number): Bounds {
+  const z0 = marketEndZ(rows);
+  return { minX: -STAGE_ZONE_HALF_WIDTH, maxX: STAGE_ZONE_HALF_WIDTH, minZ: z0, maxZ: z0 + STAGE_ZONE_DEPTH };
+}
+
+/**
+ * Cổng chào ở lối vào (z âm, sau chỗ xuất hiện). Cách mép vùng đi (minZ = −6) đủ xa để camera lùi xa nhất
+ * (13.5 m) không bao giờ chui vào cổng; không phụ thuộc số hàng nên thêm/bớt sạp không dựng lại cổng.
+ */
+export const GATE_Z = -22;
+
+/** Vùng đi mặc định (MIN_ROWS hàng). Server/client dùng boundsForRows(catalog.rows) khi đã có catalog. */
+export const BOUNDS: Bounds = boundsForRows(MIN_ROWS);
 
 // ---- Trang phục / ngoại hình ----
 // Mọi lựa chọn là CHỈ SỐ vào bảng dưới đây → mỗi trường chỉ 1 byte trên mạng,

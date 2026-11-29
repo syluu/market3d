@@ -2,7 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { errMsg, hex, html, val } from "./html.ts";
 import { api } from "../api.ts";
 import { AWNING_COLORS } from "../../../shared/config.ts";
-import { rowsFor, slotPosition } from "../../../shared/catalog.ts";
+import { MIN_ROWS, rowsFor, slotPosition } from "../../../shared/catalog.ts";
 import { MAX_SLOT, STALL_NAME_MAX, type AdminStall } from "../../../shared/admin.ts";
 
 interface Draft { id: number | null; slot: number; name: string; awningColor: number; sellerEmail: string }
@@ -95,6 +95,8 @@ export function StallsTab() {
       <span class="grow"></span>
       <button class="primary" disabled=${free.length === 0} onClick=${() => setDraft(newDraft(free[0]))}>+ Thêm sạp</button>
     </div>
+    <p class="muted"><small>Chợ mặc định ${MIN_ROWS} hàng (${MIN_ROWS * 2} ô). "+ Thêm sạp" lấy ô trống nhỏ nhất; có sạp ở hàng mới thì dãy dài thêm một hàng (2 ô),
+      gỡ hết sạp ở các hàng cuối thì dãy ngắn lại (không dưới ${MIN_ROWS} hàng). Sạp đang có không bao giờ đổi chỗ.</small></p>
     ${err && html`<p class="err">${err}</p>`}
     ${draft && html`<${StallForm} draft=${draft} busy=${busy}
       slots=${draft.id === null ? free : [draft.slot, ...free].sort((a, b) => a - b)}

@@ -73,6 +73,33 @@ describe("/api/admin/stalls", () => {
   });
 });
 
+describe("/api/admin/stalls: chợ 5 hàng, dài ra / ngắn lại theo từng hàng", () => {
+  it("10 sạp vẫn 5 hàng; sạp thứ 11 lấy ô trống nhỏ nhất (A06) → 6 hàng; gỡ → về 5 hàng, không dưới 5", async () => {
+    await db.sql`delete from stalls`;
+    await catalog.reload();
+    expect(catalog.current.catalog.rows).toBe(5);
+    const ids: number[] = [];
+    for (let i = 0; i < 11; i++) {
+      const r = await call("POST", "/api/admin/stalls", adminH, { name: `S${i}` });
+      expect(r.status).toBe(201);
+      const s = await r.json();
+      expect(s.slot).toBe(i);
+      ids.push(s.id);
+      expect(catalog.current.catalog.rows).toBe(i < 10 ? 5 : 6);
+    }
+    expect((await (await call("POST", "/api/admin/stalls", adminH, { name: "S11" })).json()).code).toBe("B06");
+    expect(catalog.current.catalog.rows).toBe(6);
+    // Gỡ một sạp ở giữa: ô đó thành "Cho thuê", sạp mới lấp vào đó, dãy không đổi.
+    expect((await call("DELETE", `/api/admin/stalls/${ids[3]}`, adminH)).status).toBe(204);
+    expect((await (await call("POST", "/api/admin/stalls", adminH, { name: "LẤP" })).json()).slot).toBe(3);
+    // Gỡ hết hai sạp ở hàng 6 → về 5 hàng; gỡ hết → vẫn 5 hàng.
+    for (const s of catalog.current.catalog.stalls.filter((x) => x.slot >= 10)) await call("DELETE", `/api/admin/stalls/${s.id}`, adminH);
+    expect(catalog.current.catalog.rows).toBe(5);
+    for (const s of catalog.current.catalog.stalls) await call("DELETE", `/api/admin/stalls/${s.id}`, adminH);
+    expect(catalog.current.catalog.rows).toBe(5);
+  });
+});
+
 describe("/api/admin/users", () => {
   it("liệt kê, cấp admin, không tự khóa mình", async () => {
     await call("GET", "/api/admin/stalls", userH); // tạo user khach@x.vn

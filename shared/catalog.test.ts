@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { CATEGORIES, isCategory, rowsFor, slotPosition } from "./catalog.ts";
-import { boundsForRows, STALL_OFFSET_X, STALL_SPACING } from "./config.ts";
+import { CATEGORIES, isCategory, MIN_ROWS, rowsFor, rowsForStalls, slotPosition } from "./catalog.ts";
+import {
+  boundsForRows, GATE_Z, marketEndZ, STAGE_ZONE_DEPTH, stageZone, STALL_OFFSET_X, STALL_SPACING, streetLength,
+} from "./config.ts";
 
 describe("slotPosition", () => {
   it("ô chẵn bên trái (A), ô lẻ bên phải (B), cùng hàng", () => {
@@ -19,14 +21,38 @@ describe("slotPosition", () => {
 });
 
 describe("rowsFor", () => {
-  it("tối thiểu 12 hàng", () => {
-    expect(rowsFor(-1)).toBe(12);
-    expect(rowsFor(23)).toBe(12);
+  it("mặc định 5 hàng (10 ô), kể cả khi chưa có sạp", () => {
+    expect(MIN_ROWS).toBe(5);
+    expect(rowsFor(-1)).toBe(5);
+    expect(rowsFor(0)).toBe(5);
+    expect(rowsFor(9)).toBe(5); // B05: ô thứ 10
   });
-  it("dãy dài ra khi có ô vượt 12 hàng", () => {
-    expect(rowsFor(24)).toBe(13);
-    expect(rowsFor(25)).toBe(13);
+  it("sạp thứ 11 trở đi: dãy dài thêm cả hàng (2 ô)", () => {
+    expect(rowsFor(10)).toBe(6); // A06
+    expect(rowsFor(11)).toBe(6); // B06: vẫn 6 hàng
+    expect(rowsFor(12)).toBe(7);
     expect(rowsFor(26)).toBe(14);
+  });
+  it("rowsForStalls: theo ô xa nhất; N sạp ở các ô nhỏ nhất → max(5, ceil(N/2)) hàng", () => {
+    const fill = (n: number) => Array.from({ length: n }, (_, slot) => ({ slot }));
+    expect(rowsForStalls([])).toBe(5);
+    expect(rowsForStalls(fill(10))).toBe(5);
+    expect(rowsForStalls(fill(11))).toBe(6);
+    expect(rowsForStalls(fill(12))).toBe(6);
+    expect(rowsForStalls(fill(13))).toBe(7);
+    expect(rowsForStalls([{ slot: 1 }, { slot: 31 }])).toBe(16); // admin chọn ô xa: các ô ở giữa là "Cho thuê"
+  });
+});
+
+describe("cuối chợ / sân khấu", () => {
+  it("cuối chợ = mép vùng đi, đi theo số hàng; sân khấu nằm ngay sau, cổng ở lối vào (z âm)", () => {
+    expect(streetLength(5)).toBeCloseTo(4 * STALL_SPACING);
+    expect(marketEndZ(5)).toBe(boundsForRows(5).maxZ);
+    expect(marketEndZ(6) - marketEndZ(5)).toBeCloseTo(STALL_SPACING);
+    const st = stageZone(7);
+    expect(st.minZ).toBe(marketEndZ(7));
+    expect(st.maxZ - st.minZ).toBe(STAGE_ZONE_DEPTH);
+    expect(GATE_Z).toBeLessThan(boundsForRows(5).minZ - 13.5); // camera lùi xa nhất 13.5 m không chạm cổng
   });
 });
 

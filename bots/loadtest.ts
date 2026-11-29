@@ -17,7 +17,7 @@
 import { writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import {
-  BOUNDS, POS_SCALE, ROOM_NAME, SEND_HZ, SERVER_PORT, STALLS_PER_SIDE, TICK_HZ, WALK_SPEED, clamp,
+  BOUNDS, POS_SCALE, ROOM_NAME, SEND_HZ, SERVER_PORT, MIN_ROWS, TICK_HZ, WALK_SPEED, clamp,
 } from "../shared/config.ts";
 import { slotPosition } from "../shared/catalog.ts";
 
@@ -127,7 +127,7 @@ class Bot {
   pickTarget() {
     // 60% đi tới trước một sạp, 40% đi lang thang trên lối đi.
     if (Math.random() < 0.6) {
-      const s = slotPosition(Math.floor(Math.random() * STALLS_PER_SIDE * 2));
+      const s = slotPosition(Math.floor(Math.random() * MIN_ROWS * 2));
       this.tx = s.side * (BOUNDS.maxX - 0.6);
       this.tz = s.z + (Math.random() - 0.5) * 2;
     } else {

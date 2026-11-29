@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { AWNING_COLORS, STALL_SPACING, STREET_HALF_WIDTH } from "../../shared/config.ts";
+import { AWNING_COLORS, GATE_Z, STREET_HALF_WIDTH, marketEndZ, stageZone, streetLength } from "../../shared/config.ts";
 import { slotPosition, type Catalog, type CatalogStall, type CategoryId } from "../../shared/catalog.ts";
 import { STALL_D, STALL_W, counterPlacements, menuBoardPlacement, pickAnchor, skipLegacyItemRand } from "./counterLayout.ts";
 import { counterMaterial, counterModel } from "./counterModels.ts";
@@ -177,15 +177,17 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
   const root = new THREE.Group();
   scene.add(root);
   const slots = slotViews(catalog);
-  const streetLen = (catalog.rows - 1) * STALL_SPACING;
+  const streetLen = streetLength(catalog.rows);
+  const endZ = marketEndZ(catalog.rows);
 
-  // Nền gạch (dài theo dãy)
-  const groundLen = streetLen + 90;
+  // Nền gạch: từ ngoài cổng (GATE_Z) tới hết khoảng trống sân khấu ở cuối chợ (stageZone), dư hai đầu cho sương mù.
+  const groundZ0 = GATE_Z - 30, groundZ1 = stageZone(catalog.rows).maxZ + 20;
+  const groundLen = groundZ1 - groundZ0;
   const tiles = tileTexture();
   tiles.repeat.set(60, groundLen / 2);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, groundLen), new THREE.MeshLambertMaterial({ map: tiles }));
   ground.rotation.x = -Math.PI / 2;
-  ground.position.set(0, 0, streetLen / 2);
+  ground.position.set(0, 0, (groundZ0 + groundZ1) / 2);
   root.add(ground);
 
   // Vạch xanh hai bên lối đi
@@ -337,15 +339,18 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
   root.add(signs);
 
   // ---- Cây xanh phía sau các sạp ----
+  // Từ lối vào tới cuối chợ (marketEndZ); sau đó để trống cho sân khấu. Mỗi bên một dãy số ngẫu nhiên riêng,
+  // z tăng dần → chợ dài ra / ngắn lại chỉ thêm / bớt cây ở cuối, cây cũ giữ nguyên chỗ.
   const trunks: Xf[] = [], crowns: Xf[] = [];
   for (const s of [-1, 1]) {
-    for (let z = -6; z <= streetLen + 8; z += 7 + rand() * 4) {
-      const tx = s * (14 + rand() * 5);
-      const h = 3 + rand() * 2;
+    const tr = rng(s < 0 ? 7 : 11);
+    for (let z = -6; z <= endZ; z += 7 + tr() * 4) {
+      const tx = s * (14 + tr() * 5);
+      const h = 3 + tr() * 2;
       trunks.push({ p: [tx, h / 2, z], s: [1, h, 1] });
       for (let k = 0; k < 3; k++) {
-        const r = 1.6 + rand() * 0.8;
-        crowns.push({ p: [tx + (rand() - 0.5) * 1.6, h + 0.6 + k * 0.7, z + (rand() - 0.5) * 1.6], r: [rand(), rand(), rand()], s: [r, r * 0.85, r] });
+        const r = 1.6 + tr() * 0.8;
+        crowns.push({ p: [tx + (tr() - 0.5) * 1.6, h + 0.6 + k * 0.7, z + (tr() - 0.5) * 1.6], r: [tr(), tr(), tr()], s: [r, r * 0.85, r] });
       }
     }
   }

@@ -1,7 +1,6 @@
-import { STALL_OFFSET_X, STALL_SPACING, STALLS_PER_SIDE, type Look } from "./config.ts";
+import { MIN_ROWS, STALL_OFFSET_X, STALL_SPACING, type Look } from "./config.ts";
 
-/** Dãy chợ luôn có ít nhất chừng này hàng (mỗi hàng 2 ô: A bên trái, B bên phải). */
-export const MIN_ROWS = STALLS_PER_SIDE;
+export { MIN_ROWS };
 
 export const CATEGORIES = [
   { id: "phone", label: "Điện thoại" },
@@ -42,9 +41,18 @@ export function slotPosition(slot: number): SlotPos {
   };
 }
 
-/** Số hàng cần dựng khi ô lớn nhất đang dùng là maxSlot (-1 = chưa có sạp). */
+/**
+ * Số hàng cần dựng khi ô lớn nhất đang dùng là maxSlot (-1 = chưa có sạp): tối thiểu MIN_ROWS (10 ô),
+ * dài thêm từng hàng (2 ô) cho tới hàng chứa ô xa nhất. Sạp mới luôn lấy ô trống nhỏ nhất
+ * (server/admin/stalls.ts) nên với N sạp không chọn ô tay, dãy có đúng max(MIN_ROWS, ceil(N / 2)) hàng.
+ */
 export function rowsFor(maxSlot: number): number {
   return Math.max(MIN_ROWS, Math.floor(maxSlot / 2) + 1);
+}
+
+/** Như rowsFor nhưng nhận danh sách sạp (ô của từng sạp). */
+export function rowsForStalls(stalls: readonly { slot: number }[]): number {
+  return rowsFor(stalls.reduce((m, s) => Math.max(m, s.slot), -1));
 }
 
 // ---- Dữ liệu API dùng chung server/client ----

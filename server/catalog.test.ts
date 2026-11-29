@@ -79,10 +79,10 @@ describe("loadStallDetail", () => {
 });
 
 describe("CatalogStore", () => {
-  it("không có DB: catalog rỗng 12 hàng", async () => {
+  it("không có DB: catalog rỗng 5 hàng", async () => {
     const store = new CatalogStore(null);
     await store.start();
-    expect(store.current.catalog).toEqual({ rows: 12, stalls: [] });
+    expect(store.current.catalog).toEqual({ rows: 5, stalls: [] });
     store.stop();
   });
 

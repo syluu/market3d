@@ -56,6 +56,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     this.offCatalog = onCatalogChanged(() => {
       this.broadcast("catalog", 1);
       this.syncSellers();
+      this.clampToBounds();
     });
     // Người bán mở trang /seller: hiện "online" ngay; hết hạn ping thì nhịp 1 giây dưới đây gỡ (chỉ ghi khi có đổi).
     this.offSellerOnline = onSellerOnline(() => this.refreshPresence());
@@ -286,6 +287,21 @@ export class MarketRoom extends Room<{ state: MarketState }> {
       p.stall = next;
     }
     this.refreshPresence();
+  }
+
+  /**
+   * Catalog đổi số hàng (gỡ sạp cuối → dãy ngắn lại): ai đang đứng ngoài vùng đi mới được đưa về mép gần nhất
+   * và nhận `correct` (giữ tư thế). Người đang ngồi ghế (ngoài vùng đi theo thiết kế) không bị đụng tới:
+   * sạp của họ còn thì hàng của sạp vẫn nằm trong dãy; sạp bị gỡ thì syncSellers đã cho đứng dậy trước đó.
+   */
+  private clampToBounds() {
+    const b = world.bounds;
+    for (const [sid, tr] of this.tracks) {
+      const p = this.state.players.get(sid);
+      if (!p || p.pose === POSE_SIT) continue;
+      const x = clamp(tr.x, b.minX, b.maxX), z = clamp(tr.z, b.minZ, b.maxZ);
+      if (x !== tr.x || z !== tr.z) this.teleport(sid, p, tr, x, z, p.pose);
+    }
   }
 
   /** Ngắt các phiên khác của cùng user: đang kết nối → đóng với JOIN_REPLACED; đang chờ kết nối lại → hủy chỗ. */

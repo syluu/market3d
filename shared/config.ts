@@ -107,11 +107,23 @@ export const HAIR_COLORS = [0x1f1a17, 0x4a2e1f, 0x8a5a2b, 0xc9a25a, 0xe8d3a0, 0x
 export const CLOTH_COLORS = [
   0xffffff, 0x2b2f36, 0xf0735a, 0xe84d4d, 0xf2b33d, 0x3fb57b,
   0x2fb5c2, 0x4f8fe8, 0x24304a, 0x9b6ee8, 0xe85d9a, 0xb98a5a,
+  0x8d9198, 0x5d6168, 0xe0912f,
 ];
 export const SHOE_COLORS = [0xffffff, 0x2b2f36, 0x8a5a2b, 0xe84d4d, 0x4f8fe8, 0xf2b33d];
-export const HAIR_STYLES = ["Ngắn", "Dài", "Búi", "Xù", "Đầu đinh"];
-export const TOP_TYPES = ["Áo", "Váy"];
-export const PATTERNS = ["Trơn", "Sọc", "Chấm bi", "Caro", "Hoa"];
+// Chỉ thêm vào CUỐI các bảng: chỉ số đã lưu (DB, localStorage) giữ nguyên nghĩa.
+export const HAIR_STYLES = ["Ngắn", "Dài", "Búi", "Xù", "Đầu đinh", "Trọc"];
+/** Đầu trọc: không có mesh tóc (luôn là kiểu cuối). */
+export const HAIR_BALD = HAIR_STYLES.length - 1;
+export const TOP_TYPES = ["Áo", "Váy", "Vest", "Bộ đồ", "Áo tu"];
+export const TOP_SHIRT = 0;
+export const TOP_DRESS = 1;
+/** Áo vest: màu áo khoác = topColor, sơ mi trắng + cà vạt màu patternColor. */
+export const TOP_SUIT = 2;
+/** Bộ đồ đồng bộ: quần cùng màu và hoa văn với áo (đồ bộ, đồ tù, đồ thể thao…). */
+export const TOP_SET = 3;
+/** Áo tu sĩ: áo dài chấm gần mắt cá, tay áo dài. */
+export const TOP_ROBE = 4;
+export const PATTERNS = ["Trơn", "Sọc", "Chấm bi", "Caro", "Hoa", "Sọc dọc"];
 export const BOTTOM_TYPES = ["Quần dài", "Quần short"];
 
 export interface Look {
@@ -159,11 +171,31 @@ export function randomLook(): Look {
   const r = (n: number) => Math.floor(Math.random() * n);
   const look = {} as Look;
   for (const k of LOOK_KEYS) look[k] = r(LOOK_LIMITS[k]);
+  // Ngẫu nhiên chỉ áo / váy thường và có tóc (vest, áo tu, đầu trọc để người chơi tự chọn hoặc chọn set).
+  look.topType = r(2);
+  look.hairStyle = r(HAIR_BALD);
   // Đa số mặc đồ trơn cho tự nhiên.
   if (Math.random() < 0.55) look.pattern = 0;
   if (look.patternColor === look.topColor) look.patternColor = (look.topColor + 1) % CLOTH_COLORS.length;
   return look;
 }
+
+/**
+ * Set đồ chọn nhanh trong bảng trang phục: ghi đè các trường trang phục, giữ nguyên màu da (và tóc nếu set không đổi).
+ * Chỉ là cách điền sẵn Look — chọn xong vẫn sửa từng món được.
+ */
+const C_WHITE = 0, C_BLACK = 1, C_RED = 3, C_BLUE = 7, C_NAVY = 8, C_PINK = 10, C_GREY = 12, C_SAFFRON = 14;
+const S_WHITE = 0, S_BLACK = 1, S_BROWN = 2;
+export const OUTFIT_SETS: readonly { id: string; label: string; look: Partial<Look> }[] = [
+  { id: "vest", label: "Vest", look: { topType: TOP_SUIT, topColor: C_NAVY, pattern: 0, patternColor: C_RED, bottomType: 0, bottomColor: C_BLACK, shoeColor: S_BROWN } },
+  { id: "comple", label: "Comple", look: { topType: TOP_SUIT, topColor: C_BLACK, pattern: 0, patternColor: C_RED, bottomType: 0, bottomColor: C_BLACK, shoeColor: S_BLACK } },
+  { id: "comple-xam", label: "Comple xám", look: { topType: TOP_SUIT, topColor: C_GREY, pattern: 0, patternColor: C_NAVY, bottomType: 0, bottomColor: C_GREY, shoeColor: S_BLACK } },
+  { id: "tu-nhan", label: "Tù nhân", look: { topType: TOP_SET, topColor: C_WHITE, pattern: 5, patternColor: C_BLACK, bottomType: 0, shoeColor: S_BLACK } },
+  { id: "nha-su", label: "Nhà sư", look: { topType: TOP_ROBE, topColor: C_GREY, pattern: 0, bottomType: 0, bottomColor: C_GREY, shoeColor: S_BROWN, hairStyle: HAIR_BALD } },
+  { id: "ca-sa", label: "Áo cà sa", look: { topType: TOP_ROBE, topColor: C_SAFFRON, pattern: 0, bottomType: 0, bottomColor: C_SAFFRON, shoeColor: S_BROWN, hairStyle: HAIR_BALD } },
+  { id: "do-bo", label: "Đồ bộ", look: { topType: TOP_SET, topColor: C_PINK, pattern: 4, patternColor: C_WHITE, bottomType: 0, shoeColor: S_WHITE } },
+  { id: "the-thao", label: "Thể thao", look: { topType: TOP_SET, topColor: C_BLUE, pattern: 0, bottomType: 1, shoeColor: S_WHITE } },
+];
 
 export const AWNING_COLORS = [0xf0735a, 0x4f8fe8, 0x3fb57b, 0xf2b33d, 0x2fb5c2, 0xe85d9a];
 
@@ -192,6 +224,8 @@ export const POSE_GROUND = 2;
 export const POSE_LIE = 3;
 /** Nhảy múa liên tục (emotePose.ts), nhịp tính từ Player.dance; đi tiếp là dừng. */
 export const POSE_DANCE = 4;
+/** Quỳ gối chắp tay (như nhà sư), lâu lâu lạy một lạy; đi tiếp là đứng dậy. */
+export const POSE_KNEEL = 5;
 /**
  * Giá trị trong MarketState.presence (không có khóa = vắng): 1 = trong chợ, đang dạo; 2 = đang ngồi ở sạp;
  * 3 = không ở trong chợ nhưng đang mở trang quản lý /seller (online). Ở trong chợ luôn thắng 3.

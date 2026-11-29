@@ -1008,15 +1008,19 @@ for (const [i, e] of EMOTES.entries()) {
   b.type = "button";
   b.setAttribute("role", "menuitem");
   b.dataset.id = String(e.id);
-  b.title = `${e.label} — phím ${EMOTE_KEYS[i]} hoặc gõ /${e.cmds[0]}${e.seated ? " (làm được cả khi ngồi ghế)" : ""}`;
-  const kbd = document.createElement("kbd");
-  kbd.textContent = EMOTE_KEYS[i];
+  const key = EMOTE_KEYS[i]; // động tác sau phím cuối: chỉ bấm trong bảng hoặc gõ lệnh
+  b.title = `${e.label} — ${key ? `phím ${key} hoặc ` : ""}gõ /${e.cmds[0]}${e.seated ? " (làm được cả khi ngồi ghế)" : ""}`;
   const ico = document.createElement("span");
   ico.className = "ico";
   ico.textContent = e.icon;
   const label = document.createElement("span");
   label.textContent = e.label;
-  b.append(kbd, ico, label);
+  if (key) {
+    const kbd = document.createElement("kbd");
+    kbd.textContent = key;
+    b.append(kbd);
+  }
+  b.append(ico, label);
   b.addEventListener("click", () => {
     doEmote(e.id);
     toggleEmoteMenu(false);

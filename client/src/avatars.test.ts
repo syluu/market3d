@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { POSE_SIT, POSE_STAND, randomLook } from "../../shared/config.ts";
+import { HAIR_BALD, POSE_SIT, POSE_STAND, TOP_ROBE, TOP_SET, TOP_SUIT, randomLook } from "../../shared/config.ts";
 import { SEAT_TOP, SIT_DROP } from "../../shared/seat.ts";
 import { AvatarSystem } from "./avatars.ts";
 
@@ -91,5 +91,38 @@ describe("AvatarSystem: kiểu nhân vật", () => {
     expect(hair3.at.has(a.slot)).toBe(true);
     sys.remove(a);
     expect(skirt.at.size + hair3.at.size).toBe(0);
+  });
+});
+
+describe("AvatarSystem: trang phục đặc biệt", () => {
+  const look = (over: Record<string, number>) => ({ ...randomLook(), ...over });
+
+  it("chibi: đầu trọc không có tóc; vest có cổ áo + cà vạt; áo tu có vạt dài", () => {
+    const sys = new AvatarSystem(new THREE.Scene(), "chibi");
+    const r = (sys as any).renderer;
+    const a = sys.add(0, 0, look({ hairStyle: HAIR_BALD, topType: TOP_SUIT }));
+    expect(r.parts.filter((p: any) => p.slot === "hair").some((p: any) => p.at.has(a.slot))).toBe(false);
+    const tie = r.parts.find((p: any) => p.slot === "tie");
+    const shirt = r.parts.find((p: any) => p.slot === "shirt");
+    expect(tie.at.has(a.slot) && shirt.at.has(a.slot)).toBe(true);
+    const shows = r.parts.filter((p: any) => p.show && p.slot === "top");
+    sys.setLook(a, look({ hairStyle: HAIR_BALD, topType: TOP_ROBE }));
+    expect(tie.at.has(a.slot)).toBe(false);
+    expect(shows.filter((p: any) => p.at.has(a.slot)).length).toBe(1); // chỉ vạt áo tu, không có váy
+  });
+
+  it("hình hộp: bộ đồ → quần cùng màu và hoa văn áo; người thường quần trơn; đầu trọc không lỗi", () => {
+    const sys = new AvatarSystem(new THREE.Scene(), "box");
+    const r = (sys as any).renderer;
+    const a = sys.add(0, 0, look({ topType: TOP_SET, topColor: 3, bottomColor: 5, pattern: 5, bottomType: 0, hairStyle: HAIR_BALD }));
+    sys.update(0, 0, 0);
+    const pat = (part: string, i: number) => r[part].mesh.geometry.getAttribute("aPat").getX(i);
+    const col = (part: string, i: number) => { const c = new THREE.Color(); r[part].mesh.getColorAt(i, c); return c.getHex(); };
+    expect(pat("thighs", a.slot * 2)).toBe(5);
+    expect(pat("shins", a.slot * 2 + 1)).toBe(5);
+    expect(col("thighs", a.slot * 2)).toBe(col("torso", a.slot));
+    sys.setLook(a, look({ topType: 0, pattern: 5, hairStyle: 0 }));
+    expect(pat("thighs", a.slot * 2)).toBe(0);
+    expect(pat("torso", a.slot)).toBe(5);
   });
 });

@@ -1,13 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { POSE_DANCE, POSE_GROUND, POSE_LIE, POSE_SIT, POSE_STAND } from "./config.ts";
+import { POSE_DANCE, POSE_GROUND, POSE_KNEEL, POSE_LIE, POSE_SIT, POSE_STAND } from "./config.ts";
 import {
-  EMOTES, EMOTE_BECKON, EMOTE_GROUND, EMOTE_KEYS, EMOTE_LIE, EMOTE_WAVE, REACTIONS, emoteById, emoteFromCommand, isRestPose, reactionById,
+  EMOTES, EMOTE_BECKON, EMOTE_GROUND, EMOTE_KEYS, EMOTE_KNEEL, EMOTE_LIE, EMOTE_PRAY, EMOTE_WAVE, REACTIONS, emoteById, emoteFromCommand, isRestPose, reactionById,
 } from "./emotes.ts";
 
 describe("emotes", () => {
-  it("id theo thứ tự 1..n, mỗi động tác có một phím tắt", () => {
+  it("id theo thứ tự 1..n; phím tắt không trùng, không nhiều hơn số động tác", () => {
     expect(EMOTES.map((e) => e.id)).toEqual(EMOTES.map((_, i) => i + 1));
-    expect(EMOTE_KEYS.length).toBe(EMOTES.length);
+    expect(EMOTE_KEYS.length).toBeLessThanOrEqual(EMOTES.length);
+    expect(new Set(EMOTE_KEYS).size).toBe(EMOTE_KEYS.length);
+  });
+
+  it("lạy và quỳ gối: lệnh chat; quỳ là tư thế giữ", () => {
+    expect(emoteFromCommand("/lạy")?.id).toBe(EMOTE_PRAY);
+    expect(emoteFromCommand("/quỳ gối")?.id).toBe(EMOTE_KNEEL);
+    expect(emoteById(EMOTE_KNEEL)?.pose).toBe(POSE_KNEEL);
+    expect(isRestPose(POSE_KNEEL)).toBe(true);
   });
 
   it("chỉ mời khách làm được khi ngồi ghế; cảm xúc có id riêng", () => {

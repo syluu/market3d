@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { POSE_DANCE, POSE_GROUND, POSE_LIE, POSE_SIT, POSE_STAND } from "../../shared/config.ts";
+import { POSE_DANCE, POSE_GROUND, POSE_KNEEL, POSE_LIE, POSE_SIT, POSE_STAND } from "../../shared/config.ts";
 import {
-  DANCE_BAR_BEATS, EMOTES, EMOTE_BECKON, EMOTE_BOW, EMOTE_CLAP, EMOTE_DANCE, EMOTE_JUMP, EMOTE_LAUGH, EMOTE_NOPE, EMOTE_RAISE,
+  DANCE_BAR_BEATS, EMOTES, EMOTE_BECKON, EMOTE_BOW, EMOTE_CLAP, EMOTE_DANCE, EMOTE_JUMP, EMOTE_LAUGH, EMOTE_NOPE, EMOTE_PRAY, EMOTE_RAISE,
 } from "../../shared/emotes.ts";
-import { GROUND_DROP, bodyPose, envelope, labelDrop, newBodyPose } from "./emotePose.ts";
+import { GROUND_DROP, KNEEL_BOW_PERIOD, KNEEL_DROP, bodyPose, envelope, labelDrop, newBodyPose } from "./emotePose.ts";
 
 const pose = (p: number, emote = 0, t = 0) => bodyPose(newBodyPose(), p, emote, t, 0, 0);
 
@@ -86,5 +86,34 @@ describe("emotePose", () => {
     expect(Math.abs(a.arm[0].x - b.arm[0].x)).toBeGreaterThan(0.2);
     // động tác khác không áp lên người ngồi ghế
     expect(pose(POSE_SIT, EMOTE_DANCE, 1).spin).toBe(0);
+  });
+
+  it("chắp tay lạy: hai tay đối xứng khép vào trước ngực, lạy ba lạy rồi đứng thẳng", () => {
+    const dur = EMOTES.find((e) => e.id === EMOTE_PRAY)!.dur;
+    const o = pose(POSE_STAND, EMOTE_PRAY, 0.4);
+    expect(o.arm[0].y).toBeCloseTo(-o.arm[1].y);
+    expect(o.arm[0].y).toBeLessThan(-0.5);
+    expect(o.bend).toBeGreaterThan(0.3);
+    let bows = 0, down = false;
+    for (let t = 0; t <= dur; t += 0.01) {
+      const p = pose(POSE_STAND, EMOTE_PRAY, t).pitch;
+      if (!down && p > 0.4) { bows++; down = true; } else if (down && p < 0.1) down = false;
+    }
+    expect(bows).toBe(3);
+    expect(pose(POSE_STAND, EMOTE_PRAY, dur).pitch).toBeCloseTo(0);
+  });
+
+  it("quỳ gối: hạ người, ống chân nằm ra sau, chắp tay; lạy theo giờ server, ai quỳ cũng lạy cùng lúc", () => {
+    const kneel = (clock: number) => bodyPose(newBodyPose(), POSE_KNEEL, 0, 0, 0, 0, 0, clock);
+    const o = kneel(KNEEL_BOW_PERIOD - 0.5);
+    expect(o.y).toBe(-KNEEL_DROP);
+    expect(o.leg[0].knee).toBeGreaterThan(Math.PI / 2);
+    expect(o.arm[0].y).toBeCloseTo(-o.arm[1].y);
+    expect(o.pitch).toBe(0);
+    expect(kneel(1.1).pitch).toBeGreaterThan(0.9); // giữa lạy: cúi sâu
+    expect(kneel(1.1 + KNEEL_BOW_PERIOD * 3).pitch).toBeCloseTo(kneel(1.1).pitch);
+    expect(labelDrop(POSE_KNEEL)).toBe(KNEEL_DROP);
+    // động tác ngắn không áp lên người đang quỳ
+    expect(bodyPose(newBodyPose(), POSE_KNEEL, EMOTE_RAISE, 1, 0, 0, 0, 3).arm[1].x).toBeCloseTo(-1.1);
   });
 });

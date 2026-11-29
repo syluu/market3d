@@ -1,7 +1,7 @@
-import { POSE_DANCE, POSE_GROUND, POSE_LIE, POSE_SIT } from "../../shared/config.ts";
+import { POSE_DANCE, POSE_GROUND, POSE_KNEEL, POSE_LIE, POSE_SIT } from "../../shared/config.ts";
 import {
   DANCE_BAR_BEATS, EMOTE_BECKON, EMOTE_BOW, EMOTE_CHEER, EMOTE_CLAP, EMOTE_JUMP, EMOTE_LAUGH, EMOTE_NOPE, EMOTE_RAISE,
-  EMOTE_WAVE, emoteById,
+  EMOTE_PRAY, EMOTE_WAVE, emoteById,
 } from "../../shared/emotes.ts";
 import { SIT_DROP } from "../../shared/seat.ts";
 
@@ -32,13 +32,15 @@ export interface BodyPose {
   spin: number;
   arm: [Limb, Limb];
   leg: [Leg, Leg];
+  /** Gập thêm khuỷu tay (rad, chỉ nhân vật có khuỷu — chibi): chắp tay trước ngực. */
+  bend: number;
   /** Bóng dưới chân thu nhỏ khi nhảy lên cao. */
   shadow: number;
 }
 
 export function newBodyPose(): BodyPose {
   return {
-    lie: false, y: 0, pitch: 0, roll: 0, head: 0, headYaw: 0, spin: 0, shadow: 1,
+    lie: false, y: 0, pitch: 0, roll: 0, head: 0, headYaw: 0, spin: 0, shadow: 1, bend: 0,
     arm: [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }],
     leg: [{ x: 0, knee: 0 }, { x: 0, knee: 0 }],
   };
@@ -50,6 +52,10 @@ export const SEATED_ARM = -0.6;
 export const GROUND_DROP = 0.58;
 /** Nằm: lưng (nửa bề dày thân 0.16) chạm đất. */
 export const LIE_LIFT = 0.17;
+/** Quỳ gối: đùi gần thẳng đứng, ống chân nằm ra sau → hông hạ để đầu gối chạm đất. */
+export const KNEEL_DROP = 0.23;
+/** Quỳ gối: mỗi chừng này giây lạy một lạy (theo giờ server, ai quỳ cũng lạy cùng lúc). */
+export const KNEEL_BOW_PERIOD = 6;
 const JUMP_HEIGHT = 0.55;
 
 const smooth = (v: number) => (v <= 0 ? 0 : v >= 1 ? 1 : v * v * (3 - 2 * v));
@@ -63,17 +69,31 @@ export function envelope(t: number, dur: number, fin = 0.2, fout = 0.3): number 
 
 /** Nhãn tên / bong bóng chat hạ xuống chừng này (m) theo tư thế (ghế người bán có cách riêng trong main.ts). */
 export function labelDrop(pose: number): number {
-  return pose === POSE_GROUND ? GROUND_DROP : pose === POSE_LIE ? 1.4 : 0;
+  return pose === POSE_GROUND ? GROUND_DROP : pose === POSE_LIE ? 1.4 : pose === POSE_KNEEL ? KNEEL_DROP : 0;
 }
+
+/** Chắp tay trước ngực (hai bàn tay chạm nhau ngang ngực), trộn với tư thế tay hiện tại theo `w`. */
+function joinHands(o: BodyPose, w: number) {
+  for (let k = 0; k < 2; k++) {
+    o.arm[k].x = mix(o.arm[k].x, -1.1, w);
+    o.arm[k].y = mix(o.arm[k].y, -SGN[k] * 0.78, w);
+    o.arm[k].z = mix(o.arm[k].z, 0, w);
+  }
+  o.bend = 0.45 * w;
+}
+
+/** Một lạy: 0 → 1 (cúi sâu nhất) → 0 trong `len` giây, êm ở hai đầu. */
+const bowCurve = (t: number, len: number) => (t <= 0 || t >= len ? 0 : 0.5 - 0.5 * Math.cos((2 * Math.PI * t) / len));
 
 /**
  * Ghi tư thế vào `o`.
  * @param emote id động tác ngắn đang diễn (0 = không có), `t` = số giây đã diễn.
  * @param walk 0..1 mức đang đi, `phase` = pha vung tay chân khi đi.
  * @param beat nhịp chung của cả chợ (số phách, có phần lẻ), dùng cho nhảy múa.
+ * @param clock giờ server (giây), dùng cho nhịp lạy khi quỳ gối.
  */
-export function bodyPose(o: BodyPose, pose: number, emote: number, t: number, walk: number, phase: number, beat = 0): BodyPose {
-  o.lie = false; o.y = 0; o.pitch = 0; o.roll = 0; o.head = 0; o.headYaw = 0; o.spin = 0; o.shadow = 1;
+export function bodyPose(o: BodyPose, pose: number, emote: number, t: number, walk: number, phase: number, beat = 0, clock = 0): BodyPose {
+  o.lie = false; o.y = 0; o.pitch = 0; o.roll = 0; o.head = 0; o.headYaw = 0; o.spin = 0; o.shadow = 1; o.bend = 0;
   for (let k = 0; k < 2; k++) {
     o.arm[k].x = o.arm[k].y = o.arm[k].z = 0;
     o.leg[k].x = o.leg[k].knee = 0;
@@ -95,6 +115,16 @@ export function bodyPose(o: BodyPose, pose: number, emote: number, t: number, wa
     return o;
   }
   if (pose === POSE_DANCE) { dance(o, beat); return o; }
+  if (pose === POSE_KNEEL) {
+    // Quỳ gối: đùi hơi đổ ra trước, ống chân nằm ra sau, lưng thẳng, cúi đầu, chắp tay; mỗi KNEEL_BOW_PERIOD giây lạy một lạy.
+    o.y = -KNEEL_DROP;
+    for (let k = 0; k < 2; k++) { o.leg[k].x = -0.15; o.leg[k].knee = Math.PI / 2 + 0.35; } // ống chân hơi chếch lên: mũi giày chạm đất
+    joinHands(o, 1);
+    const b = bowCurve(((clock % KNEEL_BOW_PERIOD) + KNEEL_BOW_PERIOD) % KNEEL_BOW_PERIOD, 2.2);
+    o.pitch = 0.95 * b;
+    o.head = 0.18 + 0.2 * b;
+    return o;
+  }
   if (pose === POSE_LIE) {
     // Nằm ngửa, tay dang nhẹ, hơi gối đầu.
     o.lie = true; o.y = LIE_LIFT; o.head = 0.45;
@@ -151,6 +181,16 @@ export function bodyPose(o: BodyPose, pose: number, emote: number, t: number, wa
       R.y = (0.15 + 0.4 * Math.sin(t * 11 + 1)) * w;
       break;
     case EMOTE_BECKON: beckon(o, t); break;
+    case EMOTE_PRAY: {
+      // Chắp tay trước ngực rồi lạy ba lạy.
+      joinHands(o, w);
+      const START = 0.35, LEN = (e.dur - START - 0.25) / 3;
+      const s = t - START;
+      const b = s > 0 && s < 3 * LEN ? bowCurve(s % LEN, LEN) : 0;
+      o.pitch = 0.6 * b * w;
+      o.head = (0.12 + 0.2 * b) * w;
+      break;
+    }
   }
   return o;
 }

@@ -1,6 +1,6 @@
 import {
-  BOTTOM_TYPES, CLOTH_COLORS, HAIR_COLORS, HAIR_STYLES, PATTERNS, SHOE_COLORS, SKIN_COLORS,
-  TOP_TYPES, randomLook, sanitizeLook, type Look,
+  BOTTOM_TYPES, CLOTH_COLORS, HAIR_BALD, HAIR_COLORS, HAIR_STYLES, OUTFIT_SETS, PATTERNS, SHOE_COLORS, SKIN_COLORS,
+  TOP_DRESS, TOP_ROBE, TOP_SET, TOP_SUIT, TOP_TYPES, randomLook, sanitizeLook, type Look,
 } from "../../shared/config.ts";
 
 /**
@@ -57,22 +57,23 @@ export function openCustomizer(root: HTMLElement, o: Opts) {
   const body = panel.querySelector(".cz-body") as HTMLElement;
 
   const render = () => {
-    const dress = look.topType === 1;
+    const dress = look.topType === TOP_DRESS, suit = look.topType === TOP_SUIT, set = look.topType === TOP_SET;
     body.innerHTML = "";
+    section("Set đồ", [outfitSets(), note("Chọn một set để mặc nhanh, sau đó vẫn sửa từng món được")]);
     section("Tóc", [
       choice("Kiểu", HAIR_STYLES, "hairStyle"),
-      swatches("Màu tóc", HAIR_COLORS, "hairColor"),
+      look.hairStyle === HAIR_BALD ? null : swatches("Màu tóc", HAIR_COLORS, "hairColor"),
     ]);
     section("Da", [swatches("Màu da", SKIN_COLORS, "skin")]);
     section("Áo / Váy", [
       choice("Loại", TOP_TYPES, "topType"),
-      swatches("Màu", CLOTH_COLORS, "topColor"),
+      swatches(suit ? "Màu áo vest" : look.topType === TOP_ROBE ? "Màu áo tu" : "Màu", CLOTH_COLORS, "topColor"),
       choice("Hoa văn", PATTERNS, "pattern"),
-      look.pattern ? swatches("Màu hoa văn", CLOTH_COLORS, "patternColor") : null,
+      look.pattern || suit ? swatches(suit ? "Màu cà vạt / hoa văn" : "Màu hoa văn", CLOTH_COLORS, "patternColor") : null,
     ]);
     section("Quần", [
       dress ? note("Đang mặc váy — không cần chọn quần") : choice("Kiểu", BOTTOM_TYPES, "bottomType"),
-      dress ? null : swatches("Màu", CLOTH_COLORS, "bottomColor"),
+      dress ? null : set ? note("Bộ đồ: quần cùng màu và hoa văn với áo") : swatches("Màu", CLOTH_COLORS, "bottomColor"),
     ]);
     section("Giày", [swatches("Màu giày", SHOE_COLORS, "shoeColor")]);
   };
@@ -108,6 +109,26 @@ export function openCustomizer(root: HTMLElement, o: Opts) {
       b.onclick = () => set(key, i);
       opts.appendChild(b);
     });
+    return r;
+  }
+
+  /** Nút các set đồ: điền sẵn các trường của set, giữ màu da (và tóc nếu set không đổi). Đang mặc đúng set thì sáng nút. */
+  function outfitSets() {
+    const [r, opts] = row("Set");
+    for (const s of OUTFIT_SETS) {
+      const on = (Object.keys(s.look) as (keyof Look)[]).every((k) => look[k] === s.look[k]);
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "cz-chip" + (on ? " on" : "");
+      b.textContent = s.label;
+      b.setAttribute("aria-pressed", String(on));
+      b.onclick = () => {
+        look = { ...look, ...s.look };
+        o.onChange(look);
+        render();
+      };
+      opts.appendChild(b);
+    }
     return r;
   }
 

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 
 /**
- * Hoa văn áo / váy (sọc, chấm bi, caro, hoa) vẽ bằng shader từ UV, KHÔNG cần texture:
+ * Hoa văn áo / váy / quần bộ đồ (sọc, chấm bi, caro, hoa, sọc dọc) vẽ bằng shader từ UV, KHÔNG cần texture:
  * chỉ số hoa văn + màu hoa văn là thuộc tính theo instance. Dùng chung cho nhân vật hình hộp và chibi.
  */
 export function withPattern<M extends THREE.Material>(m: M, cacheKey: string): M {
@@ -27,6 +27,7 @@ float patMask(vec2 uv, float p) {
   vec2 g = fract(uv * 5.0) - 0.5;
   if (p < 2.5) return 1.0 - step(0.19, length(g));                      // chấm bi
   if (p < 3.5) { vec2 c = step(0.5, fract(uv * 4.0)); return abs(c.x - c.y) * 0.85; } // caro
+  if (p > 4.5) return step(0.5, fract(uv.x * 6.0));                     // sọc dọc (đồ tù)
   float a = atan(g.y, g.x);                                             // hoa 5 cánh
   return 1.0 - step(0.15 + 0.11 * cos(5.0 * a), length(g));
 }`)

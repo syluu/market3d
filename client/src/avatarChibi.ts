@@ -1,7 +1,9 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { CLOTH_COLORS, HAIR_COLORS, HAIR_STYLES, POSE_GROUND, POSE_SIT, SHOE_COLORS, SKIN_COLORS, type Look } from "../../shared/config.ts";
+import {
+  CLOTH_COLORS, HAIR_BALD, HAIR_COLORS, POSE_GROUND, POSE_SIT, SHOE_COLORS, SKIN_COLORS, TOP_DRESS, TOP_ROBE, TOP_SET, TOP_SUIT, type Look,
+} from "../../shared/config.ts";
 import type { BodyPose } from "./emotePose.ts";
 import type { Avatar } from "./avatars.ts";
 import { disposeMeshes, growScale, type AvatarRenderer } from "./avatarRenderer.ts";
@@ -10,9 +12,9 @@ import { setPattern, withPattern, withPatternAttrs } from "./avatarPattern.ts";
 /**
  * Nhân vật "chibi bo tròn" dựng hoàn toàn bằng code (không file model): đầu cầu to, mắt chấm, miệng cười,
  * tóc ghép khối tròn, tay chân con nhộng có khớp khuỷu / gối, giày bo góc, túi đeo chéo.
- * Mỗi bộ phận là MỘT InstancedMesh dùng chung (~22 draw call cố định); tư thế nhận BodyPose của emotePose.ts.
+ * Mỗi bộ phận là MỘT InstancedMesh dùng chung (~27 draw call cố định); tư thế nhận BodyPose của emotePose.ts.
  * Một bộ khung (rig) Object3D dùng chung: đặt tư thế cho từng người rồi đọc ma trận các khớp.
- * Bộ phận tùy chọn (kiểu tóc, váy) chỉ cấp instance cho người dùng nó → người khác không tốn tam giác.
+ * Bộ phận tùy chọn (kiểu tóc, váy, áo tu, cổ vest + cà vạt) chỉ cấp instance cho người dùng nó → người khác không tốn tam giác.
  */
 
 /** Hông chibi (thấp hơn hình hộp 0.7). */
@@ -25,14 +27,22 @@ const LIE_EXTRA = 0.05;
 const HY = 0.3; // tâm đầu so với khớp cổ
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
-type Slot = "skin" | "top" | "bottom" | "seat" | "thigh" | "shin" | "shoes" | "hair" | "black" | "white" | "mouth" | "bag" | "strap";
+type Slot =
+  | "skin" | "top" | "bottom" | "seat" | "thigh" | "shin" | "shoes" | "hair" | "black" | "white" | "mouth" | "bag" | "strap"
+  | "forearm" | "shirt" | "tie";
 type Joint = "hips" | "body" | "neck" | "shoulderL" | "shoulderR" | "elbowL" | "elbowR" | "hipL" | "hipR" | "kneeL" | "kneeR";
 interface PartDef {
   geo: THREE.BufferGeometry; slot: Slot; joints: Joint[];
   /** Bộ phận tùy chọn: chỉ người có look thỏa điều kiện mới có instance. */
   show?: (l: Look) => boolean;
   pattern?: boolean; smooth?: boolean; caster?: boolean;
+  /** Phần quần: chỉ có hoa văn khi mặc bộ đồ (TOP_SET). */
+  pants?: boolean;
 }
+
+/** Tam giác / đa giác phẳng hướng ra trước (+z) ở độ sâu z, từ các điểm (x, y). */
+const flatShape = (pts: [number, number][], z: number) =>
+  new THREE.ShapeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)))).translate(0, 0, z);
 
 const sphere = (r: number, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) => {
   const seg = r > 0.3 ? [20, 14] : r > 0.09 ? [9, 6] : [8, 5];
@@ -74,23 +84,34 @@ function hairGeometries(): THREE.BufferGeometry[] {
   const curly = merge(curls);
   const buzz = cap(0.4).scale(0.96, 0.96, 0.96);
   const list = [swoop, long, bun, curly, buzz];
-  if (list.length !== HAIR_STYLES.length) throw new Error("Số kiểu tóc chibi không khớp HAIR_STYLES");
+  // Đầu trọc (HAIR_BALD, kiểu cuối) không có mesh tóc.
+  if (list.length !== HAIR_BALD) throw new Error("Số kiểu tóc chibi không khớp HAIR_STYLES");
   return list;
 }
 
 function partDefs(): PartDef[] {
   const eye = (x: number) => sphere(0.052, x, HY, 0.33, 1, 1.2, 0.5);
   const mouth = new THREE.TorusGeometry(0.05, 0.013, 6, 16, Math.PI).rotateZ(Math.PI).translate(0, HY - 0.12, 0.335);
-  const dress = (l: Look) => l.topType === 1;
+  const dress = (l: Look) => l.topType === TOP_DRESS;
+  const robe = (l: Look) => l.topType === TOP_ROBE;
+  const suit = (l: Look) => l.topType === TOP_SUIT;
   return [
     // Thân (theo khớp "body": cúi / nghiêng quanh hông)
     { geo: new RoundedBoxGeometry(0.46, 0.46, 0.28, 3, 0.1).translate(0, 0.24, 0), slot: "top", joints: ["body"], pattern: true },
+    // Vest: cổ sơ mi trắng hình chữ V + cà vạt trên ngực áo khoác.
+    { geo: flatShape([[-0.085, 0.41], [0.085, 0.41], [0, 0.17]], 0.142), slot: "shirt", joints: ["body"], show: suit, caster: false },
+    {
+      geo: flatShape([[0, 0.4], [0.026, 0.37], [0.032, 0.22], [0, 0.18], [-0.032, 0.22], [-0.026, 0.37]], 0.145),
+      slot: "tie", joints: ["body"], show: suit, caster: false,
+    },
     { geo: new THREE.CylinderGeometry(0.07, 0.08, 0.1, 12).translate(0, 0.5, 0), slot: "skin", joints: ["body"] },
     { geo: new THREE.BoxGeometry(0.035, 0.66, 0.02).rotateZ(0.78).translate(0, 0.22, 0.15), slot: "strap", joints: ["body"] },
     { geo: new RoundedBoxGeometry(0.17, 0.15, 0.08, 2, 0.03).translate(0.21, 0, 0.17), slot: "bag", joints: ["body"] },
     // Hông (không cúi theo thân): mông quần / váy
-    { geo: new RoundedBoxGeometry(0.4, 0.17, 0.26, 2, 0.07), slot: "seat", joints: ["hips"] },
+    { geo: new RoundedBoxGeometry(0.4, 0.17, 0.26, 2, 0.07), slot: "seat", joints: ["hips"], pattern: true, pants: true },
     { geo: new THREE.CylinderGeometry(0.22, 0.36, 0.36, 16, 1, true).translate(0, -0.06, 0), slot: "top", joints: ["hips"], show: dress, pattern: true },
+    // Áo tu: vạt dài chấm gần mắt cá.
+    { geo: new THREE.CylinderGeometry(0.22, 0.33, 0.6, 16, 1, true).translate(0, -0.19, 0), slot: "top", joints: ["hips"], show: robe, pattern: true },
     // Đầu
     { geo: sphere(0.36, 0, HY, 0, 1, 0.95, 0.95), slot: "skin", joints: ["neck"], smooth: true },
     { geo: merge([sphere(0.075, -0.35, HY - 0.02, 0), sphere(0.075, 0.35, HY - 0.02, 0)]), slot: "skin", joints: ["neck"], smooth: true },
@@ -101,26 +122,37 @@ function partDefs(): PartDef[] {
     // Tay: tay áo + bắp tay theo vai, cẳng tay + bàn tay theo khuỷu
     { geo: capsule(0.095, 0.05, -0.06), slot: "top", joints: ["shoulderL", "shoulderR"] },
     { geo: capsule(0.055, 0.1, -0.13), slot: "skin", joints: ["shoulderL", "shoulderR"] },
-    { geo: capsule(0.05, 0.1, -0.08), slot: "skin", joints: ["elbowL", "elbowR"] },
+    { geo: capsule(0.05, 0.1, -0.08), slot: "forearm", joints: ["elbowL", "elbowR"] },
     { geo: sphere(0.066, 0, -0.19, 0.01), slot: "skin", joints: ["elbowL", "elbowR"] },
     // Chân: đùi theo hông, ống chân + giày theo gối
-    { geo: capsule(0.095, 0.1, -0.11), slot: "thigh", joints: ["hipL", "hipR"] },
-    { geo: capsule(0.088, 0.08, -0.08), slot: "shin", joints: ["kneeL", "kneeR"] },
+    { geo: capsule(0.095, 0.1, -0.11), slot: "thigh", joints: ["hipL", "hipR"], pattern: true, pants: true },
+    { geo: capsule(0.088, 0.08, -0.08), slot: "shin", joints: ["kneeL", "kneeR"], pattern: true, pants: true },
     { geo: new RoundedBoxGeometry(0.17, 0.11, 0.27, 2, 0.05).translate(0, -0.27, 0.035), slot: "shoes", joints: ["kneeL", "kneeR"] },
   ];
 }
 
-const FIXED: Partial<Record<Slot, number>> = { black: 0x1c1a1a, white: 0xffffff, mouth: 0x8a2b2b, bag: 0x9c7a55, strap: 0x5a3f2a };
+const FIXED = { black: 0x1c1a1a, white: 0xffffff, mouth: 0x8a2b2b, bag: 0x9c7a55, strap: 0x5a3f2a, shirt: 0xf6f6f2 };
 
-/** Màu từng nhóm bộ phận theo trang phục (cùng quy tắc với hình hộp: váy → chân trần, quần short → ống chân trần). */
+/**
+ * Màu từng nhóm bộ phận theo trang phục (cùng quy tắc với hình hộp): váy → chân trần, quần short → ống chân trần,
+ * bộ đồ → quần cùng màu áo, vest / áo tu → tay áo dài (cẳng tay cùng màu áo), cà vạt = màu hoa văn.
+ */
 export function chibiColors(l: Look): Record<Slot, number> {
-  const skin = SKIN_COLORS[l.skin], top = CLOTH_COLORS[l.topColor], bottom = CLOTH_COLORS[l.bottomColor];
-  const dress = l.topType === 1, shorts = l.bottomType === 1;
+  const skin = SKIN_COLORS[l.skin], top = CLOTH_COLORS[l.topColor];
+  const bottom = l.topType === TOP_SET ? top : CLOTH_COLORS[l.bottomColor];
+  const dress = l.topType === TOP_DRESS, shorts = l.bottomType === 1;
+  const longSleeve = l.topType === TOP_SUIT || l.topType === TOP_ROBE;
   return {
     skin, top, bottom, seat: dress ? top : bottom, thigh: dress ? skin : bottom, shin: dress || shorts ? skin : bottom,
-    shoes: SHOE_COLORS[l.shoeColor], hair: HAIR_COLORS[l.hairColor],
-    black: FIXED.black!, white: FIXED.white!, mouth: FIXED.mouth!, bag: FIXED.bag!, strap: FIXED.strap!,
+    forearm: longSleeve ? top : skin, tie: CLOTH_COLORS[l.patternColor],
+    shoes: SHOE_COLORS[l.shoeColor], hair: HAIR_COLORS[l.hairColor], ...FIXED,
   };
+}
+
+/** Hoa văn của một bộ phận: quần chỉ có hoa văn khi mặc bộ đồ; váy / chân trần thì không. */
+function partPattern(l: Look, pants: boolean | undefined, slot: Slot): number {
+  if (!pants) return l.pattern;
+  return l.topType === TOP_SET && (slot === "seat" || slot === "thigh" || (slot === "shin" && l.bottomType !== 1)) ? l.pattern : 0;
 }
 
 interface Part extends PartDef {
@@ -225,7 +257,7 @@ export class ChibiRenderer implements AvatarRenderer {
       for (let k = 0; k < p.joints.length; k++) {
         const i = b * p.joints.length + k;
         p.mesh.setColorAt(i, this.c.setHex(colors[p.slot]));
-        if (p.pattern) setPattern(p.mesh.geometry, i, a.look.pattern, patColor);
+        if (p.pattern) setPattern(p.mesh.geometry, i, partPattern(a.look, p.pants, p.slot), patColor);
       }
       p.mesh.instanceColor!.needsUpdate = true;
     }
@@ -247,7 +279,7 @@ export class ChibiRenderer implements AvatarRenderer {
       const arm = o.arm[k];
       arms[k].rotation.set(arm.x, arm.y, arm.z, "YZX");
       // Khuỷu: hơi cong tự nhiên, cong thêm khi giơ tay lên.
-      elbows[k].rotation.x = -0.18 - 0.45 * Math.min(1, Math.max(0, -arm.x / 2.6));
+      elbows[k].rotation.x = -0.18 - 0.45 * Math.min(1, Math.max(0, -arm.x / 2.6)) - o.bend;
       hips[k].rotation.x = o.leg[k].x;
       knees[k].rotation.x = o.leg[k].knee;
     }

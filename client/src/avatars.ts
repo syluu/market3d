@@ -40,7 +40,7 @@ export interface Avatar {
   /** khoảng cách tới camera target, cập nhật mỗi khung hình */
   dist: number;
   initialized: boolean;
-  /** POSE_STAND / POSE_SIT (ghế, hướng cố định) / POSE_GROUND / POSE_LIE. */
+  /** POSE_STAND / POSE_SIT (ghế, hướng cố định) / POSE_GROUND / POSE_LIE / POSE_DANCE / POSE_KNEEL. */
   pose: number;
   /** Động tác ngắn đang diễn (0 = không) và số giây đã diễn. */
   emote: number;
@@ -184,7 +184,7 @@ export class AvatarSystem {
   private writeAvatar(a: Avatar, far: boolean) {
     const walk = far ? 0 : Math.min(a.speed / WALK_SPEED, 1);
     const beat = (Math.max(0, this.serverNow - a.danceAt) / 60000) * DANCE_BPM;
-    const o = bodyPose(_pose, a.pose, a.emote, a.emoteT, walk, a.phase, beat);
+    const o = bodyPose(_pose, a.pose, a.emote, a.emoteT, walk, a.phase, beat, this.serverNow / 1000);
     this.renderer.write(a, o, this.groundAt ? this.groundAt(a.x, a.z) : 0);
   }
 }

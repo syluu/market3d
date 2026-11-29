@@ -12,7 +12,8 @@ import { AvatarSystem, type Avatar } from "./avatars.ts";
 import { ChatBubbles, NameLabels, type LabelEntry } from "./labels.ts";
 import { loadLook, loadName, openCustomizer, saveLook, saveName } from "./customizer.ts";
 import { pickNearest, setHighlight, type Pickable } from "./picking.ts";
-import { openStallPopup, setProductActions, stallPopupOpen } from "./stallPopup.ts";
+import { openStallPopup, setProductActions, setStockSource, stallPopupOpen } from "./stallPopup.ts";
+import { stockOf } from "./stockCache.ts";
 import { StallDetailCache } from "./stallData.ts";
 import { BannerManager } from "./banners.ts";
 import { CounterCards } from "./counterCards.ts";
@@ -335,6 +336,7 @@ renderCartBtn();
 $("cartBtn").addEventListener("click", () => openCheckout());
 $("ordersBtn").addEventListener("click", () => { void openMyOrders(); });
 // Chân popup sản phẩm: "Còn N" + Thêm vào giỏ + Mua ngay (thay nút "Mua – Sắp có" của bước 4).
+setStockSource(stockOf);
 setProductActions((stall, product) => buyButton({ id: stall.id, name: stall.name },
   { id: product.id, name: product.name, price: product.price }));
 

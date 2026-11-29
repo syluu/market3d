@@ -9,8 +9,8 @@ type ProductRef = { id: number; name: string; price: number };
 /** "Còn N" + Thêm vào giỏ + Mua ngay. Popup sản phẩm (bước 4) gắn phần tử này thay cho nút "Sắp có". */
 export function buyButton(stall: StallRef, product: ProductRef): HTMLElement {
   const info = h("small", { class: "buy-stock" }, "…");
-  const add = h("button", { type: "button", disabled: true }, "Thêm vào giỏ");
-  const now = h("button", { type: "button", class: "primary", disabled: true }, "Mua ngay");
+  const add = h("button", { type: "button", class: "buy-add", disabled: true }, "Thêm vào giỏ");
+  const now = h("button", { type: "button", class: "buy-now", disabled: true }, "Mua ngay");
 
   const put = (): boolean => {
     if (addToCart(stall, product) === "added") return true;

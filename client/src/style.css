@@ -140,7 +140,12 @@ body.customizing .hint, body.customizing .where { display: none; }
 .sp-row img, .sp-noimg { width: 56px; height: 56px; border-radius: 8px; object-fit: contain; background: #2a2e35; }
 .sp-noimg { display: grid; place-items: center; font-size: 10px; color: var(--muted); text-align: center; }
 .sp-noimg.big { width: 100%; height: auto; aspect-ratio: 4 / 3; font-size: 14px; }
+.sp-info { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .sp-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-stock { color: var(--muted); font-size: 12px; }
+.sp-stock:empty { display: none; }
+.sp-row.soldout .sp-stock { color: var(--bad); font-weight: 600; }
+.sp-row.soldout img, .sp-row.soldout .sp-price { opacity: 0.5; }
 .sp-price { color: var(--warn); font-weight: 700; white-space: nowrap; }
 .sp-price.big { font-size: 20px; margin: 0; }
 .sp-main { aspect-ratio: 4 / 3; padding: 0; border: 0; border-radius: 10px; overflow: hidden; background: #111; cursor: zoom-in; }
@@ -216,5 +221,13 @@ body.customizing .seat-btn { display: none; }
 .my-order small { grid-column: 1 / -1; color: var(--muted); }
 .my-order.claimed small { color: var(--warn); }
 .my-order.paid small, .my-order.completed small { color: var(--ok); }
-.buy { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.buy-stock { color: var(--muted); margin-right: auto; }
+/* Chân popup có nút mua: hàng 1 = ‹ 1/2 › bên trái, "Còn N" bên phải; hàng 2 = hai nút to chia đôi. */
+.sp-footer:has(.buy) { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.buy { display: contents; }
+.buy-stock { grid-column: 2; justify-self: end; align-self: center; color: var(--muted); font-size: 14px; }
+.buy button { min-height: 48px; padding: 12px 16px; border-radius: 12px; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; transition: filter 0.15s, transform 0.05s; }
+.buy button:hover:not(:disabled) { filter: brightness(1.1); }
+.buy button:active:not(:disabled) { transform: translateY(1px); }
+.buy button:disabled { opacity: 0.45; cursor: not-allowed; }
+.buy-add { background: rgba(242, 179, 61, 0.14); color: var(--warn); border: 2px solid var(--warn); }
+.buy-now { background: #ee4d2d; color: #fff; border: 2px solid #ee4d2d; }

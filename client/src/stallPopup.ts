@@ -30,6 +30,11 @@ let productActions: ProductActions = comingSoonActions;
  */
 export function setProductActions(fn: ProductActions): void { productActions = fn; }
 
+/** Nguồn tồn kho cho menu ("Còn N" mỗi dòng). main.ts gắn stockOf; chưa gắn thì menu không hiện số lượng. */
+export type StockSource = (stallId: number) => Promise<Record<number, number>>;
+let stockSource: StockSource | null = null;
+export function setStockSource(fn: StockSource): void { stockSource = fn; }
+
 export interface OpenStallPopup {
   stallId: number;
   /** Có: mở thẳng sản phẩm (bấm món trên quầy). Không: mở menu (bấm bảng menu). */
@@ -156,15 +161,20 @@ function renderMenu(p: Popup, stall: StallDetail) {
   }
   const groups = groupProducts(stall.products);
   if (!groups.length) body.append(el("p", "sp-status", "Sạp chưa có sản phẩm."));
+  const stockEls = new Map<number, { row: HTMLElement; tag: HTMLElement }>();
   for (const g of groups) {
     const list = el("ul", "sp-list");
     for (const prod of g.products) {
       const row = el("button", "sp-row");
       row.type = "button";
       const th = productThumb(prod);
+      const info = el("span", "sp-info");
+      const tag = el("small", "sp-stock");
+      info.append(el("span", "sp-name", prod.name), tag);
+      stockEls.set(prod.id, { row, tag });
       row.append(
         th ? img(th, "") : el("span", "sp-noimg", "Chưa có ảnh"),
-        el("span", "sp-name", prod.name),
+        info,
         el("span", "sp-price", formatVnd(prod.price)),
       );
       row.addEventListener("click", () => renderProduct(p, stall, prod.id));
@@ -173,6 +183,17 @@ function renderMenu(p: Popup, stall: StallDetail) {
       list.append(li);
     }
     body.append(el("h3", "sp-cat", g.label), list);
+  }
+  // Số lượng tải riêng (không chặn menu). Lỗi mạng → để trống; server vẫn kiểm tra khi đặt hàng.
+  if (stockSource && stockEls.size) {
+    void stockSource(stall.id).then((stock) => {
+      for (const [id, { row, tag }] of stockEls) {
+        const left = stock[id];
+        if (left === undefined) continue;
+        tag.textContent = left > 0 ? `Còn ${left}` : "Hết hàng";
+        row.classList.toggle("soldout", left <= 0);
+      }
+    });
   }
 }
 

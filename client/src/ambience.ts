@@ -37,9 +37,10 @@ const PRESETS: Record<DayPeriod, Preset> = {
     exposure: 1.05, lamp: 2.4, particle: 0xffc890, particleBoost: 1.2, particleSize: 0.07, bloom: 0.45, bloomThreshold: 1.6,
   },
   night: {
-    top: 0x070b22, horizon: 0x26244a, fog: 0x161734, fogNear: 12, fogFar: 75,
-    hemiSky: 0x5d6fa8, hemiGround: 0x16121c, hemiI: 0.6, sunC: 0x9fb8ff, sunI: 0.55, sunDir: [0.6, 1, 0.4],
-    exposure: 1.15, lamp: 4.5, particle: 0xfff38a, particleBoost: 3, particleSize: 0.13, bloom: 0.85, bloomThreshold: 1.3,
+    // Tối nhưng vẫn nhìn rõ cảnh / sạp: ánh trăng + trời sáng hơn, đèn & glow dịu lại để không loá.
+    top: 0x0d1430, horizon: 0x353463, fog: 0x232650, fogNear: 20, fogFar: 100,
+    hemiSky: 0x9aa8dc, hemiGround: 0x4a4256, hemiI: 1.35, sunC: 0xb4c8ff, sunI: 1.0, sunDir: [0.6, 1, 0.4],
+    exposure: 1.3, lamp: 2.4, particle: 0xfff38a, particleBoost: 1.8, particleSize: 0.1, bloom: 0.4, bloomThreshold: 1.7,
   },
 };
 

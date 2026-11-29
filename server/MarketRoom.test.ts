@@ -1,12 +1,12 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "@colyseus/sdk";
-import { BOUNDS, JOIN_REPLACED, MIN_ROWS, boundsForRows, NO_STALL, POSE_DANCE, POSE_GROUND, POSE_KNEEL, POSE_LIE, POSE_SIT, POSE_STAND, POS_SCALE, PRESENCE_ONLINE, ROOM_NAME } from "../shared/config.ts";
+import { BOUNDS, JOIN_REPLACED, MIN_ROWS, NAME_MAX_LEN, boundsForRows, NO_STALL, POSE_DANCE, POSE_GROUND, POSE_KNEEL, POSE_LIE, POSE_SIT, POSE_STAND, POS_SCALE, PRESENCE_ONLINE, ROOM_NAME } from "../shared/config.ts";
 import { seatPosition, standPosition } from "../shared/seat.ts";
 import { EMOTE_BECKON, EMOTE_COOLDOWN_MS, EMOTE_DANCE, EMOTE_GROUND, EMOTE_KNEEL, EMOTE_LIE, EMOTE_WAVE } from "../shared/emotes.ts";
 import { SIT_NOT_OWNER, SIT_NO_STALL, SIT_TOO_FAR, SellerHeartbeats } from "./presence.ts";
 import { startRoomServer } from "./test/roomServer.ts";
 import { clampWalk, stageLayout, STAGE_RAIL_GAP, walkRects } from "../shared/stage.ts";
-import { catalogChanged, purchased, sellerPing, setRows, setStallOwners, setStallSlots, world, type StallOwner } from "./world.ts";
+import { catalogChanged, purchased, renamed, sellerPing, setRows, setStallOwners, setStallSlots, world, type StallOwner } from "./world.ts";
 import { REST_GRACE_MS } from "./MarketRoom.ts";
 
 const PORT = 25681;
@@ -395,5 +395,20 @@ describe("MarketRoom: tiếng thanh toán", () => {
     expect(near.msgs.filter((m) => m.type === "purchase")).toHaveLength(1);
     expect(last(far.msgs, "purchase")).toBeUndefined();
     expect(last(buyer.msgs, "purchase")).toBeUndefined();
+  });
+});
+
+describe("MarketRoom: đổi tên", () => {
+  it("đổi tên (PATCH /api/me → world.renamed): nhân vật đang trong chợ đổi tên ngay, người gần thấy tên mới", async () => {
+    const other = await join({ x: 1, z: 0 });
+    const u3 = await join({ token: "tok3", x: 0, z: 0 });
+    await until(() => u3.me() && other.room.state?.players?.get(u3.room.sessionId));
+    expect(u3.me().name).toBe("Khách Ba");
+    renamed("u3", "Cô Ba Mới");
+    await until(() => u3.me().name === "Cô Ba Mới");
+    await until(() => other.room.state.players.get(u3.room.sessionId)?.name === "Cô Ba Mới");
+    expect(other.me().name).toBe("T"); // người khác không đổi
+    renamed("u3", "x".repeat(60));
+    await until(() => u3.me().name.length === NAME_MAX_LEN);
   });
 });

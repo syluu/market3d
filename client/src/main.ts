@@ -549,7 +549,7 @@ $("userName").addEventListener("click", async () => {
   try {
     meInfo = await api<MeView>("/api/me", { method: "PATCH", body: JSON.stringify({ displayName: name }) });
     renderUserBox();
-    if (room) note("Tên mới hiển thị từ lần vào chợ sau.");
+    if (room) note("Đã đổi tên — mọi người trong chợ thấy tên mới ngay.");
   } catch (e) {
     alert(`Không đổi được tên: ${(e as Error).message}`);
   }
@@ -766,6 +766,12 @@ async function join() {
     } else {
       remotes.set(key, { key, name: p.name, state: p, avatar: a, snapUntil: 0 });
     }
+    // Đổi tên hiển thị (chính mình hoặc người khác): nhãn trên đầu vẽ lại theo tên mới.
+    cb.listen(p, "name", (n: string) => {
+      if (!n) return;
+      if (key === myKey) myName = n;
+      else { const r = remotes.get(key); if (r) r.name = n; }
+    });
     // Người khác đổi trang phục: chỉ các trường uint8 thay đổi được gửi tới.
     cb.onChange(p.look, () => {
       if (key === myKey && customizing) return; // đang xem trước cục bộ

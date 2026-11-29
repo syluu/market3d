@@ -10,7 +10,7 @@ import { EMOTE_COOLDOWN_MS, REACT_COOLDOWN_MS, emoteById, isRestPose, reactionBy
 import { counterFrontMid, standPosition } from "../shared/seat.ts";
 import { clampWalk, walkSegment } from "../shared/stage.ts";
 import { AOI_HYSTERESIS, aoiSettings } from "./aoiSettings.ts";
-import { onAuctionChanged, onCatalogChanged, onPurchase, onSellerOnline, stallSlots, world, type Purchase } from "./world.ts";
+import { onAuctionChanged, onCatalogChanged, onPurchase, onRenamed, onSellerOnline, stallSlots, world, type Purchase } from "./world.ts";
 import { authorizeJoin, JoinRejectedError, type JoinIdentity } from "./joinAuth.ts";
 import { applyPresence, checkSit, computePresence, ownedStall } from "./presence.ts";
 
@@ -56,6 +56,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
   private offSellerOnline: (() => void) | null = null;
   private offAuction: (() => void) | null = null;
   private offPurchase: (() => void) | null = null;
+  private offRenamed: (() => void) | null = null;
   /** Phiên bị thay bởi tab mới của cùng tài khoản: không giữ chỗ kết nối lại. */
   private replaced = new Set<string>();
   /** Phiên đang chờ kết nối lại (để hủy khi bị tab mới thay). */
@@ -76,6 +77,8 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     this.offAuction = onAuctionChanged((msg) => this.broadcast("auction", msg));
     // Có người đặt mua ở một sạp: người đứng gần sạp nghe tiếng thanh toán (người mua tự phát ở máy mình).
     this.offPurchase = onPurchase((p) => this.purchaseSound(p));
+    // Người dùng đổi tên (PATCH /api/me): đổi tên nhân vật của họ đang trong chợ ngay, không cần vào lại.
+    this.offRenamed = onRenamed((userId, name) => this.rename(userId, name));
     this.clock.setInterval(() => this.refreshPresence(), 1000);
 
     this.onMessage("move", (client, msg: MoveMsg) => {
@@ -293,6 +296,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     this.offSellerOnline?.();
     this.offAuction?.();
     this.offPurchase?.();
+    this.offRenamed?.();
   }
 
   /**
@@ -378,6 +382,16 @@ export class MarketRoom extends Room<{ state: MarketState }> {
   }
 
   /** Ngắt các phiên khác của cùng user: đang kết nối → đóng với JOIN_REPLACED; đang chờ kết nối lại → hủy chỗ. */
+  /** Đổi tên mọi nhân vật của tài khoản userId đang trong phòng (thường chỉ một). */
+  rename(userId: string, name: string) {
+    const n = name.slice(0, NAME_MAX_LEN);
+    for (const [sid, tr] of this.tracks) {
+      if (tr.userId !== userId) continue;
+      const p = this.state.players.get(sid);
+      if (p && p.name !== n) p.name = n;
+    }
+  }
+
   private replaceOlderSessions(sessionId: string, userId: string) {
     for (const [sid, tr] of this.tracks) {
       if (sid === sessionId || tr.userId !== userId) continue;

@@ -12,6 +12,8 @@ export interface PublicDeps {
   catalog: CatalogStore;
   sql: Sql | null;
   config: AppConfig;
+  /** Người dùng vừa đổi tên hiển thị: room đổi tên nhân vật đang trong chợ (world.renamed). */
+  onRenamed?: (userId: string, name: string) => void;
 }
 
 /** So khớp yếu (weak) theo RFC 9110: chấp nhận danh sách và tiền tố W/. Bỏ qua Cache-Control của request
@@ -62,6 +64,8 @@ export function publicRoutes(app: Application, d: PublicDeps) {
         const { user, nameChanged } = await updateMe(sql, u, parseMePatch(req.body));
         // Tên người bán hiện trong catalog → nạp lại để mọi người thấy tên mới.
         if (nameChanged && user.stallId !== null) await d.catalog.reload();
+        // Nhân vật đang trong chợ đổi tên ngay (mọi người đang thấy họ nhận tên mới ở bản cập nhật kế tiếp).
+        if (nameChanged) d.onRenamed?.(user.id, user.displayName);
         res.json(toMeView(user));
       } catch (e) {
         if (e instanceof ValidationError) { res.status(400).json({ error: e.message }); return; }

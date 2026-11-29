@@ -93,3 +93,15 @@ export function onPurchase(fn: (p: Purchase) => void): () => void {
 export function purchased(p: Purchase) {
   for (const fn of purchaseListeners) fn(p);
 }
+
+// ---- Đổi tên hiển thị (PATCH /api/me) → room đổi tên nhân vật đang ở trong chợ ngay ----
+const renameListeners = new Set<(userId: string, name: string) => void>();
+
+export function onRenamed(fn: (userId: string, name: string) => void): () => void {
+  renameListeners.add(fn);
+  return () => { renameListeners.delete(fn); };
+}
+
+export function renamed(userId: string, name: string) {
+  for (const fn of renameListeners) fn(userId, name);
+}

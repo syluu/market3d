@@ -8,7 +8,8 @@ import {
   AWAY_SIGN_Y, BULB_R, FLAP_H, FLAP_Y, FOLLOW_CAM, LABEL_H, LABEL_MIN_Y, LANTERN_R, ROOF_FRONT_Y, SEATED_LABEL_Y,
   LABEL_MAX_Y, LABEL_Y, SIGN_BOTTOM, SIGN_LABEL_GAP, SIGN_TOP, SIGN_W, SIGN_Y, bubbleYAbove, bulbPositions, flapX,
   heightOnSignPlane,
-  lanternPositions, seatedCamYaw, seatedLabelY, signBoardX, signX, signXAt,
+  lanternPositions, seatedCamYaw, seatedLabelY, signBoardX, signX, signXAt, CAM_PIVOT_Y, clipCameraToRoofs,
+  ROOF_BACK_Y, ROOF_REACH,
 } from "./stallLayout.ts";
 
 const A = slotPosition(4); // A03: x = −8.6, z = 13
@@ -192,5 +193,81 @@ describe("nhãn người bán ngồi trong sạp không che biển tên", () => 
   it("dãy A và B dùng cùng mặt biển với signX của từng ô", () => {
     expect(signXAt(-1)).toBeCloseTo(signX(A));
     expect(signXAt(1)).toBeCloseTo(signX(B));
+  });
+});
+
+describe("camera không ở trên mái sạp", () => {
+  /** Mặt dưới mái tại khoảng cách u tới lối đi (null = ngoài mái). */
+  const roofAt = (u: number) => {
+    const inner = Math.abs(signX(A)), outer = 8.6 + ROOF_REACH;
+    if (u < inner || u > outer) return null;
+    return ROOF_FRONT_Y + ((u - (8.6 - ROOF_REACH)) / (2 * ROOF_REACH)) * (ROOF_BACK_Y - ROOF_FRONT_Y);
+  };
+  function* cams() {
+    const pivots: [number, number][] = [];
+    for (const s of [A, B]) { const seat = seatPosition(s.slot); pivots.push([seat.x, seat.z]); }
+    for (let x = BOUNDS.minX; x <= BOUNDS.maxX + 1e-9; x += 1.24) pivots.push([x, 13]);
+    for (const [px, pz] of pivots) {
+      const seated = Math.abs(px) > BOUNDS.maxX;
+      for (const zoom of ZOOMS) {
+        const cam = followCamOffset(zoom, seated);
+        for (let k = 0; k < 72; k++) {
+          const yaw = (k / 72) * Math.PI * 2;
+          yield { px, pz, cx: px - Math.sin(yaw) * cam.back, cy: cam.height, cz: pz - Math.cos(yaw) * cam.back, yaw };
+        }
+      }
+    }
+  }
+
+  it("đoạn từ đầu nhân vật tới camera không xuyên qua mái; camera luôn nằm trên đoạn tới vị trí mong muốn", () => {
+    let n = 0, clipped = 0;
+    for (const c of cams()) {
+      n++;
+      const r = clipCameraToRoofs(c.px, CAM_PIVOT_Y, c.pz, c.cx, c.cy, c.cz);
+      const roof = roofAt(Math.abs(r.x));
+      // camera ở trên dải mái chỉ được phép khi đoạn từ đầu nhân vật tới nó không xuyên qua mái (nằm trọn trên mái)
+      if (roof !== null && r.y >= roof) {
+        for (let i = 1; i < 50; i++) {
+          const q = i / 50, x = c.px + (r.x - c.px) * q, y = CAM_PIVOT_Y + (r.y - CAM_PIVOT_Y) * q;
+          const rq = roofAt(Math.abs(x));
+          if (rq !== null) expect(y, JSON.stringify(c)).toBeGreaterThan(rq - 0.06);
+        }
+      }
+      const t = Math.abs(c.cx - c.px) > 1e-6 ? (r.x - c.px) / (c.cx - c.px) : (r.z - c.pz) / (c.cz - c.pz);
+      expect(t).toBeGreaterThanOrEqual(0);
+      expect(t).toBeLessThanOrEqual(1 + 1e-9);
+      expect(r.y).toBeCloseTo(CAM_PIVOT_Y + (c.cy - CAM_PIVOT_Y) * t, 6);
+      if (t < 1 - 1e-9) clipped++;
+    }
+    expect(n).toBeGreaterThan(5000);
+    expect(clipped).toBeGreaterThan(0);
+  });
+
+  it("người bán ngồi: nhìn từ lối đi vào và ra sau lưng thì không đổi; xoay ngang thì camera hạ xuống dưới mái", () => {
+    const seat = seatPosition(A.slot);
+    for (const zoom of ZOOMS) {
+      const cam = followCamOffset(zoom, true);
+      for (const yaw of [seatedCamYaw(seat.x), seatedCamYaw(seat.x) + Math.PI]) {
+        const cx = seat.x - Math.sin(yaw) * cam.back, cz = seat.z - Math.cos(yaw) * cam.back;
+        const r = clipCameraToRoofs(seat.x, CAM_PIVOT_Y, seat.z, cx, cam.height, cz);
+        expect([r.x, r.y, r.z]).toEqual([cx, cam.height, cz]);
+      }
+    }
+    const cam = followCamOffset(1, true);
+    const r = clipCameraToRoofs(seat.x, CAM_PIVOT_Y, seat.z, seat.x, cam.height, seat.z + cam.back);
+    expect(r.y).toBeLessThan(ROOF_FRONT_Y + 0.4);
+    expect(r.z - seat.z).toBeGreaterThan(2); // vẫn lùi ra xa người ngồi, không dí sát
+  });
+
+  it("đứng giữa lối đi ở zoom mặc định: camera không bao giờ bị kéo lại", () => {
+    const cam = followCamOffset(1);
+    let same = 0;
+    for (let k = 0; k < 72; k++) {
+      const yaw = (k / 72) * Math.PI * 2;
+      const cx = -Math.sin(yaw) * cam.back, cz = 13 - Math.cos(yaw) * cam.back;
+      const r = clipCameraToRoofs(0, CAM_PIVOT_Y, 13, cx, cam.height, cz);
+      if (r.x === cx && r.y === cam.height && r.z === cz) same++;
+    }
+    expect(same).toBe(72);
   });
 });

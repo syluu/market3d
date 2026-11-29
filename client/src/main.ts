@@ -17,7 +17,7 @@ import { stockOf } from "./stockCache.ts";
 import { StallDetailCache } from "./stallData.ts";
 import { BannerManager } from "./banners.ts";
 import { CounterCards } from "./counterCards.ts";
-import { SEATED_LABEL_Y, seatedCamYaw, seatedLabelY } from "./stallLayout.ts";
+import { CAM_PIVOT_Y, SEATED_LABEL_Y, clipCameraToRoofs, seatedCamYaw, seatedLabelY } from "./stallLayout.ts";
 import { ZOOM_STORAGE_KEY, followCamOffset, parseZoom, pinchZoom, wheelZoom, zoomStep } from "./cameraZoom.ts";
 import { onUiLockChange, uiLocked } from "./uiLock.ts";
 import { SIT_RANGE, counterFrontMid, seatYawForX } from "../../shared/seat.ts";
@@ -955,7 +955,9 @@ function frame(now: number) {
     zoom = zoomStep(zoom, zoomTarget, dt);
     const cam = followCamOffset(zoom, sitting);
     const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
-    const target = camPos.set(my.x - fx * cam.back, cam.height, my.z - fz * cam.back);
+    // Không để camera xuyên lên trên mái sạp (ngồi trong sạp xoay ngang, hoặc đứng sát mép quay chéo ra ngoài).
+    const c = clipCameraToRoofs(my.x, CAM_PIVOT_Y, my.z, my.x - fx * cam.back, cam.height, my.z - fz * cam.back);
+    const target = camPos.set(c.x, c.y, c.z);
     camera.position.lerp(target, 1 - Math.exp(-8 * dt));
     lookAt.set(my.x + fx * 3, 1.3, my.z + fz * 3);
     camera.lookAt(lookAt);

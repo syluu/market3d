@@ -69,6 +69,54 @@ export const FOLLOW_CAM = { back: 7.5, height: 4.4 };
  */
 export const seatedCamYaw = (x: number) => (x < 0 ? -Math.PI / 2 : Math.PI / 2);
 
+/**
+ * Dải mái của một dãy sạp (mọi ô liền nhau, khe giữa hai mái chỉ 0.6 m nên coi như liền): theo khoảng cách tới
+ * lối đi |x| từ ngay trước mặt biển tên tới mép sau mái. Mái thấp ở phía lối đi, cao dần về phía sau.
+ */
+const ROOF_STRIP_IN = STALL_OFFSET_X - ROOF_REACH - 0.11; // ≈ trước mặt biển tên (biển dựng trên mép trước mái)
+const ROOF_STRIP_OUT = STALL_OFFSET_X + ROOF_REACH + 0.05;
+const roofYAt = (u: number) => ROOF_FRONT_Y + ((u - (STALL_OFFSET_X - ROOF_REACH)) / (2 * ROOF_REACH)) * (ROOF_BACK_Y - ROOF_FRONT_Y);
+/** Điểm xoay của camera đi theo khi kiểm tra va chạm mái: ngang đầu nhân vật. */
+export const CAM_PIVOT_Y = 1.7;
+/** Đoạn từ đầu nhân vật tới camera coi là chạm mái khi cách mặt dưới mái ít hơn chừng này (m). */
+export const CAM_ROOF_MARGIN = 0.05;
+/** Chạm mái thì camera lùi lại chừng này (m) về phía nhân vật, để nằm hẳn dưới mái. */
+export const CAM_ROOF_BACKOFF = 0.35;
+
+/**
+ * Camera đi theo không được ở trên mái sạp (từ trên nhìn xuống chỉ thấy mái). Như "cần camera" có va chạm: nếu vị trí
+ * camera mong muốn c ở trên dải mái, đi từ điểm xoay p (đầu nhân vật) tới c và dừng ngay trước chỗ chạm mặt dưới mái. Thường gặp khi người bán ngồi trong sạp xoay camera sang ngang (camera rơi vào sạp bên
+ * cạnh) hoặc đứng sát mép lối đi quay chéo ra ngoài. Nhìn thẳng vào sạp hay ra sau lưng thì không đổi gì.
+ */
+export function clipCameraToRoofs(px: number, py: number, pz: number, cx: number, cy: number, cz: number): { x: number; y: number; z: number } {
+  // Chỉ khi chính vị trí camera nằm trên dải mái (nhìn từ trên xuống mái). Camera ở lối đi hay sau dãy sạp thì giữ nguyên,
+  // kể cả khi mái che một phần người ngồi (nhãn và chat vẫn vẽ đè lên nên vẫn thấy).
+  const uc = Math.abs(cx);
+  if (uc < ROOF_STRIP_IN || uc > ROOF_STRIP_OUT || cy < roofYAt(uc) - CAM_ROOF_MARGIN) return { x: cx, y: cy, z: cz };
+  let tHit = 1;
+  for (const side of [-1, 1]) {
+    const u0 = side * px, du = side * cx - u0; // khoảng cách tới lối đi phía dãy này, theo t
+    let ta = 0, tb = 1;
+    if (Math.abs(du) < 1e-9) {
+      if (u0 < ROOF_STRIP_IN || u0 > ROOF_STRIP_OUT) continue;
+    } else {
+      const t1 = (ROOF_STRIP_IN - u0) / du, t2 = (ROOF_STRIP_OUT - u0) / du;
+      ta = Math.max(0, Math.min(t1, t2)); tb = Math.min(1, Math.max(t1, t2));
+      if (ta >= tb) continue;
+    }
+    // f(t) = độ cao trên đoạn − (mặt dưới mái − khoảng hở): tuyến tính theo t trong dải mái
+    const f = (t: number) => py + (cy - py) * t - (roofYAt(u0 + du * t) - CAM_ROOF_MARGIN);
+    const fa = f(ta), fb = f(tb);
+    // Chỉ khi đoạn đi từ dưới mái lên trên mái (xuyên qua mái). Vào dải mái khi đã ở trên mái (camera trên lối đi,
+    // cao hơn mép mái, nhìn về phía nhân vật) thì mái nằm sau lưng camera, không che gì.
+    if (fa < 0 && fb >= 0) tHit = Math.min(tHit, ta + ((tb - ta) * -fa) / (fb - fa));
+  }
+  if (tHit >= 1) return { x: cx, y: cy, z: cz };
+  const len = Math.hypot(cx - px, cy - py, cz - pz);
+  const t = Math.max(0, tHit - CAM_ROOF_BACKOFF / Math.max(len, 1e-6));
+  return { x: px + (cx - px) * t, y: py + (cy - py) * t, z: pz + (cz - pz) * t };
+}
+
 /** Nhãn tên dạng sprite (labels.ts): cao 0.42 m; tâm nhãn người đứng ở 2.25 m. */
 export const LABEL_H = 0.42;
 export const LABEL_Y = 2.25;

@@ -171,8 +171,8 @@ let lastCorrectT = 0;
 const MOVE_KEYS = ["w", "s", "a", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"];
 
 function setSitting(v: boolean) {
-  // Vừa ngồi xuống: camera ra sau lưng người bán, nhìn qua vai ra lối đi (thấy khách qua lại).
-  // Sau đó kéo để xoay / cuộn để zoom như khi đứng; đứng dậy thì giữ nguyên hướng camera.
+  // Vừa ngồi xuống: camera ra lối đi nhìn vào người bán (thấy mình, quầy và biển tên).
+  // Sau đó kéo để xoay (vd. ra sau lưng nhìn ra lối đi) / cuộn để zoom như khi đứng; đứng dậy thì giữ nguyên hướng.
   if (v && !sitting) camYaw = seatedCamYaw(my.x);
   sitting = v;
   if (me) avatars.setPose(me, v ? POSE_SIT : POSE_STAND, seatYawForX(my.x));
@@ -953,7 +953,7 @@ function frame(now: number) {
   } else {
     // Đứng hay ngồi trong sạp đều dùng camera đi theo này: kéo để xoay quanh nhân vật, cuộn để zoom.
     zoom = zoomStep(zoom, zoomTarget, dt);
-    const cam = followCamOffset(zoom);
+    const cam = followCamOffset(zoom, sitting);
     const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
     const target = camPos.set(my.x - fx * cam.back, cam.height, my.z - fz * cam.back);
     camera.position.lerp(target, 1 - Math.exp(-8 * dt));

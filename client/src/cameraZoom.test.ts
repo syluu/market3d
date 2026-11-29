@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  CAM_MIN_HEIGHT, ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN, clampZoom, followCamOffset, parseZoom, pinchZoom, wheelZoom, zoomStep,
+  CAM_MIN_HEIGHT, SEATED_CAM_MIN_HEIGHT, ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN, clampZoom, followCamOffset, parseZoom, pinchZoom, wheelZoom, zoomStep,
 } from "./cameraZoom.ts";
 import { FOLLOW_CAM } from "./stallLayout.ts";
 
@@ -40,6 +40,13 @@ describe("zoom camera", () => {
       expect(o.back).toBeGreaterThan(3);
       expect(Math.hypot(o.back, o.height)).toBeLessThan(20);
     }
+  });
+
+  it("đang ngồi trong sạp: camera không thấp hơn 2.6 m (nhìn qua kệ sau), mặc định vẫn như khi đứng", () => {
+    expect(followCamOffset(ZOOM_MIN, true).height).toBe(SEATED_CAM_MIN_HEIGHT);
+    expect(followCamOffset(ZOOM_MIN, true).back).toBe(followCamOffset(ZOOM_MIN).back);
+    expect(followCamOffset(1, true)).toEqual(followCamOffset(1));
+    expect(followCamOffset(ZOOM_MAX, true)).toEqual(followCamOffset(ZOOM_MAX));
   });
 
   it("clampZoom / parseZoom: số hỏng hoặc thiếu → mặc định, ngoài khoảng → kẹp", () => {

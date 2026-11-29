@@ -12,6 +12,12 @@ export const ZOOM_MAX = 1.8;
 export const ZOOM_DEFAULT = 1;
 /** Camera không xuống thấp hơn chừng này (m): luôn ở trên đầu người đứng, không chạm đất. */
 export const CAM_MIN_HEIGHT = 1.6;
+/**
+ * Người bán đang ngồi: camera không thấp hơn 2.6 m. Xoay ra sau lưng mà zoom gần thì camera thấp sẽ nhìn thẳng vào
+ * kệ hàng sau (cao 1.6 m) và không thấy gì; từ 2.6 m nhìn qua được kệ, thấy người ngồi và lối đi.
+ * Vẫn thấp hơn mép dưới biển tên (≈ 2.93 m), nên nhìn từ lối đi vào không bị biển che.
+ */
+export const SEATED_CAM_MIN_HEIGHT = 2.6;
 export const ZOOM_STORAGE_KEY = "cho3d-cam-zoom";
 
 /** Một nấc cuộn chuột (100 px) đổi zoom ≈ 13 %. */
@@ -33,10 +39,10 @@ export function pinchZoom(startZoom: number, startDist: number, dist: number): n
   return clampZoom((startZoom * startDist) / dist);
 }
 
-/** Khoảng lùi và độ cao camera đi theo ở mức zoom này. */
-export function followCamOffset(zoom: number): { back: number; height: number } {
+/** Khoảng lùi và độ cao camera đi theo ở mức zoom này (seated: người bán đang ngồi trong sạp). */
+export function followCamOffset(zoom: number, seated = false): { back: number; height: number } {
   const z = clampZoom(zoom);
-  return { back: FOLLOW_CAM.back * z, height: Math.max(CAM_MIN_HEIGHT, FOLLOW_CAM.height * z) };
+  return { back: FOLLOW_CAM.back * z, height: Math.max(seated ? SEATED_CAM_MIN_HEIGHT : CAM_MIN_HEIGHT, FOLLOW_CAM.height * z) };
 }
 
 /** Zoom hiện tại tiến dần tới đích (mượt, không phụ thuộc FPS). */

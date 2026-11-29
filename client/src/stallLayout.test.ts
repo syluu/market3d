@@ -105,9 +105,10 @@ describe("nhãn người bán ngồi trong sạp không che biển tên", () => 
     }
     // Người bán tự ngồi: camera đi theo xoay quanh ghế, mọi hướng.
     const seat = seatPosition(s.slot);
+    const sc = followCamOffset(zoom, true);
     for (let k = 0; k < 48; k++) {
-      const cx = seat.x - Math.sin((k / 48) * Math.PI * 2) * cam.back;
-      if (s.side * (cx - sx) < 0) yield { cx, cy: cam.height, zoom, dist: Math.abs(cx - sx) };
+      const cx = seat.x - Math.sin((k / 48) * Math.PI * 2) * sc.back;
+      if (s.side * (cx - sx) < 0) yield { cx, cy: sc.height, zoom, dist: Math.abs(cx - sx) };
     }
     }
   }
@@ -169,14 +170,22 @@ describe("nhãn người bán ngồi trong sạp không che biển tên", () => 
     expect(SEATED_LABEL_Y - LABEL_H / 2).toBeGreaterThan(1.72); // đỉnh đầu người ngồi ≈ 1.72 m
   });
 
-  it("vừa ngồi: camera sau lưng người ngồi (ngoài vách sau sạp), nhìn ra lối đi", () => {
+  it("vừa ngồi: camera ở lối đi nhìn vào người ngồi; nhãn ở (gần như) ngay trên đầu ở mọi mức zoom", () => {
     for (const s of [A, B]) {
       const seat = seatPosition(s.slot);
       const yaw = seatedCamYaw(seat.x);
-      expect(Math.sign(Math.sin(yaw))).toBe(-s.side); // hướng nhìn về lối đi (x = 0)
+      expect(Math.sign(Math.sin(yaw))).toBe(s.side); // nhìn từ lối đi vào trong sạp
       expect(Math.abs(Math.cos(yaw))).toBeLessThan(1e-9);
-      const cx = seat.x - Math.sin(yaw) * FOLLOW_CAM.back;
-      expect(Math.abs(cx)).toBeGreaterThan(Math.abs(seat.x)); // camera ở phía sau ghế
+      for (const zoom of ZOOMS) {
+        const cam = followCamOffset(zoom, true);
+        const cx = seat.x - Math.sin(yaw) * cam.back;
+        expect(Math.abs(cx)).toBeLessThan(Math.abs(seat.x)); // camera ở phía lối đi
+        // zoom mặc định hoặc gần: ngay trên đầu; zoom xa (camera cao) thì hạ xuống chút ít để nằm dưới mép biển
+        const y = seatedLabelY(SEATED_LABEL_Y, cx, cam.height, seat.x);
+        if (zoom < 1) expect(y).toBe(SEATED_LABEL_Y);
+        expect(y).toBeLessThanOrEqual(SEATED_LABEL_Y);
+        expect(y).toBeGreaterThan(1.7); // tâm nhãn không thấp hơn đỉnh đầu người ngồi (≈ 1.72 m)
+      }
     }
   });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ATLAS_H, ATLAS_W, SCROLL_RECTS, TITLE_RECT, rectUv } from "./gateTexture.ts";
+import { ATLAS_H, ATLAS_W, SCROLL_RECTS, SCROLL_SIZE, TITLE_RECT, rectUv } from "./gateTexture.ts";
 
 describe("atlas cổng chào", () => {
   it("các vùng nằm trong atlas, không chồng nhau", () => {
@@ -16,6 +16,10 @@ describe("atlas cổng chào", () => {
     expect(t.u0).toBe(0);
     expect(t.u1).toBe(1);
     expect(t.v1).toBe(1); // bảng tên ở mép trên canvas
-    expect(t.v0).toBeCloseTo(1 - 150 / 560);
+    expect(t.v0).toBeCloseTo(1 - 150 / 280);
+  });
+  it("câu đối vẽ xoay ngang: vùng atlas = kích thước câu đối đổi chiều; atlas nhỏ hơn một nửa so với trước (1536 × 840)", () => {
+    for (const r of SCROLL_RECTS) { expect(r.w).toBe(SCROLL_SIZE.h); expect(r.h).toBe(SCROLL_SIZE.w); }
+    expect(ATLAS_W * ATLAS_H).toBeLessThanOrEqual((1536 * 840) / 2);
   });
 });

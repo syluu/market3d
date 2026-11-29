@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { GATE_Z } from "../../shared/config.ts";
 import type { GateTheme, PublicSettings } from "../../shared/settings.ts";
-import { SCROLL_RECTS, TITLE_RECT, gateTexture, rectUv } from "./gateTexture.ts";
+import { SCROLL_RECTS, SCROLL_SIZE, TITLE_RECT, gateTexture, rectUv } from "./gateTexture.ts";
+import { Parts, unit, type V3 } from "./meshParts.ts";
 
 /**
  * Cổng chào ở lối vào chợ (z = GATE_Z, phía z âm, sau chỗ xuất hiện), 4 chủ đề do admin chọn (shared/settings.ts).
@@ -18,53 +19,12 @@ import { SCROLL_RECTS, TITLE_RECT, gateTexture, rectUv } from "./gateTexture.ts"
  * Đổi chủ đề/tên chỉ dựng lại cổng (dispose cổng cũ), không đụng tới chợ.
  */
 
-type V3 = [number, number, number];
-
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
 const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
 const _c = new THREE.Color();
-
-// Khối đơn vị dùng chung khi dựng (bị gộp vào geometry của cổng, giải phóng ngay sau khi dựng).
-const unit = {
-  box: () => new THREE.BoxGeometry(1, 1, 1),
-  cyl: (seg = 8) => new THREE.CylinderGeometry(0.5, 0.5, 1, seg),
-  cone: (seg = 7) => new THREE.ConeGeometry(0.5, 1, seg),
-  ico: (detail = 0) => new THREE.IcosahedronGeometry(0.5, detail),
-};
-
-/** Gom nhiều khối, mỗi khối một màu (màu đỉnh), thành một geometry → một draw call. */
-class Parts {
-  private list: THREE.BufferGeometry[] = [];
-  /** Thêm geo (bị dispose sau khi chép) với màu, vị trí, góc xoay (Euler XYZ), tỉ lệ. */
-  add(geo: THREE.BufferGeometry, color: number, p: V3 = [0, 0, 0], r: V3 = [0, 0, 0], s: V3 = [1, 1, 1]): this {
-    const g = geo.index ? geo.toNonIndexed() : geo.clone();
-    geo.dispose();
-    for (const k of Object.keys(g.attributes)) if (k !== "position" && k !== "normal") g.deleteAttribute(k);
-    const n = g.attributes.position.count;
-    _c.setHex(color);
-    const col = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) { col[i * 3] = _c.r; col[i * 3 + 1] = _c.g; col[i * 3 + 2] = _c.b; }
-    g.setAttribute("color", new THREE.BufferAttribute(col, 3));
-    _e.set(r[0], r[1], r[2]);
-    g.applyMatrix4(_m.compose(_p.set(...p), _q.setFromEuler(_e), _s.set(...s)));
-    this.list.push(g);
-    return this;
-  }
-  box(color: number, p: V3, s: V3, r: V3 = [0, 0, 0]) { return this.add(unit.box(), color, p, r, s); }
-  get empty() { return this.list.length === 0; }
-  /** Gộp thành một geometry (null nếu rỗng). Các phần con được giải phóng. */
-  build(): THREE.BufferGeometry | null {
-    if (!this.list.length) return null;
-    const g = mergeGeometries(this.list)!;
-    for (const x of this.list) x.dispose();
-    this.list = [];
-    g.computeBoundingSphere();
-    return g;
-  }
-}
 
 /** Ngôi sao 5 cánh dày `depth`, mặt quay theo trục z, tâm ở gốc. */
 function starGeo(rOut: number, depth: number, rIn = rOut * 0.45): THREE.BufferGeometry {
@@ -98,7 +58,7 @@ const BEAM_W = 2 * PX + PW + 0.5;
 /** Bảng tên trên xà (cả hai mặt). */
 const SIGN_W = 10.4, SIGN_H = SIGN_W * (TITLE_RECT.h / TITLE_RECT.w);
 /** Câu đối trên mặt cột (cả hai mặt cổng). */
-const SCROLL_W = 0.86, SCROLL_H = SCROLL_W * (SCROLL_RECTS[0].h / SCROLL_RECTS[0].w), SCROLL_Y = 3.0;
+const SCROLL_W = 0.86, SCROLL_H = SCROLL_W * (SCROLL_SIZE.h / SCROLL_SIZE.w), SCROLL_Y = 3.0;
 
 interface Palette { base: number; pillar: number; trim: number; beam: number; cap: number }
 
@@ -477,10 +437,13 @@ const DESIGNS: Record<GateTheme, (d: Design) => void> = {
 // ---------- Bảng tên + câu đối (1 mesh) ----------
 function signGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  const quad = (w: number, h: number, uv: ReturnType<typeof rectUv>, x: number, y: number, z: number, faceOut: boolean) => {
+  /** rotated: vùng atlas vẽ xoay ngang (câu đối) → đỉnh quad lấy mép trái vùng, cạnh trái quad lấy mép dưới vùng. */
+  const quad = (w: number, h: number, uv: ReturnType<typeof rectUv>, x: number, y: number, z: number, faceOut: boolean, rotated = false) => {
     const g = new THREE.PlaneGeometry(w, h);
     const a = g.attributes.uv as THREE.BufferAttribute;
-    a.setXY(0, uv.u0, uv.v1); a.setXY(1, uv.u1, uv.v1); a.setXY(2, uv.u0, uv.v0); a.setXY(3, uv.u1, uv.v0);
+    // Thứ tự đỉnh PlaneGeometry: trên-trái, trên-phải, dưới-trái, dưới-phải.
+    if (rotated) { a.setXY(0, uv.u0, uv.v0); a.setXY(1, uv.u0, uv.v1); a.setXY(2, uv.u1, uv.v0); a.setXY(3, uv.u1, uv.v1); }
+    else { a.setXY(0, uv.u0, uv.v1); a.setXY(1, uv.u1, uv.v1); a.setXY(2, uv.u0, uv.v0); a.setXY(3, uv.u1, uv.v0); }
     if (faceOut) g.rotateY(Math.PI); // mặt quay ra ngoài cổng (−z)
     g.translate(x, y, z);
     parts.push(g);
@@ -492,10 +455,10 @@ function signGeometry(): THREE.BufferGeometry {
   const [a, b] = SCROLL_RECTS.map(rectUv);
   const zs = PW / 2 + 0.02;
   // Câu đối A luôn ở bên trái người nhìn: trong chợ nhìn ra (−z) thì trái là x âm; ngoài nhìn vào (+z) thì trái là x dương.
-  quad(SCROLL_W, SCROLL_H, a, -PX, SCROLL_Y, zs, false);
-  quad(SCROLL_W, SCROLL_H, b, PX, SCROLL_Y, zs, false);
-  quad(SCROLL_W, SCROLL_H, a, PX, SCROLL_Y, -zs, true);
-  quad(SCROLL_W, SCROLL_H, b, -PX, SCROLL_Y, -zs, true);
+  quad(SCROLL_W, SCROLL_H, a, -PX, SCROLL_Y, zs, false, true);
+  quad(SCROLL_W, SCROLL_H, b, PX, SCROLL_Y, zs, false, true);
+  quad(SCROLL_W, SCROLL_H, a, PX, SCROLL_Y, -zs, true, true);
+  quad(SCROLL_W, SCROLL_H, b, -PX, SCROLL_Y, -zs, true, true);
   const g = mergeGeometries(parts)!;
   for (const p of parts) p.dispose();
   return g;

@@ -6,16 +6,20 @@ import type { GateTheme } from "../../shared/settings.ts";
  * Bảng tên và câu đối nằm chung một mesh, nên mọi chữ của cổng chỉ tốn 1 draw call.
  *
  *   ┌──────────────── 1024 × 150 (bảng tên, tỉ lệ 6.83 : 1) ────────────────┐
- *   ├─ 110 × 384 ─┬─ 110 × 384 ─┬── (trống) ──────────────────────────────────┤
- *   │  câu đối A  │  câu đối B  │
+ *   ├── câu đối A (384 × 110, xoay ngang) ──┬── câu đối B (xoay ngang) ──┬ (trống) ┤
  *
- * Mọi số đo ở trên nhân với K (1.5) khi vẽ để chữ nét hơn: canvas 1536 × 840 ≈ 6.9 MB trên GPU (kể cả mipmap).
+ * Câu đối là dải dọc 110 × 384 nhưng được vẽ XOAY NGANG trong atlas (gate.ts xoay lại UV), nên atlas chỉ cao 280 thay vì
+ * 560. Mọi số đo nhân với K (1.5) khi vẽ để chữ nét hơn: canvas 1536 × 420 ≈ 3.4 MB trên GPU kể cả mipmap
+ * (trước đây 1536 × 840 ≈ 6.9 MB, phần lớn để trống).
  */
 const K = 1.5;
-export const ATLAS_W = 1024 * K, ATLAS_H = 560 * K;
+export const ATLAS_W = 1024 * K, ATLAS_H = 280 * K;
 /** Vùng trên atlas theo pixel (chưa nhân K): x, y, w, h. */
 export const TITLE_RECT = { x: 0, y: 0, w: 1024, h: 150 } as const;
-export const SCROLL_RECTS = [{ x: 0, y: 165, w: 110, h: 384 }, { x: 125, y: 165, w: 110, h: 384 }] as const;
+/** Kích thước một câu đối khi dựng (dọc): rộng × cao. */
+export const SCROLL_SIZE = { w: 110, h: 384 } as const;
+/** Vùng câu đối trên atlas (đã xoay ngang: w = SCROLL_SIZE.h, h = SCROLL_SIZE.w). */
+export const SCROLL_RECTS = [{ x: 0, y: 165, w: 384, h: 110 }, { x: 400, y: 165, w: 384, h: 110 }] as const;
 
 interface ThemeStyle {
   bg: [string, string];
@@ -173,9 +177,12 @@ export function gateTexture(theme: GateTheme, title: string): THREE.CanvasTextur
   const sub = st.subtitle.split("").join(String.fromCharCode(8202)); // giãn chữ bằng hair space
   g.fillText(sub, T.x + T.w / 2, T.y + T.h * 0.8);
 
-  // ---- Câu đối dọc: mỗi chữ một dòng ----
+  // ---- Câu đối dọc: mỗi chữ một dòng; vẽ trong hệ toạ độ xoay −90° (đầu câu đối ở mép trái vùng atlas) ----
   SCROLL_RECTS.forEach((r, i) => {
-    const x = r.x * K, y = r.y * K, w = r.w * K, h = r.h * K;
+    g.save();
+    g.translate(r.x * K, (r.y + r.h) * K);
+    g.rotate(-Math.PI / 2);
+    const x = 0, y = 0, w = SCROLL_SIZE.w * K, h = SCROLL_SIZE.h * K;
     g.fillStyle = st.scrollBg;
     g.fillRect(x, y, w, h);
     g.lineWidth = 5 * K;
@@ -189,6 +196,7 @@ export function gateTexture(theme: GateTheme, title: string): THREE.CanvasTextur
       fitFont(g, word, Math.min(40 * K, lineH * 0.7), w - 24 * K, 12 * K);
       g.fillText(word, x + w / 2, y0 + k * lineH);
     });
+    g.restore();
   });
 
   const t = new THREE.CanvasTexture(c);

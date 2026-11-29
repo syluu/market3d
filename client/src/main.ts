@@ -17,7 +17,8 @@ import { stockOf } from "./stockCache.ts";
 import { StallDetailCache } from "./stallData.ts";
 import { BannerManager } from "./banners.ts";
 import { CounterCards } from "./counterCards.ts";
-import { FOLLOW_CAM, SEATED_LABEL_Y, seatedCamYaw, seatedLabelY } from "./stallLayout.ts";
+import { SEATED_LABEL_Y, seatedCamYaw, seatedLabelY } from "./stallLayout.ts";
+import { ZOOM_STORAGE_KEY, followCamOffset, parseZoom, pinchZoom, wheelZoom, zoomStep } from "./cameraZoom.ts";
 import { onUiLockChange, uiLocked } from "./uiLock.ts";
 import { SIT_RANGE, counterFrontMid, seatYawForX } from "../../shared/seat.ts";
 import { SellerSeats, seatPlan, sellerLabel } from "./sellerSeats.ts";
@@ -645,15 +646,60 @@ $("chatForm").addEventListener("submit", (e) => {
   input.blur();
 });
 
-// Kéo để xoay camera, chạm/nhấp để đi tới điểm đó.
+// Kéo để xoay camera, cuộn chuột / chụm hai ngón để zoom, chạm/nhấp để đi tới điểm đó.
 let camYaw = 0;
 let moveTarget: { x: number; z: number } | null = null;
 let drag: { x: number; y: number; moved: number } | null = null;
 const raycaster = new THREE.Raycaster();
 const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const canvas = renderer.domElement;
-canvas.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, y: e.clientY, moved: 0 }; canvas.setPointerCapture(e.pointerId); });
+
+/** Zoom đích (cuộn / chụm đặt) và zoom đang dùng (tiến dần tới đích mỗi khung hình). Nhớ qua các lần vào chợ. */
+let zoomTarget = (() => { try { return parseZoom(localStorage.getItem(ZOOM_STORAGE_KEY)); } catch { return parseZoom(null); } })();
+let zoom = zoomTarget;
+let zoomSaveTimer = 0;
+function setZoomTarget(z: number) {
+  zoomTarget = z;
+  clearTimeout(zoomSaveTimer);
+  zoomSaveTimer = window.setTimeout(() => {
+    try { localStorage.setItem(ZOOM_STORAGE_KEY, zoomTarget.toFixed(3)); } catch { /* chế độ riêng tư */ }
+  }, 400);
+}
+// Chỉ nghe trên canvas: cuộn trong khung chat, popup, bảng chọn vẫn cuộn như thường.
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault(); // không cuộn/phóng to trang (ctrl + cuộn = chụm trên bàn di chuột)
+  if (customizing || uiLocked()) return;
+  setZoomTarget(wheelZoom(zoomTarget, e.deltaY, e.deltaMode));
+}, { passive: false });
+
+/** Các ngón/chuột đang nhấn trên canvas; hai ngón = chụm để zoom (không xoay, không tính là chạm). */
+const touches = new Map<number, { x: number; y: number }>();
+let pinch: { dist: number; zoom: number } | null = null;
+const touchDist = () => { const [a, b] = [...touches.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+canvas.addEventListener("pointerdown", (e) => {
+  touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  canvas.setPointerCapture(e.pointerId);
+  if (touches.size === 2 && !customizing) {
+    pinch = { dist: touchDist(), zoom: zoomTarget };
+    if (drag) drag.moved = Infinity; // nhấc ngón ra sau khi chụm không phải là chạm
+    return;
+  }
+  if (touches.size === 1) drag = { x: e.clientX, y: e.clientY, moved: 0 };
+});
+const endTouch = (e: PointerEvent) => {
+  touches.delete(e.pointerId);
+  if (touches.size < 2) pinch = null;
+  // Nhấc một trong hai ngón: ngón còn lại kéo tiếp từ chỗ nó đang đứng (camera không giật).
+  const rest = touches.size === 1 ? [...touches.values()][0] : null;
+  if (rest && drag) { drag.x = rest.x; drag.y = rest.y; }
+};
+canvas.addEventListener("pointercancel", (e) => { endTouch(e); if (touches.size === 0) drag = null; });
 canvas.addEventListener("pointermove", (e) => {
+  if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch && touches.size >= 2) {
+    if (!uiLocked()) setZoomTarget(pinchZoom(pinch.zoom, pinch.dist, touchDist()));
+    return;
+  }
   if (!drag) return;
   const dx = e.clientX - drag.x;
   // Tính cả chiều dọc: vuốt dọc không phải là chạm (không đi tới đó, người bán đang ngồi không bị đứng dậy).
@@ -666,6 +712,8 @@ canvas.addEventListener("pointermove", (e) => {
   }
 });
 canvas.addEventListener("pointerup", (e) => {
+  endTouch(e);
+  if (touches.size > 0) return; // còn ngón khác đang nhấn (vừa chụm): chưa kết thúc
   if (drag && drag.moved <= 6 && !customizing) {
     // Bấm/chạm (không kéo) vào bảng menu hoặc món trên quầy: mở popup, không đi tới đó.
     const pick = pickAt(e.clientX, e.clientY);
@@ -771,6 +819,9 @@ const perf = { fps: 0, frameP95: 0, drawCalls: 0, triangles: 0, ping: NaN, playe
   /** Hướng camera (rad); gán để xoay camera như khi kéo chuột. */
   get camYaw() { return camYaw; },
   set camYaw(v: number) { camYaw = v; },
+  /** Mức zoom camera (1 = mặc định); gán như khi cuộn chuột. */
+  get zoom() { return zoomTarget; },
+  set zoom(v: number) { setZoomTarget(wheelZoom(v, 0)); },
   get myStall() { return myStall; },
   /** presence đã đồng bộ: { "id sạp": 1 | 2 } */
   get presence() { return room ? Object.fromEntries(room.state.presence.entries()) : {}; },
@@ -899,9 +950,11 @@ function frame(now: number) {
     lookAt.set(my.x - fz * side, narrow ? 0.35 : 1.0, my.z + fx * side);
     camera.lookAt(lookAt);
   } else {
-    // Đứng hay ngồi trong sạp đều dùng camera đi theo này: kéo để xoay quanh nhân vật.
+    // Đứng hay ngồi trong sạp đều dùng camera đi theo này: kéo để xoay quanh nhân vật, cuộn để zoom.
+    zoom = zoomStep(zoom, zoomTarget, dt);
+    const cam = followCamOffset(zoom);
     const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
-    const target = camPos.set(my.x - fx * FOLLOW_CAM.back, FOLLOW_CAM.height, my.z - fz * FOLLOW_CAM.back);
+    const target = camPos.set(my.x - fx * cam.back, cam.height, my.z - fz * cam.back);
     camera.position.lerp(target, 1 - Math.exp(-8 * dt));
     lookAt.set(my.x + fx * 3, 1.3, my.z + fz * 3);
     camera.lookAt(lookAt);

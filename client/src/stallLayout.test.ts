@@ -3,6 +3,7 @@ import { BOUNDS } from "../../shared/config.ts";
 import { seatPosition } from "../../shared/seat.ts";
 import { slotPosition } from "../../shared/catalog.ts";
 import { STALL_W, stallFront } from "./counterLayout.ts";
+import { CAM_MIN_HEIGHT, ZOOM_MAX, ZOOM_MIN, followCamOffset } from "./cameraZoom.ts";
 import {
   AWAY_SIGN_Y, BULB_R, FLAP_H, FLAP_Y, FOLLOW_CAM, LABEL_H, LABEL_MIN_Y, LANTERN_R, ROOF_FRONT_Y, SEATED_LABEL_Y,
   LABEL_MAX_Y, LABEL_Y, SIGN_BOTTOM, SIGN_LABEL_GAP, SIGN_TOP, SIGN_W, SIGN_Y, bubbleYAbove, bulbPositions, flapX,
@@ -38,12 +39,28 @@ describe("biển tên trên mép trước mái", () => {
   });
 
   it("mọi vật ở phía lối đi so với mặt biển (diềm, dây đèn, lồng đèn, cột) đều thấp hơn mép dưới biển", () => {
-    // Camera luôn cao hơn mép dưới biển, nên vật thấp hơn mép dưới chiếu lên mặt biển càng thấp hơn → không che chữ.
+    // Camera mặc định cao hơn mép dưới biển, nên vật thấp hơn mép dưới chiếu lên mặt biển càng thấp hơn → không che chữ.
+    // (Zoom gần, camera thấp hơn biển: xem test bên dưới.)
     expect(FOLLOW_CAM.height).toBeGreaterThan(SIGN_TOP);
     for (const s of [A, B]) {
       for (const o of occluders(s)) {
         if (!aisleSide(o.x, s, signX(s))) continue;
         expect(o.top, o.name).toBeLessThan(SIGN_BOTTOM);
+      }
+    }
+  });
+
+  it("zoom gần (camera thấp hơn biển, nhìn lên): vật ở phía lối đi vẫn không che biển", () => {
+    for (const s of [A, B]) {
+      const sx = signX(s);
+      for (const cy of [CAM_MIN_HEIGHT, followCamOffset(ZOOM_MIN).height, 2.5, 3]) {
+        for (let d = 1; d <= 20; d += 0.25) {
+          const cx = sx - s.side * d;
+          for (const o of occluders(s)) {
+            if (!aisleSide(o.x, s, sx)) continue;
+            expect(heightOnSignPlane(cx, cy, o.x, o.top, sx), o.name).toBeLessThan(SIGN_BOTTOM);
+          }
+        }
       }
     }
   });
@@ -59,33 +76,39 @@ describe("biển tên trên mép trước mái", () => {
   });
 });
 
+/** Mức zoom camera để quét: gần nhất, vài mức giữa, xa nhất. */
+const ZOOMS = [ZOOM_MIN, 0.6, 0.75, 0.9, 1, 1.25, 1.5, ZOOM_MAX];
+
 describe("nhãn người bán ngồi trong sạp không che biển tên", () => {
   const deg = (d: number) => (d * Math.PI) / 180;
   /**
-   * Camera đi theo: người chơi ở mọi chỗ trong lối đi (gần sạp ±12 m), quay mọi hướng. Chỉ giữ góc nhìn mà biển
+   * Camera đi theo: người chơi ở mọi chỗ trong lối đi (gần sạp ±12 m), quay mọi hướng, ở mọi mức zoom. Chỉ giữ góc nhìn mà biển
    * nằm trong khung hình (lệch hướng nhìn ≤ 36°) và chữ còn đọc được (nhìn xiên ≤ 60° so với pháp tuyến biển).
    */
   function* followCams(s: typeof A) {
     const sx = signX(s);
+    for (const zoom of ZOOMS) {
+    const cam = followCamOffset(zoom);
     for (let px = BOUNDS.minX; px <= BOUNDS.maxX + 1e-9; px += 0.4) {
       for (let dz = -12; dz <= 12; dz += 1) {
         for (let k = 0; k < 48; k++) {
           const yaw = (k / 48) * Math.PI * 2;
           const fx = Math.sin(yaw), fz = Math.cos(yaw);
-          const cx = px - fx * FOLLOW_CAM.back, cdz = dz - fz * FOLLOW_CAM.back, cy = FOLLOW_CAM.height;
+          const cx = px - fx * cam.back, cdz = dz - fz * cam.back, cy = cam.height;
           if (s.side * (cx - sx) >= 0) continue; // camera sau mặt biển
           const vx = sx - cx, vz = -cdz;
           if ((fx * vx + fz * vz) / Math.hypot(vx, vz) < Math.cos(deg(36))) continue;
           if (Math.abs(vx) / Math.hypot(vx, cy - SIGN_Y, cdz) < Math.cos(deg(60))) continue;
-          yield { cx, cy, dist: Math.hypot(vx, vz) };
+          yield { cx, cy, zoom, dist: Math.hypot(vx, vz) };
         }
       }
     }
     // Người bán tự ngồi: camera đi theo xoay quanh ghế, mọi hướng.
     const seat = seatPosition(s.slot);
     for (let k = 0; k < 48; k++) {
-      const cx = seat.x - Math.sin((k / 48) * Math.PI * 2) * FOLLOW_CAM.back;
-      if (s.side * (cx - sx) < 0) yield { cx, cy: FOLLOW_CAM.height, dist: Math.abs(cx - sx) };
+      const cx = seat.x - Math.sin((k / 48) * Math.PI * 2) * cam.back;
+      if (s.side * (cx - sx) < 0) yield { cx, cy: cam.height, zoom, dist: Math.abs(cx - sx) };
+    }
     }
   }
 
@@ -94,13 +117,14 @@ describe("nhãn người bán ngồi trong sạp không che biển tên", () => 
       const seat = seatPosition(s.slot);
       const sx = signX(s);
       for (const base of [SEATED_LABEL_Y, AWAY_SIGN_Y]) {
-        let n = 0, moved = 0, overlap = 0;
+        let n = 0, n1 = 0, moved1 = 0, raised = 0, overlap = 0;
         const bad: unknown[] = [];
         for (const c of followCams(s)) {
           n++;
           const y = seatedLabelY(base, c.cx, c.cy, seat.x);
           expect(Number.isFinite(y)).toBe(true);
-          if (y !== base) moved++;
+          if (c.zoom <= 1) { n1++; if (y !== base) moved1++; }
+          if (y > base) raised++;
           const top = heightOnSignPlane(c.cx, c.cy, seat.x, y + LABEL_H / 2, sx);
           const bottom = heightOnSignPlane(c.cx, c.cy, seat.x, y - LABEL_H / 2, sx);
           const under = top <= SIGN_BOTTOM - SIGN_LABEL_GAP + 1e-9, over = bottom >= SIGN_TOP + SIGN_LABEL_GAP - 1e-9;
@@ -110,7 +134,10 @@ describe("nhãn người bán ngồi trong sạp không che biển tên", () => 
         }
         expect(bad.slice(0, 3)).toEqual([]);
         expect(n).toBeGreaterThan(1000);
-        expect(moved / n).toBeLessThan(0.05); // chỉ dời ở vài góc rất gần, rất chếch
+        // Zoom mặc định hoặc gần hơn: chỉ dời ở vài góc rất gần, rất chếch. Zoom xa (camera cao) thì nhãn người ngồi
+        // hay được hạ xuống một chút (vẫn trên mặt quầy); nâng lên trên biển thì luôn hiếm.
+        expect(moved1 / n1).toBeLessThan(0.05);
+        expect(raised / n).toBeLessThan(0.03);
         expect(overlap / n).toBeLessThan(0.005); // đè lên biển chỉ khi camera sát mặt biển
       }
     }

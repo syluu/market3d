@@ -17,7 +17,8 @@ Khi đã cấu hình Supabase (`SUPABASE_URL` + `DATABASE_URL`), **phải đăng
 
 **Test:** `npm run test:db` (một lần, cần Docker — Postgres 16 ở cổng 54329) rồi `npm test`. Dev với DB local: `DATABASE_URL=postgres://postgres:test@localhost:54329/postgres npm run db:seed` để có 24 sạp mẫu.
 
-- **WASD / phím mũi tên**: đi · **chạm/nhấp mặt đất**: đi tới đó · **kéo**: xoay camera · **Enter**: chat với người đứng gần (≤ 14 m) · **bấm bảng MENU / món trên quầy**: xem hàng (≤ 8 m)
+- **WASD / phím mũi tên**: đi · **chạm/nhấp mặt đất**: đi tới đó · **kéo**: xoay camera · **cuộn chuột** (điện thoại: **chụm/mở hai ngón**): zoom gần/xa · **Enter**: chat với người đứng gần (≤ 14 m) · **bấm bảng MENU / món trên quầy**: xem hàng (≤ 8 m)
+- **Zoom camera:** từ sát sau vai (lùi ≈ 3.4 m, cao ≈ 2 m) tới nhìn rộng (lùi 13.5 m, cao ≈ 7.9 m); mặc định như trước (lùi 7.5 m, cao 4.4 m). Khoảng lùi và độ cao đổi cùng tỉ lệ nên góc nhìn xuống giữ nguyên; camera không bao giờ thấp hơn 1.6 m. Zoom chạy mượt tới mức mới, dùng được cả khi đứng lẫn khi ngồi trong sạp, và được nhớ trong `localStorage` (`cho3d-cam-zoom`). Chỉ cuộn trên khung cảnh mới zoom: cuộn trong khung chat, popup, bảng chọn vẫn như thường; popup/modal đang mở hoặc đang chọn trang phục thì cuộn không đổi zoom. Nhãn tên vẫn chỉ cho người cách mình ≤ 22 m, nhân vật vẫn theo AOI của server (≤ 26 m), nên zoom xa không tốn thêm gì (người ở xa hơn hiện như trước, không có nhãn).
 - Bảng **Độ mượt** góc phải: FPS, frame time p95, draw calls, tam giác, ping, số người, băng thông vào. Nút **Chất lượng** đổi Cao/Thấp (tự hạ khi FPS < 40 trong 3 giây).
 - `window.__perf` chứa các số đo này cho test tự động; `window.__game` cho biết trang phục server đang thấy.
 
@@ -165,7 +166,7 @@ Người bán đăng nhập Google bằng đúng email mà admin đã gán cho s
 
 ### Người bán trong chợ
 
-- **Ngồi vào sạp:** người bán đứng cách mép trước quầy sạp mình ≤ 3 m thì thấy nút **Ngồi vào sạp (E)**. Bấm nút hoặc phím E: nhân vật ngồi lên ghế sau quầy, quay mặt ra lối đi; camera ra sau lưng người bán, nhìn qua vai ra lối đi (sạp không có vách sau, mái cao dần về phía sau nên vẫn thấy người ngồi). Đang ngồi, camera điều khiển y như khi đứng: kéo để xoay quanh nhân vật (nhìn khách xung quanh, nhìn lại sạp mình từ lối đi). Kéo (hay vuốt, kể cả vuốt dọc) không làm đứng dậy; bấm phím di chuyển, chạm/nhấp mặt đất hoặc E lần nữa mới đứng dậy ở mép lối đi trước sạp, và camera giữ nguyên hướng. Đang ngồi vẫn chat và bấm món trên quầy được.
+- **Ngồi vào sạp:** người bán đứng cách mép trước quầy sạp mình ≤ 3 m thì thấy nút **Ngồi vào sạp (E)**. Bấm nút hoặc phím E: nhân vật ngồi lên ghế sau quầy, quay mặt ra lối đi; camera ra sau lưng người bán, nhìn qua vai ra lối đi (sạp không có vách sau, mái cao dần về phía sau nên vẫn thấy người ngồi). Đang ngồi, camera điều khiển y như khi đứng: kéo để xoay quanh nhân vật (nhìn khách xung quanh, nhìn lại sạp mình từ lối đi), cuộn chuột / chụm hai ngón để zoom. Kéo (hay vuốt, kể cả vuốt dọc) không làm đứng dậy; bấm phím di chuyển, chạm/nhấp mặt đất hoặc E lần nữa mới đứng dậy ở mép lối đi trước sạp, và camera giữ nguyên hướng. Đang ngồi vẫn chat và bấm món trên quầy được.
 - **Server quyết định vị trí:** client chỉ gửi `sit`/`stand`. Server kiểm tra sạp có đúng của người gửi không (theo catalog mới nhất) và khoảng cách ≤ 3.5 m, rồi tự đặt ghế (ngoài vùng đi được) và gửi `correct` kèm tư thế. Khi đang ngồi, server bỏ qua `move`.
 - **Người khác thấy gì** (`presence`, gửi cho mọi người, vài byte mỗi lần đổi):
 

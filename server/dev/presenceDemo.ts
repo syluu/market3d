@@ -13,11 +13,18 @@
  *   DEMO_STALLS=12 GATE_THEME=tet GATE_TITLE="CHỢ TẾT" npm run demo:presence
  *   curl 'http://localhost:2567/api/demo/set?stalls=12&theme=christmas&title=CH%E1%BB%A2%203D'   → đổi lúc đang chạy
  * (sạp thêm vào lấy ô trống nhỏ nhất như admin "+ Thêm sạp"; mọi tab đang mở thấy thay đổi sau ~1 s, như admin sửa).
+ *
+ * Sân khấu: mặc định 4 slide ảnh giả (một ảnh cố ý lỗi 404), 6 giây mỗi slide; nhạc là file WAV do server này tạo
+ * (nhịp kick 124 BPM, có CORS; `cors=0` thì lấy bản ở cổng PORT + 1 không có CORS để thử đường dự phòng):
+ *   curl 'http://localhost:2567/api/demo/set?music=on'          → bật nhạc (startedAt = bây giờ); music=off để tắt
+ *   curl 'http://localhost:2567/api/demo/set?slides=0&seconds=4' → bỏ hết slide (màn hình chờ) / đổi số giây
+ *   curl 'http://localhost:2567/api/demo/set?music=on&cors=0&volume=0.5'
  */
+import { createServer } from "node:http";
 import { Client } from "@colyseus/sdk";
 import { ROOM_NAME, SELLER_PING_MS, SERVER_PORT, type Look } from "../../shared/config.ts";
 import { rowsForStalls, type Catalog, type CatalogStall, type CategoryId, type CounterItem } from "../../shared/catalog.ts";
-import { DEFAULT_SETTINGS, parseSettingsPatch } from "../../shared/settings.ts";
+import { DEFAULT_SETTINGS, parseSettingsPatch, type MarketSettings, type StageSlide } from "../../shared/settings.ts";
 import { apiFallbacks, publicRoutes } from "../api/public.ts";
 import { CatalogStore } from "../catalog.ts";
 import { startRoomServer } from "../test/roomServer.ts";
@@ -65,7 +72,18 @@ const envSettings = parseSettingsPatch({
   ...(process.env.GATE_TITLE ? { gateTitle: process.env.GATE_TITLE } : {}),
 });
 let stalls = demoStalls(Number(process.env.DEMO_STALLS ?? BASE_STALLS.length));
-let settings = { ...DEFAULT_SETTINGS, ...(envSettings.ok ? envSettings.value : {}) };
+const PORT = Number(process.env.PORT ?? SERVER_PORT);
+const ORIGIN = `http://localhost:${PORT}`;
+/** Slide giả: ảnh SVG 16:9 do route /api/demo-img vẽ (URL tuyệt đối http như admin dán link ngoài). */
+const demoSlides = (n: number): StageSlide[] => [
+  { image: `${ORIGIN}/api/demo-img/stage-iphone.webp`, title: "iPhone 15 Pro Max 256GB", caption: "Giá khởi điểm 18.900.000 ₫ · Sạp Chị Ba (A01)" },
+  { image: "", title: "Đêm nhạc cuối tuần", caption: "20:00 thứ Bảy tại sân khấu chợ — vào cửa tự do" },
+  { image: `${ORIGIN}/api/demo-img/stage-laptop.webp`, title: "Laptop gaming RTX", caption: "Đấu giá lúc 21:00 · bước giá 200.000 ₫" },
+  { image: `${ORIGIN}/api/demo-img/loi-404-stage.webp`, title: "Ảnh lỗi (thử)", caption: "Ảnh không tải được thì chỉ hiện chữ" },
+].slice(0, n);
+let settings: MarketSettings = {
+  ...DEFAULT_SETTINGS, stageSlides: demoSlides(4), stageSlideSeconds: 6, ...(envSettings.ok ? envSettings.value : {}),
+};
 const currentCatalog = (): Catalog => ({ rows: rowsForStalls(stalls), stalls, settings });
 
 /** Ảnh giả: SVG vuông (hoặc 2:1 cho banner) màu theo tên, kèm tên. Chỉ cho demo; "loi-404" trả 404. */
@@ -75,23 +93,48 @@ function demoImage(file: string): { type: string; body: string } | null {
   let h = 0;
   for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 360;
   const banner = name.startsWith("banner");
-  const [w, hgt] = banner ? [800, 400] : [400, 400];
+  const wide = name.startsWith("stage");
+  const [w, hgt] = banner ? [800, 400] : wide ? [1280, 720] : [400, 400];
   const body = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${hgt}" viewBox="0 0 ${w} ${hgt}">
 <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${h},70%,62%)"/><stop offset="1" stop-color="hsl(${(h + 50) % 360},70%,42%)"/></linearGradient></defs>
 <rect width="${w}" height="${hgt}" fill="url(#g)"/>
 <circle cx="${w / 2}" cy="${hgt * 0.42}" r="${hgt * 0.24}" fill="rgba(255,255,255,0.85)"/>
 <rect x="${w / 2 - hgt * 0.1}" y="${hgt * 0.3}" width="${hgt * 0.2}" height="${hgt * 0.24}" rx="12" fill="hsl(${h},60%,35%)"/>
-<text x="${w / 2}" y="${hgt * 0.86}" font-family="sans-serif" font-weight="700" font-size="${banner ? 64 : 44}" text-anchor="middle" fill="#fff">${banner ? "KHUYẾN MÃI" : name.toUpperCase()}</text>
+<text x="${w / 2}" y="${hgt * 0.86}" font-family="sans-serif" font-weight="700" font-size="${banner ? 64 : wide ? 96 : 44}" text-anchor="middle" fill="#fff">${banner ? "KHUYẾN MÃI" : name.toUpperCase()}</text>
 </svg>`;
   return { type: "image/svg+xml", body };
 }
+
+/** Nhạc giả: WAV mono 22.05 kHz, 4 ô nhịp ở 124 BPM (kick + hi-hat + nốt bass), lặp liền. */
+function demoWav(): Buffer {
+  const rate = 22050, beat = 60 / 124, secs = beat * 16, n = Math.round(rate * secs);
+  const buf = Buffer.alloc(44 + n * 2);
+  buf.write("RIFF", 0); buf.writeUInt32LE(36 + n * 2, 4); buf.write("WAVEfmt ", 8);
+  buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22); buf.writeUInt32LE(rate, 24);
+  buf.writeUInt32LE(rate * 2, 28); buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34); buf.write("data", 36); buf.writeUInt32LE(n * 2, 40);
+  const notes = [55, 55, 65.4, 49];
+  for (let i = 0; i < n; i++) {
+    const t = i / rate, b = t / beat, ph = (b % 1) * beat;
+    const kick = Math.sin(2 * Math.PI * (50 + 90 * Math.exp(-ph * 30)) * ph) * Math.exp(-ph * 9);
+    const hp = ((b + 0.5) % 1) * beat;
+    const hat = (Math.random() * 2 - 1) * Math.exp(-hp * 60) * 0.25;
+    const bass = Math.sin(2 * Math.PI * notes[Math.floor(b / 4) % 4] * t) * 0.25;
+    buf.writeInt16LE(Math.round(Math.max(-1, Math.min(1, kick * 0.8 + hat + bass)) * 30000), 44 + i * 2);
+  }
+  return buf;
+}
+const WAV = demoWav();
+// Cùng file nhạc nhưng ở cổng PORT + 1, KHÔNG có header CORS (server phòng tự thêm CORS cho mọi route của nó)
+// → giống link MP3 ngoài: client phải tải lại không crossOrigin và dùng nhịp tổng hợp.
+createServer((_req, res) => { res.writeHead(200, { "Content-Type": "audio/wav", "Content-Length": WAV.length }); res.end(WAV); })
+  .listen(PORT + 1);
 
 const store = new CatalogStore(async () => currentCatalog());
 // Như server/index.ts: catalog đổi → vùng đi theo số hàng mới, báo room (client tải lại /api/stalls).
 store.onChange((c) => { setRows(c.rows); catalogChanged(); });
 await store.start();
 await startRoomServer({
-  port: Number(process.env.PORT ?? SERVER_PORT),
+  port: PORT,
   users: [
     { token: "demo-a", userId: "u-a", name: "Chị Ba", stallId: 1, look: LOOK_A },
     { token: "demo-b", userId: "u-b", name: "Bot B", stallId: 2 },
@@ -107,7 +150,13 @@ await startRoomServer({
       res.setHeader("Cache-Control", "public, max-age=3600");
       res.send(img.body);
     });
-    // Chỉ cho demo trên máy dev: đổi số sạp / chủ đề / tên cổng lúc đang chạy.
+    app.get("/api/demo-audio.wav", (_req, res) => {
+      res.setHeader("Content-Type", "audio/wav");
+      res.setHeader("Access-Control-Allow-Origin", "*");
+      res.setHeader("Accept-Ranges", "bytes");
+      res.send(WAV);
+    });
+    // Chỉ cho demo trên máy dev: đổi số sạp / chủ đề / tên cổng / slide / nhạc lúc đang chạy.
     app.get("/api/demo/set", async (req, res) => {
       const q = req.query as Record<string, string | undefined>;
       if (q.stalls !== undefined) stalls = demoStalls(Math.min(60, Math.max(0, Number(q.stalls) || 0)));
@@ -115,6 +164,16 @@ await startRoomServer({
         ...(q.theme !== undefined ? { gateTheme: q.theme } : {}), ...(q.title !== undefined ? { gateTitle: q.title } : {}),
       });
       if (patch.ok) settings = { ...settings, ...patch.value };
+      if (q.slides !== undefined) settings = { ...settings, stageSlides: demoSlides(Math.max(0, Number(q.slides) || 0)) };
+      if (q.seconds !== undefined) settings = { ...settings, stageSlideSeconds: Math.min(60, Math.max(3, Number(q.seconds) || 8)) };
+      if (q.music !== undefined || q.volume !== undefined) {
+        const on = q.music === undefined ? settings.stageMusic.playing : q.music === "on";
+        const url = q.cors === "0" ? `http://localhost:${PORT + 1}/demo-audio.wav` : `${ORIGIN}/api/demo-audio.wav`;
+        settings = { ...settings, stageMusic: {
+          url, playing: on, volume: q.volume !== undefined ? Math.min(1, Math.max(0, Number(q.volume) || 0)) : settings.stageMusic.volume,
+          startedAt: on ? (settings.stageMusic.playing && settings.stageMusic.url === url ? settings.stageMusic.startedAt : new Date().toISOString()) : null,
+        } };
+      }
       await store.reload();
       res.json({ rows: store.current.catalog.rows, stalls: stalls.length, settings });
     });
@@ -122,7 +181,7 @@ await startRoomServer({
     apiFallbacks(app);
   },
 });
-console.log(`[demo] Server demo người bán đang chạy trên cổng ${process.env.PORT ?? SERVER_PORT}`);
+console.log(`[demo] Server demo người bán đang chạy trên cổng ${PORT}`);
 
 // Cô Năm (sạp B03) "đang mở trang /seller": như POST /api/seller/presence mỗi SELLER_PING_MS.
 sellerPing(5, "u-e");
@@ -132,7 +191,7 @@ setInterval(() => sellerPing(5, "u-e"), SELLER_PING_MS);
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 for (;;) {
   try {
-    const room = await new Client(`ws://localhost:${process.env.PORT ?? SERVER_PORT}`)
+    const room = await new Client(`ws://localhost:${PORT}`)
       .joinOrCreate(ROOM_NAME, { token: "demo-b", x: 6.2, z: 0 });
     room.onMessage("*", () => {});
     await wait(1000);

@@ -2,11 +2,12 @@ import type { Bucket, ImageStore, StoredObject } from "../imageStore.ts";
 
 /** ImageStore trong RAM cho test: không gọi Supabase. `put` giả lập trình duyệt PUT file qua signed URL. */
 export class MemoryImageStore implements ImageStore {
-  private files = new Map<string, { size: number; createdAt: Date }>();
+  private files = new Map<string, { size: number; createdAt: Date; head?: Uint8Array }>();
   private key = (b: Bucket, p: string) => `${b}/${p}`;
 
-  put(bucket: Bucket, path: string, size = 1000, createdAt = new Date()) {
-    this.files.set(this.key(bucket, path), { size, createdAt });
+  /** head: vài byte đầu của file (cho readStart); không có → readStart trả null (như Storage không đọc được). */
+  put(bucket: Bucket, path: string, size = 1000, createdAt = new Date(), head?: Uint8Array) {
+    this.files.set(this.key(bucket, path), { size, createdAt, head });
   }
 
   has(bucket: Bucket, path: string): boolean {
@@ -37,6 +38,10 @@ export class MemoryImageStore implements ImageStore {
   }
   async remove(bucket: Bucket, paths: string[]) {
     for (const p of paths) this.files.delete(this.key(bucket, p));
+  }
+
+  async readStart(bucket: Bucket, path: string, n: number) {
+    return this.files.get(this.key(bucket, path))?.head?.slice(0, n) ?? null;
   }
 
   async list(bucket: Bucket, prefix: string): Promise<StoredObject[]> {

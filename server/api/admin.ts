@@ -8,7 +8,7 @@ import { createStall, deleteStall, listStalls, updateStall } from "../admin/stal
 import { listUsers, updateUser } from "../admin/users.ts";
 import { parseId, parseSettingsInput, parseStallInput, parseUserPatch, parseUuid, ValidationError } from "../validate.ts";
 import { loadSettings, saveSettings } from "../settings.ts";
-import { resolveStageMusic } from "../../shared/settings.ts";
+import { mergeTrackEdits, resolveStageMusic, stageMusicTrackProblem } from "../../shared/settings.ts";
 import { handle } from "./handle.ts";
 import { adminOrderRoutes } from "./orders.ts";
 import { PENDING_BUCKET, PUBLIC_BUCKET, type ImageStore } from "../imageStore.ts";
@@ -16,6 +16,7 @@ import { adminBannerRoutes } from "./banners.ts";
 import { dropBannerFiles } from "../seller/banner.ts";
 import type { ClearedBanner } from "../admin/stalls.ts";
 import { confirmStageUpload, createStageUpload } from "../admin/stageImages.ts";
+import { confirmStageAudioUpload, createStageAudioUpload } from "../admin/stageAudio.ts";
 import { RateLimiter, rateLimit } from "../rateLimit.ts";
 
 export interface AdminDeps {
@@ -28,8 +29,8 @@ export interface AdminDeps {
   imageBase?: string;
   /** Số người online và số người mỗi người thấy trung bình (từ room) */
   stats: () => Promise<{ online: number; visibleAvg: number }>;
-  /** Test truyền giới hạn riêng. Mặc định: 30 vé upload ảnh sân khấu / phút mỗi admin. */
-  limits?: { stageUploads?: RateLimiter };
+  /** Test truyền giới hạn riêng. Mặc định: 30 vé upload ảnh sân khấu / phút, 10 vé upload nhạc / phút mỗi admin. */
+  limits?: { stageUploads?: RateLimiter; stageAudioUploads?: RateLimiter };
 }
 
 export function adminApiRoutes(app: Application, d: AdminDeps) {
@@ -97,8 +98,20 @@ export function adminApiRoutes(app: Application, d: AdminDeps) {
   r.get("/settings", handle(async (_req, res) => { res.json({ settings: await loadSettings(d.sql) }); }));
   r.put("/settings", handle(async (req, res) => {
     const patch = parseSettingsInput(req.body);
+    const prev = await loadSettings(d.sql);
+    // Thư viện nhạc: chỉ đổi tên / sắp xếp / xóa (bài mới vào qua xác nhận upload); nhạc trỏ tới bài trong thư viện thì bài
+    // phải còn (xóa bài đang chọn → trang admin gửi kèm nhạc tắt, url null).
+    if (patch.stageTracks) {
+      const m = mergeTrackEdits(prev.stageTracks, patch.stageTracks);
+      if (!m.ok) throw new ValidationError(m.error);
+      patch.stageTracks = m.value;
+    }
+    if (patch.stageTracks || patch.stageMusic) {
+      const problem = stageMusicTrackProblem(patch.stageMusic ?? prev.stageMusic, patch.stageTracks ?? prev.stageTracks);
+      if (problem) throw new ValidationError(problem);
+    }
     // Nhạc: thời điểm bắt đầu do server đặt (bật / đổi bài = bây giờ), không tin giá trị client gửi.
-    if (patch.stageMusic) patch.stageMusic = resolveStageMusic((await loadSettings(d.sql)).stageMusic, patch.stageMusic, new Date().toISOString());
+    if (patch.stageMusic) patch.stageMusic = resolveStageMusic(prev.stageMusic, patch.stageMusic, new Date().toISOString());
     const settings = await saveSettings(d.sql, patch, (req as AuthedRequest).user.id);
     console.log(`[admin] Cài đặt chợ → ${JSON.stringify(patch)}`);
     await changed();
@@ -117,6 +130,18 @@ export function adminApiRoutes(app: Application, d: AdminDeps) {
   }));
   r.post("/stage/uploads/confirm", needImages, handle(async (req, res) => {
     res.json(await confirmStageUpload(d.images!, req.body));
+  }));
+
+  // Thư viện nhạc sân khấu: vé upload file nhạc (≤ 20 MB, bucket public-images, stage-audio/{uuid}.{đuôi}) rồi xác nhận →
+  // bài vào thư viện ngay (chưa phát; admin bấm "Phát bài này"). Thư viện không công khai nên catalog không đổi.
+  const stageAudioUploads = rateLimit(d.limits?.stageAudioUploads ?? new RateLimiter(10));
+  r.post("/stage/audio/uploads", needImages, stageAudioUploads, handle(async (req, res) => {
+    res.status(201).json(await createStageAudioUpload(d.sql, d.images!, req.body));
+  }));
+  r.post("/stage/audio/uploads/confirm", needImages, handle(async (req, res) => {
+    const r2 = await confirmStageAudioUpload(d.sql, d.images!, req.body, (req as AuthedRequest).user.id);
+    console.log(`[admin] Thư viện nhạc: thêm ${r2.track.path} (${r2.track.size} byte)`);
+    res.json(r2);
   }));
 
   adminBannerRoutes(r, { sql: d.sql, catalog: d.catalog, images: d.images ?? null, imageBase: d.imageBase ?? "" });

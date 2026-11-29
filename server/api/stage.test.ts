@@ -10,6 +10,7 @@ import { PUBLIC_BUCKET } from "../imageStore.ts";
 import { RateLimiter } from "../rateLimit.ts";
 import { IMAGE_MAX_BYTES, thumbPath } from "../../shared/seller.ts";
 import { DEFAULT_SETTINGS } from "../../shared/settings.ts";
+import { STAGE_AUDIO_MAX_BYTES, STAGE_TRACKS_MAX } from "../../shared/stageAudio.ts";
 import { createTestDb, type TestDb } from "../test/db.ts";
 import { createTestSigner, TEST_ISSUER } from "../test/jwt.ts";
 import { MemoryImageStore } from "../test/imageStore.ts";
@@ -19,7 +20,7 @@ const ADMIN = "00000000-0000-0000-0000-0000000000a7";
 const USER = "00000000-0000-0000-0000-0000000000b7";
 type Who = "admin" | "user" | "none";
 let db: TestDb, catalog: CatalogStore, store: MemoryImageStore;
-let base = "", noStore = "";
+let base = "", noStore = "", strict = "";
 const servers: Server[] = [];
 const H = { none: { "Content-Type": "application/json" } } as unknown as Record<Who, Record<string, string>>;
 
@@ -41,13 +42,17 @@ beforeAll(async () => {
   store = new MemoryImageStore();
   const stats = async () => ({ online: 0, visibleAvg: 0 });
   const app = express();
-  adminApiRoutes(app, { auth, sql: db.sql, catalog, images: store, stats, limits: { stageUploads: new RateLimiter(3) } });
+  adminApiRoutes(app, { auth, sql: db.sql, catalog, images: store, stats, limits: { stageUploads: new RateLimiter(3), stageAudioUploads: new RateLimiter(100) } });
   apiFallbacks(app);
   base = await listen(app);
   const app2 = express();
   adminApiRoutes(app2, { auth, sql: db.sql, catalog, stats });
   apiFallbacks(app2);
   noStore = await listen(app2);
+  const app3 = express();
+  adminApiRoutes(app3, { auth, sql: db.sql, catalog, images: store, stats, limits: { stageAudioUploads: new RateLimiter(1) } });
+  apiFallbacks(app3);
+  strict = await listen(app3);
   H.admin = { ...H.none, Authorization: "Bearer " + await signer.token(ADMIN, "boss@x.vn") };
   H.user = { ...H.none, Authorization: "Bearer " + await signer.token(USER, "khach@x.vn") };
 });
@@ -167,5 +172,122 @@ describe("PUT /api/admin/settings: sân khấu", () => {
       expect(typeof (await r.json()).error).toBe("string");
     }
     expect(catalog.current.catalog.settings).toEqual(before);
+  });
+});
+
+describe("Thư viện nhạc: POST /api/admin/stage/audio/uploads (+ /confirm)", () => {
+  const ID3 = new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0x21, 0, 0, 0, 0, 0, 0]);
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  const mp3 = { name: "Lạc_Trôi.mp3", size: 3_000_000, type: "audio/mpeg" };
+  const ticket = async (body: unknown = mp3) => {
+    const r = await call("admin", "POST", "/api/admin/stage/audio/uploads", body);
+    expect(r.status).toBe(201);
+    return r.json() as Promise<{ path: string; uploadUrl: string; contentType: string }>;
+  };
+  const confirm = (body: unknown) => call("admin", "POST", "/api/admin/stage/audio/uploads/confirm", body);
+  const tracks = async () => (await (await call("admin", "GET", "/api/admin/settings")).json()).settings.stageTracks;
+
+  it("401 / 403 / 503 khi chưa có Storage; 429 khi quá nhanh", async () => {
+    expect((await call("none", "POST", "/api/admin/stage/audio/uploads", mp3)).status).toBe(401);
+    expect((await call("user", "POST", "/api/admin/stage/audio/uploads", mp3)).status).toBe(403);
+    expect((await call("user", "POST", "/api/admin/stage/audio/uploads/confirm", { path: "x" })).status).toBe(403);
+    expect((await call("admin", "POST", "/api/admin/stage/audio/uploads", mp3, noStore)).status).toBe(503);
+    expect((await call("admin", "POST", "/api/admin/stage/audio/uploads", mp3, strict)).status).toBe(201);
+    expect((await call("admin", "POST", "/api/admin/stage/audio/uploads", mp3, strict)).status).toBe(429);
+  });
+
+  it("xin vé: kiểm tra tên / kiểu / cỡ (quá 20 MB → 413); vé trỏ tới stage-audio/{uuid}.{đuôi} kèm MIME chuẩn", async () => {
+    for (const body of [{}, { ...mp3, name: "" }, { ...mp3, name: "a.flac" }, { ...mp3, name: "a.mp3", type: "image/png" }, { ...mp3, size: 0 },
+      { ...mp3, size: "1" }, { ...mp3, name: "a.exe", type: "" }, { ...mp3, type: 5 }, null]) {
+      const r = await call("admin", "POST", "/api/admin/stage/audio/uploads", body);
+      expect(r.status, JSON.stringify(body)).toBe(400);
+      expect(typeof (await r.json()).error).toBe("string");
+    }
+    const big = await call("admin", "POST", "/api/admin/stage/audio/uploads", { ...mp3, size: STAGE_AUDIO_MAX_BYTES + 1 });
+    expect(big.status).toBe(413);
+    expect((await big.json()).error).toMatch(/20 MB/);
+    const t = await ticket();
+    expect(t.path).toMatch(/^stage-audio\/[0-9a-f-]{36}\.mp3$/);
+    expect(t.uploadUrl).toContain(t.path);
+    expect(t.contentType).toBe("audio/mpeg");
+    const m4a = await ticket({ name: "a.m4a", size: 10, type: "audio/x-m4a" });
+    expect(m4a.path).toMatch(/\.m4a$/);
+    expect(m4a.contentType).toBe("audio/mp4");
+    expect((await ticket({ name: "b.wav", size: 10, type: "" })).contentType).toBe("audio/wav");
+  });
+
+  it("xác nhận: chưa PUT → 400; không phải file nhạc → 400 và xóa; quá 20 MB → 413 và xóa; đúng → vào thư viện (không công khai)", async () => {
+    const etag = catalog.current.etag;
+    const t = await ticket();
+    expect((await confirm({ path: t.path })).status).toBe(400);
+    for (const path of ["stage-audio/x.mp3", `stage/${t.path.slice(12)}`, 1, null]) expect((await confirm({ path })).status).toBe(400);
+
+    store.put(PUBLIC_BUCKET, t.path, 5000, new Date(), PNG);
+    expect((await confirm({ path: t.path })).status).toBe(400);
+    expect(store.has(PUBLIC_BUCKET, t.path)).toBe(false);
+
+    const t2 = await ticket();
+    store.put(PUBLIC_BUCKET, t2.path, STAGE_AUDIO_MAX_BYTES + 1, new Date(), ID3);
+    expect((await confirm({ path: t2.path })).status).toBe(413);
+    expect(store.has(PUBLIC_BUCKET, t2.path)).toBe(false);
+
+    const t3 = await ticket();
+    store.put(PUBLIC_BUCKET, t3.path, 3_000_000, new Date(), ID3);
+    const ok = await confirm({ path: t3.path, title: "  Lạc   Trôi ", durationSec: 233.456 });
+    expect(ok.status).toBe(200);
+    const track = { path: t3.path, title: "Lạc Trôi", size: 3_000_000, durationSec: 233.5 };
+    expect(await ok.json()).toEqual({ track, tracks: [track] });
+    expect(await tracks()).toEqual([track]);
+    // Xác nhận lại cùng file: không thêm lần nữa.
+    expect((await (await confirm({ path: t3.path })).json()).tracks).toEqual([track]);
+    // Storage không đọc được vài byte đầu (readStart null) → vẫn nhận (bucket đã chỉ nhận MIME âm thanh); không tên → "Bài hát".
+    const t4 = await ticket();
+    store.put(PUBLIC_BUCKET, t4.path, 10);
+    expect((await (await confirm({ path: t4.path })).json()).track).toEqual({ path: t4.path, title: "Bài hát", size: 10 });
+    // Thư viện không nằm trong catalog công khai → người trong chợ không tải lại catalog.
+    expect(catalog.current.catalog.settings).not.toHaveProperty("stageTracks");
+    expect(catalog.current.etag).toBe(etag);
+  });
+
+  it("thư viện đủ 20 bài → xin vé / xác nhận đều 400", async () => {
+    const before = await tracks();
+    const full = Array.from({ length: STAGE_TRACKS_MAX }, (_, i) => ({
+      path: `stage-audio/${String(i).padStart(8, "0")}-1234-4abc-8def-0123456789ab.mp3`, title: `Bài ${i}`, size: 1,
+    }));
+    await db.sql`insert into market_settings (key, value) values ('stage_tracks', ${db.sql.json(full)})
+      on conflict (key) do update set value = excluded.value`;
+    expect((await call("admin", "POST", "/api/admin/stage/audio/uploads", mp3)).status).toBe(400);
+    const path = "stage-audio/9b7a3c1e-1234-4abc-8def-0123456789ab.mp3";
+    store.put(PUBLIC_BUCKET, path, 10, new Date(), ID3);
+    expect((await confirm({ path })).status).toBe(400);
+    expect(store.has(PUBLIC_BUCKET, path)).toBe(false);
+    await db.sql`update market_settings set value = ${db.sql.json(before)} where key = 'stage_tracks'`;
+  });
+
+  it("PUT /settings: đổi tên / xóa bài; không thêm bài lạ; phát bài trong thư viện; xóa bài đang chọn phải tắt nhạc cùng lúc", async () => {
+    const [a, b] = await tracks();
+    expect(a && b).toBeTruthy();
+    const put = (body: unknown) => call("admin", "PUT", "/api/admin/settings", body);
+
+    const renamed = await put({ stageTracks: [{ ...b, size: 1 }, { ...a, title: "Tên mới" }] });
+    expect(renamed.status).toBe(200);
+    expect((await renamed.json()).settings.stageTracks).toEqual([b, { ...a, title: "Tên mới" }]); // cỡ file giữ theo server
+
+    const strange = { path: "stage-audio/8b7a3c1e-1234-4abc-8def-0123456789ab.mp3", title: "Lạ", size: 1 };
+    expect((await put({ stageTracks: [a, strange] })).status).toBe(400);
+    expect((await put({ stageMusic: { url: strange.path, playing: true } })).status).toBe(400);
+
+    const on = await put({ stageMusic: { url: a.path, playing: true, volume: 0.7 } });
+    expect(on.status).toBe(200);
+    expect(catalog.current.catalog.settings.stageMusic).toMatchObject({ url: a.path, playing: true, volume: 0.7 });
+
+    const blocked = await put({ stageTracks: [b] });
+    expect(blocked.status).toBe(400);
+    expect((await blocked.json()).error).toMatch(/thư viện/);
+    expect(await tracks()).toHaveLength(2);
+
+    const del = await put({ stageTracks: [b], stageMusic: { url: null, playing: false, volume: 0.7 } });
+    expect(del.status).toBe(200);
+    expect((await del.json()).settings).toMatchObject({ stageTracks: [b], stageMusic: { url: null, playing: false } });
   });
 });

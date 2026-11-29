@@ -74,7 +74,7 @@ describe("SupabaseImageStore", () => {
     ]);
   });
 
-  it("ensureBuckets: bucket có rồi thì cập nhật, chưa có thì tạo (2 MB, webp/jpeg/png)", async () => {
+  it("ensureBuckets: bucket có rồi thì cập nhật, chưa có thì tạo (pending: 2 MB ảnh; public-images: thêm nhạc tới 20 MB)", async () => {
     const { store, calls } = fakeFetch((c) =>
       c.method === "GET" && c.path === "/storage/v1/bucket/pending" ? NOT_FOUND : ok({ name: "x" }));
     await store.ensureBuckets();
@@ -83,7 +83,8 @@ describe("SupabaseImageStore", () => {
       "GET /storage/v1/bucket/pending", "POST /storage/v1/bucket",
     ]);
     const limits = { file_size_limit: 2097152, allowed_mime_types: ["image/webp", "image/jpeg", "image/png"] };
-    expect(calls[1].body).toMatchObject({ public: true, ...limits });
+    expect(calls[1].body).toMatchObject({ public: true, file_size_limit: 20 * 1024 * 1024 });
+    expect(calls[1].body.allowed_mime_types).toEqual(expect.arrayContaining(["image/webp", "image/png", "audio/mpeg", "audio/mp4", "audio/ogg", "audio/wav"]));
     expect(calls[3].body).toMatchObject({ id: "pending", public: false, ...limits });
   });
 
@@ -100,5 +101,23 @@ describe("SupabaseImageStore", () => {
     const m = await store.createSignedUrls("pending", ["a.webp", "gone.webp"], 600);
     expect([...m]).toEqual([["a.webp", `${BASE}/storage/v1/object/sign/pending/a.webp?token=t1`]]);
     expect(calls[0].body).toEqual({ expiresIn: 600, paths: ["a.webp", "gone.webp"] });
+  });
+
+  it("readStart: GET có Range và khóa service, chỉ lấy n byte đầu; lỗi / không có file → null", async () => {
+    const seen: { url: string; headers: Record<string, string> }[] = [];
+    const fetch = async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = String(input);
+      seen.push({ url, headers: init.headers as Record<string, string> });
+      if (url.endsWith("/none.mp3")) return new Response("not found", { status: 404 });
+      if (url.endsWith("/boom.mp3")) throw new Error("mạng");
+      return new Response(new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9]), { status: 200 });
+    };
+    const store = new SupabaseImageStore(BASE, "service-test-key", fetch as typeof globalThis.fetch);
+    const head = await store.readStart("public-images", "stage-audio/a b.mp3", 16);
+    expect([...head!]).toEqual([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 9, 9, 9, 9, 9, 9, 9, 9]);
+    expect(seen[0].url).toBe(`${BASE}/storage/v1/object/authenticated/public-images/stage-audio/a%20b.mp3`);
+    expect(seen[0].headers).toMatchObject({ Range: "bytes=0-15", Authorization: "Bearer service-test-key" });
+    expect(await store.readStart("public-images", "stage-audio/none.mp3", 16)).toBeNull();
+    expect(await store.readStart("public-images", "stage-audio/boom.mp3", 16)).toBeNull();
   });
 });

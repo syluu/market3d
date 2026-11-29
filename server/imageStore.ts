@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { IMAGE_MAX_BYTES } from "../shared/seller.ts";
+import { STAGE_AUDIO_MAX_BYTES, STAGE_AUDIO_MIMES } from "../shared/stageAudio.ts";
 
 export const PUBLIC_BUCKET = "public-images";
 export const PENDING_BUCKET = "pending";
@@ -26,13 +27,15 @@ export interface ImageStore {
   remove(bucket: Bucket, paths: string[]): Promise<void>;
   /** Mọi file dưới prefix (duyệt cả thư mục con). */
   list(bucket: Bucket, prefix: string): Promise<StoredObject[]>;
+  /** n byte đầu của file (để nhận dạng loại file); null nếu không đọc được (không có file, lỗi mạng…). */
+  readStart(bucket: Bucket, path: string, n: number): Promise<Uint8Array | null>;
 }
 
 export class SupabaseImageStore implements ImageStore {
   private sb: SupabaseClient;
 
   /** fetchImpl chỉ dùng trong test (fetch giả). */
-  constructor(supabaseUrl: string, serviceKey: string, fetchImpl?: typeof fetch) {
+  constructor(private readonly supabaseUrl: string, private readonly serviceKey: string, private readonly fetchImpl?: typeof fetch) {
     this.sb = createClient(supabaseUrl, serviceKey, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
       ...(fetchImpl ? { global: { fetch: fetchImpl } } : {}),
@@ -41,10 +44,18 @@ export class SupabaseImageStore implements ImageStore {
 
   private bucket(b: Bucket) { return this.sb.storage.from(b); }
 
-  /** Tạo bucket nếu chưa có, hoặc đặt lại public/giới hạn cỡ/kiểu file nếu đã có. Gọi lúc server khởi động. */
+  /**
+   * Tạo bucket nếu chưa có, hoặc đặt lại public/giới hạn cỡ/kiểu file nếu đã có. Gọi lúc server khởi động.
+   * public-images còn chứa nhạc sân khấu (`stage-audio/`) nên nhận thêm file âm thanh tới 20 MB; ảnh vẫn bị giới hạn 2 MB
+   * ở bước xác nhận (quá thì xóa). Bucket pending chỉ có banner: ảnh, 2 MB.
+   */
   async ensureBuckets(): Promise<void> {
-    for (const [id, isPublic] of [[PUBLIC_BUCKET, true], [PENDING_BUCKET, false]] as const) {
-      const opts = { public: isPublic, fileSizeLimit: IMAGE_MAX_BYTES, allowedMimeTypes: ALLOWED_MIME };
+    const conf = {
+      [PUBLIC_BUCKET]: { public: true, fileSizeLimit: Math.max(IMAGE_MAX_BYTES, STAGE_AUDIO_MAX_BYTES), allowedMimeTypes: [...ALLOWED_MIME, ...STAGE_AUDIO_MIMES] },
+      [PENDING_BUCKET]: { public: false, fileSizeLimit: IMAGE_MAX_BYTES, allowedMimeTypes: ALLOWED_MIME },
+    };
+    for (const id of [PUBLIC_BUCKET, PENDING_BUCKET] as const) {
+      const opts = conf[id];
       const found = await this.sb.storage.getBucket(id);
       const { error } = found.error
         ? await this.sb.storage.createBucket(id, opts)
@@ -87,6 +98,31 @@ export class SupabaseImageStore implements ImageStore {
     for (let i = 0; i < paths.length; i += PAGE) {
       const { error } = await this.bucket(bucket).remove(paths.slice(i, i + PAGE));
       if (error) throw error;
+    }
+  }
+
+  /** Đọc vài byte đầu bằng Range (không tải cả file 20 MB). Storage không hỗ trợ Range thì đọc rồi cắt (vẫn chỉ lấy n byte). */
+  async readStart(bucket: Bucket, path: string, n: number): Promise<Uint8Array | null> {
+    const url = `${this.supabaseUrl.replace(/\/+$/, "")}/storage/v1/object/authenticated/${bucket}/${path.split("/").map(encodeURIComponent).join("/")}`;
+    try {
+      const res = await (this.fetchImpl ?? fetch)(url, {
+        headers: { Authorization: `Bearer ${this.serviceKey}`, apikey: this.serviceKey, Range: `bytes=0-${n - 1}` },
+      });
+      if (!res.ok || !res.body) return null;
+      const reader = res.body.getReader();
+      const out = new Uint8Array(n);
+      let off = 0;
+      while (off < n) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const take = Math.min(value.length, n - off);
+        out.set(value.subarray(0, take), off);
+        off += take;
+      }
+      void reader.cancel().catch(() => {});
+      return out.slice(0, off);
+    } catch {
+      return null;
     }
   }
 

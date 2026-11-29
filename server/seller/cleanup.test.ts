@@ -86,3 +86,23 @@ describe("cleanupOrphans", () => {
     await db.sql`delete from market_settings where key = 'stage_slides'`;
     expect((await cleanupOrphans(db.sql, store)).stage.removed.sort()).toEqual([used, used.replace(".webp", "_s.webp")]);
   });
+
+  it("nhạc sân khấu (stage-audio/): giữ bài trong stage_tracks, bài đang chọn và file mới; xóa bài đã bỏ; ảnh stage/ không đụng", async () => {
+    const f = (i: number, ext = "mp3") => `stage-audio/${i}b7a3c1e-1234-4abc-8def-0123456789ab.${ext}`;
+    const set = (key: string, value: unknown) => db.sql`insert into market_settings (key, value) values (${key}, ${db.sql.json(value as never)})
+      on conflict (key) do update set value = excluded.value`;
+    await set("stage_tracks", [{ path: f(1), title: "A", size: 10 }, { path: f(2, "m4a"), title: "B", size: 10 }]);
+    await set("stage_music", { url: f(3), playing: false, startedAt: null, volume: 0.8 });
+    for (const p of [f(1), f(2, "m4a"), f(3), f(4), f(5, "wav")]) store.put(PUBLIC_BUCKET, p, 10, OLD);
+    store.put(PUBLIC_BUCKET, f(6), 10, new Date()); // vừa upload, chưa xác nhận
+    const r = await cleanupOrphans(db.sql, store);
+    expect(r.stageAudio.scanned).toBe(6);
+    expect(r.stageAudio.removed.sort()).toEqual([f(4), f(5, "wav")]);
+    for (const p of [f(1), f(2, "m4a"), f(3), f(6)]) expect(store.has(PUBLIC_BUCKET, p)).toBe(true);
+    expect(r.stage.removed).toEqual([]);
+    // Giá trị stage_tracks hỏng (không phải mảng) → không dọn nhạc (thà để thừa còn hơn xóa nhầm cả thư viện).
+    await set("stage_tracks", { hong: true });
+    await expect(cleanupOrphans(db.sql, store)).rejects.toThrow(/stage_tracks/);
+    expect(store.has(PUBLIC_BUCKET, f(1))).toBe(true);
+    await db.sql`delete from market_settings where key in ('stage_tracks', 'stage_music')`;
+  });

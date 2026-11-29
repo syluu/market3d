@@ -3,7 +3,7 @@
  * Phần `public` được gửi cho mọi người trong catalog (`Catalog.settings`), nên đổi cài đặt = catalog đổi version
  * → mọi client tải lại catalog sau ~1 giây, không cần tải lại trang.
  *
- * Thêm một cài đặt mới (ví dụ sân khấu: slide, nhạc):
+ * Thêm một cài đặt mới:
  *  1. thêm trường vào MarketSettings + DEFAULT_SETTINGS;
  *  2. thêm một dòng vào SETTING_FIELDS: tên khóa trong DB (snake_case), có công khai không, hàm kiểm tra;
  *  3. client đọc catalog.settings.<trường> (main.ts: settingsChanged → chỉ dựng lại phần liên quan).
@@ -24,14 +24,52 @@ export function isGateTheme(v: unknown): v is GateTheme {
 
 export const GATE_TITLE_MAX = 40;
 
+// ---- Sân khấu cuối chợ: màn hình lớn (slide) và nhạc ----
+
+export const STAGE_SLIDES_MAX = 10;
+export const STAGE_SLIDE_TITLE_MAX = 60;
+export const STAGE_SLIDE_CAPTION_MAX = 140;
+export const STAGE_SLIDE_SECONDS = { min: 3, max: 60, default: 8 } as const;
+export const STAGE_URL_MAX = 500;
+
+/** Một slide trên màn hình sân khấu: ảnh (đường dẫn trong bucket `stage/{uuid}.webp` hoặc URL http/https) + chữ. */
+export interface StageSlide {
+  /** "" = slide chỉ có chữ. */
+  image: string;
+  title: string;
+  caption: string;
+}
+
+/**
+ * Nhạc sân khấu: admin dán URL (MP3 / audio bất kỳ) rồi bật/tắt. `startedAt` do SERVER đặt lúc bật (ISO) — mọi client
+ * phát cùng vị trí (giờ server − startedAt) và cùng nhịp hiệu ứng; tắt thì null.
+ */
+export interface StageMusic {
+  url: string | null;
+  playing: boolean;
+  startedAt: string | null;
+  /** 0–1, nhân với độ lớn theo khoảng cách tới sân khấu. */
+  volume: number;
+}
+
 export interface MarketSettings {
   /** Trang trí cổng chào ở lối vào. */
   gateTheme: GateTheme;
   /** Chữ lớn trên bảng cổng chào. */
   gateTitle: string;
+  /** Slide trên màn hình lớn của sân khấu (tối đa STAGE_SLIDES_MAX), chạy vòng theo giờ server. */
+  stageSlides: StageSlide[];
+  /** Mỗi slide hiện chừng này giây. */
+  stageSlideSeconds: number;
+  stageMusic: StageMusic;
 }
 
-export const DEFAULT_SETTINGS: MarketSettings = { gateTheme: "default", gateTitle: "CHỢ 3D" };
+export const DEFAULT_STAGE_MUSIC: StageMusic = { url: null, playing: false, startedAt: null, volume: 0.8 };
+
+export const DEFAULT_SETTINGS: MarketSettings = {
+  gateTheme: "default", gateTitle: "CHỢ 3D",
+  stageSlides: [], stageSlideSeconds: STAGE_SLIDE_SECONDS.default, stageMusic: DEFAULT_STAGE_MUSIC,
+};
 
 /** Phần gửi cho mọi người (trong catalog). Cài đặt không công khai (nếu sau này có) bị bỏ ra. */
 export type PublicSettings = MarketSettings;
@@ -54,6 +92,116 @@ function parseGateTitle(v: unknown): ParseResult<string> {
   return { ok: true, value: t };
 }
 
+/** Chữ một dòng tùy chọn (tiêu đề/chú thích slide): gộp khoảng trắng, NFC, có thể rỗng. */
+function parseLine(v: unknown, what: string, max: number): ParseResult<string> {
+  if (typeof v !== "string") return { ok: false, error: `${what} phải là chuỗi` };
+  if (BAD_CHARS.test(v.replace(/[\t\n\r]/g, " "))) return { ok: false, error: `${what} có ký tự không hợp lệ` };
+  const t = v.normalize("NFC").replace(/\s+/g, " ").trim();
+  if ([...t].length > max) return { ok: false, error: `${what} tối đa ${max} ký tự` };
+  return { ok: true, value: t };
+}
+
+/** Ảnh slide đã upload: `stage/{uuid}.webp` (bucket public-images; bản nhỏ `_s.webp` đi kèm). */
+export const STAGE_IMAGE_RE = /^stage\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp$/;
+
+/** URL http/https tuyệt đối, ≤ STAGE_URL_MAX ký tự, không có khoảng trắng / ký tự điều khiển, không kèm user:pass. */
+export function parseHttpUrl(v: unknown, what: string): ParseResult<string> {
+  if (typeof v !== "string") return { ok: false, error: `${what} phải là chuỗi` };
+  const t = v.trim();
+  if (!t) return { ok: false, error: `${what} không được để trống` };
+  if (t.length > STAGE_URL_MAX) return { ok: false, error: `${what} tối đa ${STAGE_URL_MAX} ký tự` };
+  if (/[\s\u0000-\u001f\u007f]/.test(t) || BAD_CHARS.test(t)) return { ok: false, error: `${what} có ký tự không hợp lệ` };
+  let u: URL;
+  try { u = new URL(t); } catch { return { ok: false, error: `${what} không hợp lệ` }; }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return { ok: false, error: `${what} phải bắt đầu bằng http:// hoặc https://` };
+  if (u.username || u.password) return { ok: false, error: `${what} không được chứa tên đăng nhập / mật khẩu` };
+  return { ok: true, value: t };
+}
+
+/** Chỉ nhận đúng các khóa đã biết (không lặng lẽ bỏ trường lạ). */
+function onlyKeys(o: Record<string, unknown>, keys: string[], what: string): string | null {
+  const bad = Object.keys(o).find((k) => !keys.includes(k));
+  return bad === undefined ? null : `${what}: không có trường "${bad.slice(0, 40)}"`;
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+function parseSlide(v: unknown, i: number): ParseResult<StageSlide> {
+  const what = `Slide ${i + 1}`;
+  if (!isObj(v)) return { ok: false, error: `${what} không hợp lệ` };
+  const bad = onlyKeys(v, ["image", "title", "caption"], what);
+  if (bad) return { ok: false, error: bad };
+  let image = "";
+  if (v.image !== undefined && v.image !== "" && v.image !== null) {
+    if (typeof v.image !== "string") return { ok: false, error: `${what}: ảnh không hợp lệ` };
+    if (STAGE_IMAGE_RE.test(v.image)) image = v.image;
+    else {
+      const u = parseHttpUrl(v.image, `${what}: ảnh`);
+      if (!u.ok) return { ok: false, error: `${what}: ảnh phải là ảnh đã upload hoặc URL http/https` };
+      image = u.value;
+    }
+  }
+  const title = parseLine(v.title ?? "", `${what}: tiêu đề`, STAGE_SLIDE_TITLE_MAX);
+  if (!title.ok) return title;
+  const caption = parseLine(v.caption ?? "", `${what}: chú thích`, STAGE_SLIDE_CAPTION_MAX);
+  if (!caption.ok) return caption;
+  if (!image && !title.value) return { ok: false, error: `${what}: cần ảnh hoặc tiêu đề` };
+  return { ok: true, value: { image, title: title.value, caption: caption.value } };
+}
+
+function parseSlides(v: unknown): ParseResult<StageSlide[]> {
+  if (!Array.isArray(v)) return { ok: false, error: "Danh sách slide phải là mảng" };
+  if (v.length > STAGE_SLIDES_MAX) return { ok: false, error: `Tối đa ${STAGE_SLIDES_MAX} slide` };
+  const out: StageSlide[] = [];
+  for (const [i, x] of v.entries()) {
+    const r = parseSlide(x, i);
+    if (!r.ok) return r;
+    out.push(r.value);
+  }
+  return { ok: true, value: out };
+}
+
+function parseSlideSeconds(v: unknown): ParseResult<number> {
+  const { min, max } = STAGE_SLIDE_SECONDS;
+  return typeof v === "number" && Number.isInteger(v) && v >= min && v <= max
+    ? { ok: true, value: v }
+    : { ok: false, error: `Thời gian mỗi slide phải là số nguyên ${min}–${max} giây` };
+}
+
+function parseMusic(v: unknown): ParseResult<StageMusic> {
+  if (!isObj(v)) return { ok: false, error: "Nhạc sân khấu không hợp lệ" };
+  const bad = onlyKeys(v, ["url", "playing", "startedAt", "volume"], "Nhạc sân khấu");
+  if (bad) return { ok: false, error: bad };
+  let url: string | null = null;
+  if (v.url !== undefined && v.url !== null && v.url !== "") {
+    const u = parseHttpUrl(v.url, "Link nhạc");
+    if (!u.ok) return u;
+    url = u.value;
+  }
+  const playing = v.playing ?? false;
+  if (typeof playing !== "boolean") return { ok: false, error: "Trạng thái bật nhạc không hợp lệ" };
+  if (playing && !url) return { ok: false, error: "Cần link nhạc trước khi bật nhạc" };
+  const volume = v.volume ?? DEFAULT_STAGE_MUSIC.volume;
+  if (typeof volume !== "number" || !Number.isFinite(volume) || volume < 0 || volume > 1) return { ok: false, error: "Âm lượng phải từ 0 đến 1" };
+  let startedAt: string | null = null;
+  if (v.startedAt !== undefined && v.startedAt !== null) {
+    const ms = typeof v.startedAt === "string" && v.startedAt.length <= 40 ? Date.parse(v.startedAt) : NaN;
+    if (!Number.isFinite(ms)) return { ok: false, error: "Thời điểm bật nhạc không hợp lệ" };
+    startedAt = new Date(ms).toISOString();
+  }
+  return { ok: true, value: { url, playing, startedAt: playing ? startedAt : null, volume: Math.round(volume * 100) / 100 } };
+}
+
+/**
+ * startedAt do server quyết định (PUT /api/admin/settings bỏ qua giá trị client gửi): vừa bật, hoặc đổi bài khi đang bật
+ * → bây giờ (phát lại từ đầu cho mọi người); đang bật, chỉ đổi âm lượng → giữ nguyên; tắt → null.
+ */
+export function resolveStageMusic(prev: StageMusic, next: StageMusic, nowIso: string): StageMusic {
+  if (!next.playing) return { ...next, startedAt: null };
+  const keep = prev.playing && prev.url === next.url && prev.startedAt;
+  return { ...next, startedAt: keep ? prev.startedAt : nowIso };
+}
+
 interface FieldDef<K extends keyof MarketSettings> {
   /** Khóa trong bảng market_settings. */
   key: string;
@@ -65,6 +213,9 @@ interface FieldDef<K extends keyof MarketSettings> {
 export const SETTING_FIELDS: { [K in keyof MarketSettings]: FieldDef<K> } = {
   gateTheme: { key: "gate_theme", public: true, parse: parseGateTheme },
   gateTitle: { key: "gate_title", public: true, parse: parseGateTitle },
+  stageSlides: { key: "stage_slides", public: true, parse: parseSlides },
+  stageSlideSeconds: { key: "stage_slide_seconds", public: true, parse: parseSlideSeconds },
+  stageMusic: { key: "stage_music", public: true, parse: parseMusic },
 };
 
 export const SETTING_NAMES = Object.keys(SETTING_FIELDS) as (keyof MarketSettings)[];

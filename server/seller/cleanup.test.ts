@@ -69,3 +69,20 @@ describe("cleanupOrphans", () => {
     expect(store.has(PENDING_BUCKET, "stalls/1/banner/p_s.webp")).toBe(true);
     expect(store.has(PENDING_BUCKET, "stalls/1/banner/new.webp")).toBe(true);
   });
+
+  it("ảnh slide sân khấu (stage/): giữ ảnh đang có trong stage_slides (cả _s) và file mới; xóa ảnh slide đã bỏ", async () => {
+    const used = "stage/0b7a3c1e-1234-4abc-8def-0123456789ab.webp";
+    const gone = "stage/1b7a3c1e-1234-4abc-8def-0123456789ab.webp";
+    await db.sql`insert into market_settings (key, value) values ('stage_slides', ${db.sql.json([{ image: used, title: "A", caption: "" }, { image: "https://x.com/a.png", title: "B", caption: "" }])})
+      on conflict (key) do update set value = excluded.value`;
+    for (const f of [used, used.replace(".webp", "_s.webp"), gone, gone.replace(".webp", "_s.webp")]) store.put(PUBLIC_BUCKET, f, 10, OLD);
+    store.put(PUBLIC_BUCKET, "stage/2b7a3c1e-1234-4abc-8def-0123456789ab.webp", 10, new Date()); // vừa upload, chưa lưu
+    const r = await cleanupOrphans(db.sql, store);
+    expect(r.stage.removed.sort()).toEqual([gone, gone.replace(".webp", "_s.webp")]);
+    expect(store.has(PUBLIC_BUCKET, used)).toBe(true);
+    expect(store.has(PUBLIC_BUCKET, used.replace(".webp", "_s.webp"))).toBe(true);
+    expect(store.has(PUBLIC_BUCKET, "stage/2b7a3c1e-1234-4abc-8def-0123456789ab.webp")).toBe(true);
+    // Cài đặt hỏng / không có slide → mọi ảnh stage cũ là mồ côi (vẫn theo giới hạn an toàn).
+    await db.sql`delete from market_settings where key = 'stage_slides'`;
+    expect((await cleanupOrphans(db.sql, store)).stage.removed.sort()).toEqual([used, used.replace(".webp", "_s.webp")]);
+  });

@@ -62,7 +62,7 @@ describe("loadCatalog: cài đặt công khai", () => {
   it("chưa có dòng nào → mặc định; có dòng → theo DB", async () => {
     expect((await loadCatalog(db.sql, IMG)).settings).toEqual(DEFAULT_SETTINGS);
     await db.sql`insert into market_settings (key, value) values ('gate_theme', '"christmas"'), ('gate_title', '"CHỢ NOEL"')`;
-    expect((await loadCatalog(db.sql, IMG)).settings).toEqual({ gateTheme: "christmas", gateTitle: "CHỢ NOEL" });
+    expect((await loadCatalog(db.sql, IMG)).settings).toEqual({ ...DEFAULT_SETTINGS, gateTheme: "christmas", gateTitle: "CHỢ NOEL" });
     await db.sql`delete from market_settings`;
   });
 });

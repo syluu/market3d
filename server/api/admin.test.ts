@@ -109,18 +109,18 @@ describe("/api/admin/settings", () => {
 
   it("mặc định; lưu → GET thấy, catalog công khai có ngay (version đổi), lưu một phần giữ phần còn lại", async () => {
     const g = await (await call("GET", "/api/admin/settings", adminH)).json();
-    expect(g.settings).toEqual({ gateTheme: "default", gateTitle: "CHỢ 3D" });
+    expect(g.settings).toMatchObject({ gateTheme: "default", gateTitle: "CHỢ 3D" });
     expect(catalog.current.catalog.settings).toEqual(g.settings);
     const etag = catalog.current.etag;
 
     const p = await call("PUT", "/api/admin/settings", adminH, { gateTheme: "tet", gateTitle: "  CHỢ TẾT  " });
     expect(p.status).toBe(200);
-    expect((await p.json()).settings).toEqual({ gateTheme: "tet", gateTitle: "CHỢ TẾT" });
-    expect(catalog.current.catalog.settings).toEqual({ gateTheme: "tet", gateTitle: "CHỢ TẾT" });
+    expect((await p.json()).settings).toMatchObject({ gateTheme: "tet", gateTitle: "CHỢ TẾT" });
+    expect(catalog.current.catalog.settings).toMatchObject({ gateTheme: "tet", gateTitle: "CHỢ TẾT" });
     expect(catalog.current.etag).not.toBe(etag);
 
     await call("PUT", "/api/admin/settings", adminH, { gateTheme: "midautumn" });
-    expect((await (await call("GET", "/api/admin/settings", adminH)).json()).settings).toEqual({ gateTheme: "midautumn", gateTitle: "CHỢ TẾT" });
+    expect((await (await call("GET", "/api/admin/settings", adminH)).json()).settings).toMatchObject({ gateTheme: "midautumn", gateTitle: "CHỢ TẾT" });
     const [row] = await db.sql`select updated_by from market_settings where key = 'gate_theme'`;
     expect(row.updated_by).toBe(ADMIN);
   });

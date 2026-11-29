@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_SETTINGS, GATE_THEMES, GATE_TITLE_MAX, normalizeSettings, parseSettingsPatch, publicSettings,
+  DEFAULT_SETTINGS, DEFAULT_STAGE_MUSIC, GATE_THEMES, GATE_TITLE_MAX, STAGE_SLIDES_MAX, STAGE_URL_MAX,
+  normalizeSettings, parseSettingsPatch, publicSettings, resolveStageMusic,
 } from "./settings.ts";
 
 describe("parseSettingsPatch", () => {
@@ -38,6 +39,80 @@ describe("normalizeSettings / publicSettings", () => {
     expect(normalizeSettings({ gateTheme: "christmas", gateTitle: "" })).toEqual({ ...DEFAULT_SETTINGS, gateTheme: "christmas" });
   });
   it("phần công khai có chủ đề và tên cổng", () => {
-    expect(publicSettings({ gateTheme: "tet", gateTitle: "X" })).toEqual({ gateTheme: "tet", gateTitle: "X" });
+    const all = { ...DEFAULT_SETTINGS, gateTheme: "tet" as const, gateTitle: "X" };
+    expect(publicSettings(all)).toEqual(all);
+  });
+});
+
+const IMG = "stage/0b7a3c1e-1234-4abc-8def-0123456789ab.webp";
+
+describe("cài đặt sân khấu: slide", () => {
+  it("nhận ảnh đã upload hoặc URL http/https, chuẩn hóa chữ, trường thiếu = rỗng", () => {
+    const r = parseSettingsPatch({ stageSlides: [
+      { image: IMG, title: "  Đấu  giá ", caption: "iPhone 15\nPro" },
+      { image: "https://cdn.example.com/a.png", title: "" },
+      { title: "Chỉ có chữ" },
+    ] });
+    expect(r).toEqual({ ok: true, value: { stageSlides: [
+      { image: IMG, title: "Đấu giá", caption: "iPhone 15 Pro" },
+      { image: "https://cdn.example.com/a.png", title: "", caption: "" },
+      { image: "", title: "Chỉ có chữ", caption: "" },
+    ] } });
+    expect(parseSettingsPatch({ stageSlides: [] }).ok).toBe(true);
+  });
+  it("từ chối: quá số slide, trường lạ, ảnh sai mẫu / scheme lạ, chữ quá dài, slide rỗng", () => {
+    const one = { title: "A" };
+    expect(parseSettingsPatch({ stageSlides: Array(STAGE_SLIDES_MAX).fill(one) }).ok).toBe(true);
+    expect(parseSettingsPatch({ stageSlides: Array(STAGE_SLIDES_MAX + 1).fill(one) }).ok).toBe(false);
+    expect(parseSettingsPatch({ stageSlides: [{ title: "A", evil: 1 }] }).ok).toBe(false);
+    for (const image of ["stage/abc.webp", "stalls/1/menu/0b7a3c1e-1234-4abc-8def-0123456789ab.webp", "../stage/x.webp",
+      "javascript:alert(1)", "data:image/png;base64,AAAA", "ftp://x/y.png", "https://u:p@x.com/a.png", "https://x.com/a b.png",
+      "https://x.com/" + "a".repeat(STAGE_URL_MAX), 5]) {
+      expect(parseSettingsPatch({ stageSlides: [{ image, title: "A" }] }).ok, String(image)).toBe(false);
+    }
+    expect(parseSettingsPatch({ stageSlides: [{ title: "x".repeat(61) }] }).ok).toBe(false);
+    expect(parseSettingsPatch({ stageSlides: [{ title: "A", caption: "x".repeat(141) }] }).ok).toBe(false);
+    expect(parseSettingsPatch({ stageSlides: [{ title: "A\u0000" }] }).ok).toBe(false);
+    expect(parseSettingsPatch({ stageSlides: [{ image: "", title: "  " }] }).ok).toBe(false);
+    expect(parseSettingsPatch({ stageSlides: "x" }).ok).toBe(false);
+    expect(parseSettingsPatch({ stageSlides: [null] }).ok).toBe(false);
+  });
+  it("thời gian mỗi slide: số nguyên 3–60", () => {
+    expect(parseSettingsPatch({ stageSlideSeconds: 3 }).ok).toBe(true);
+    expect(parseSettingsPatch({ stageSlideSeconds: 60 }).ok).toBe(true);
+    for (const v of [2, 61, 8.5, "8", null]) expect(parseSettingsPatch({ stageSlideSeconds: v }).ok).toBe(false);
+  });
+});
+
+describe("cài đặt sân khấu: nhạc", () => {
+  const url = "https://example.com/nhac.mp3";
+  it("nhận URL http/https, âm lượng 0–1; tắt nhạc thì startedAt = null", () => {
+    expect(parseSettingsPatch({ stageMusic: { url, playing: true, volume: 0.5, startedAt: "2026-11-29T10:00:00Z" } }))
+      .toEqual({ ok: true, value: { stageMusic: { url, playing: true, volume: 0.5, startedAt: "2026-11-29T10:00:00.000Z" } } });
+    expect(parseSettingsPatch({ stageMusic: { url, playing: false, startedAt: "2026-11-29T10:00:00Z" } }))
+      .toEqual({ ok: true, value: { stageMusic: { url, playing: false, volume: 0.8, startedAt: null } } });
+    expect(parseSettingsPatch({ stageMusic: { url: "", playing: false } }))
+      .toEqual({ ok: true, value: { stageMusic: { ...DEFAULT_STAGE_MUSIC } } });
+  });
+  it("từ chối: bật khi chưa có link, scheme lạ, link quá dài, âm lượng ngoài 0–1, trường lạ, startedAt hỏng", () => {
+    for (const m of [
+      { playing: true }, { url: "javascript:alert(1)" }, { url: "file:///etc/passwd" }, { url: "https://x.com/" + "a".repeat(STAGE_URL_MAX) },
+      { url, volume: 1.5 }, { url, volume: -0.1 }, { url, volume: "1" }, { url, hack: true }, { url, playing: "yes" },
+      { url, playing: true, startedAt: "hôm qua" }, null, [],
+    ]) expect(parseSettingsPatch({ stageMusic: m }).ok, JSON.stringify(m)).toBe(false);
+  });
+  it("resolveStageMusic: vừa bật hoặc đổi bài → bây giờ; chỉ đổi âm lượng → giữ; tắt → null", () => {
+    const off = { ...DEFAULT_STAGE_MUSIC, url };
+    const now = "2026-11-29T12:00:00.000Z";
+    const on = resolveStageMusic(off, { ...off, playing: true, startedAt: "1999-01-01T00:00:00.000Z" }, now);
+    expect(on.startedAt).toBe(now);
+    const later = "2026-11-29T12:05:00.000Z";
+    expect(resolveStageMusic(on, { ...on, volume: 0.3, startedAt: null }, later).startedAt).toBe(now);
+    expect(resolveStageMusic(on, { ...on, url: "https://example.com/khac.mp3" }, later).startedAt).toBe(later);
+    expect(resolveStageMusic(on, { ...on, playing: false }, later).startedAt).toBeNull();
+  });
+  it("giá trị hỏng (catalog cũ) → mặc định", () => {
+    expect(normalizeSettings({ stageMusic: { url: "ftp://x" }, stageSlides: [{}], stageSlideSeconds: 0 }))
+      .toEqual(DEFAULT_SETTINGS);
   });
 });

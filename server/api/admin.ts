@@ -1,4 +1,4 @@
-import express, { type Application } from "express";
+import express, { type Application, type NextFunction, type Request, type Response } from "express";
 import type { AoiStatus } from "../../shared/admin.ts";
 import { requireRole, type Auth, type AuthedRequest } from "../auth.ts";
 import type { CatalogStore } from "../catalog.ts";
@@ -8,12 +8,15 @@ import { createStall, deleteStall, listStalls, updateStall } from "../admin/stal
 import { listUsers, updateUser } from "../admin/users.ts";
 import { parseId, parseSettingsInput, parseStallInput, parseUserPatch, parseUuid, ValidationError } from "../validate.ts";
 import { loadSettings, saveSettings } from "../settings.ts";
+import { resolveStageMusic } from "../../shared/settings.ts";
 import { handle } from "./handle.ts";
 import { adminOrderRoutes } from "./orders.ts";
 import { PENDING_BUCKET, PUBLIC_BUCKET, type ImageStore } from "../imageStore.ts";
 import { adminBannerRoutes } from "./banners.ts";
 import { dropBannerFiles } from "../seller/banner.ts";
 import type { ClearedBanner } from "../admin/stalls.ts";
+import { confirmStageUpload, createStageUpload } from "../admin/stageImages.ts";
+import { RateLimiter, rateLimit } from "../rateLimit.ts";
 
 export interface AdminDeps {
   auth: Auth;
@@ -25,6 +28,8 @@ export interface AdminDeps {
   imageBase?: string;
   /** Số người online và số người mỗi người thấy trung bình (từ room) */
   stats: () => Promise<{ online: number; visibleAvg: number }>;
+  /** Test truyền giới hạn riêng. Mặc định: 30 vé upload ảnh sân khấu / phút mỗi admin. */
+  limits?: { stageUploads?: RateLimiter };
 }
 
 export function adminApiRoutes(app: Application, d: AdminDeps) {
@@ -88,14 +93,30 @@ export function adminApiRoutes(app: Application, d: AdminDeps) {
     res.json(await aoiStatus());
   }));
 
-  // Cài đặt chung của chợ (cổng chào…; sân khấu sau này): lưu DB, phần công khai đi theo catalog → mọi người thấy sau ~1 s.
+  // Cài đặt chung của chợ (cổng chào, sân khấu: slide, nhạc): lưu DB, phần công khai đi theo catalog → mọi người thấy sau ~1 s.
   r.get("/settings", handle(async (_req, res) => { res.json({ settings: await loadSettings(d.sql) }); }));
   r.put("/settings", handle(async (req, res) => {
     const patch = parseSettingsInput(req.body);
+    // Nhạc: thời điểm bắt đầu do server đặt (bật / đổi bài = bây giờ), không tin giá trị client gửi.
+    if (patch.stageMusic) patch.stageMusic = resolveStageMusic((await loadSettings(d.sql)).stageMusic, patch.stageMusic, new Date().toISOString());
     const settings = await saveSettings(d.sql, patch, (req as AuthedRequest).user.id);
     console.log(`[admin] Cài đặt chợ → ${JSON.stringify(patch)}`);
     await changed();
     res.json({ settings });
+  }));
+
+  // Ảnh slide màn hình sân khấu: vé upload (signed URL, bucket public-images, stage/{uuid}.webp) rồi xác nhận.
+  // Ảnh chỉ được dùng khi admin lưu slide (PUT /settings); ảnh không còn slide nào dùng bị job dọn ảnh xóa sau 24 giờ.
+  const stageUploads = rateLimit(d.limits?.stageUploads ?? new RateLimiter(30));
+  const needImages = (_req: Request, res: Response, next: NextFunction) => {
+    if (!d.images) { res.status(503).json({ error: "Server chưa bật upload ảnh (thiếu SUPABASE_SERVICE_ROLE_KEY)" }); return; }
+    next();
+  };
+  r.post("/stage/uploads", needImages, stageUploads, handle(async (_req, res) => {
+    res.status(201).json(await createStageUpload(d.images!));
+  }));
+  r.post("/stage/uploads/confirm", needImages, handle(async (req, res) => {
+    res.json(await confirmStageUpload(d.images!, req.body));
   }));
 
   adminBannerRoutes(r, { sql: d.sql, catalog: d.catalog, images: d.images ?? null, imageBase: d.imageBase ?? "" });

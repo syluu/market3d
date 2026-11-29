@@ -20,7 +20,7 @@ import { CounterCards } from "./counterCards.ts";
 import { FOLLOW_CAM, SEATED_LABEL_Y, labelYUnderSign } from "./stallLayout.ts";
 import { onUiLockChange, uiLocked } from "./uiLock.ts";
 import { SIT_RANGE, counterFrontMid, seatYawForX } from "../../shared/seat.ts";
-import { SELLER_SUFFIX, SellerSeats, seatPlan } from "./sellerSeats.ts";
+import { SellerSeats, seatPlan, sellerLabel } from "./sellerSeats.ts";
 import { cartCount, clearCart, onCartChange } from "./cart.ts";
 import { buyButton } from "./buyButton.ts";
 import { openCheckout } from "./checkout.ts";
@@ -225,7 +225,6 @@ function seatTick(now: number) {
   sellerSeats.sync(seatPlan({ stalls: catalog.stalls, presence: (id) => presence?.get(String(id)) ?? 0, seatedInView }));
   renderSeatBtn();
 }
-const sellerLabel = (name: string, stall: number) => (stall >= 0 ? name + SELLER_SUFFIX : name);
 
 // ---------- Trang phục ----------
 let customizing = false;
@@ -911,11 +910,11 @@ function frame(now: number) {
   const seatedY = SEATED_LABEL_Y; // dưới mép dưới biển tên khi nhìn từ camera đi theo (stallLayout.ts)
   const people: LabelEntry[] = [];
   if (me && !customizing) {
-    people.push({ key: myKey, name: sellerLabel(myName, myStall), x: me.x, z: me.z, dist: 0, self: true, y: sitting ? seatedY : undefined });
+    people.push({ key: myKey, name: sellerLabel(myName, myStall >= 0, sitting), x: me.x, z: me.z, dist: 0, self: true, y: sitting ? seatedY : undefined });
   }
   for (const r of remotes.values()) {
     people.push({
-      key: r.key, name: sellerLabel(r.name, r.state.stall ?? NO_STALL), x: r.avatar.x, z: r.avatar.z, dist: r.avatar.dist,
+      key: r.key, name: sellerLabel(r.name, (r.state.stall ?? NO_STALL) >= 0, r.avatar.pose === POSE_SIT), x: r.avatar.x, z: r.avatar.z, dist: r.avatar.dist,
       y: r.avatar.pose === POSE_SIT ? seatedY : undefined,
     });
   }

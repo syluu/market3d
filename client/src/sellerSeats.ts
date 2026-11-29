@@ -15,6 +15,13 @@ export const SELLER_SUFFIX = " · Chủ sạp";
 export const AWAY_SUFFIX = " (vắng)";
 export const AWAY_SIGN = "Chủ sạp đang dạo chợ";
 
+/**
+ * Tên trên đầu: "· Chủ sạp" chỉ khi người bán đang NGỒI trong sạp (người thật đang ngồi, hoặc người ngồi tĩnh).
+ * Người bán đi dạo trong chợ có nhãn tên như mọi người.
+ */
+export const sellerLabel = (name: string, isSeller: boolean, seated: boolean) =>
+  isSeller && seated ? name + SELLER_SUFFIX : name;
+
 export interface SeatDoll { stallId: number; slot: number; name: string; look: Look; away: boolean }
 export interface SeatSign { stallId: number; slot: number }
 export interface SeatPlan { dolls: SeatDoll[]; signs: SeatSign[] }
@@ -90,7 +97,7 @@ export class SellerSeats {
     const out: LabelEntry[] = [];
     for (const { avatar, d } of this.dolls.values()) {
       out.push({
-        key: `doll:${d.stallId}`, name: d.name + SELLER_SUFFIX + (d.away ? AWAY_SUFFIX : ""),
+        key: `doll:${d.stallId}`, name: sellerLabel(d.name, true, true) + (d.away ? AWAY_SUFFIX : ""),
         x: avatar.x, z: avatar.z, dist: avatar.dist, y: SEATED_LABEL_Y, style: d.away ? "faded" : "other",
       });
     }

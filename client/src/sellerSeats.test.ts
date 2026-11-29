@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sanitizeLook } from "../../shared/config.ts";
-import { AWAY_SUFFIX, SELLER_SUFFIX, fallbackLook, planKey, seatPlan } from "./sellerSeats.ts";
+import { AWAY_SUFFIX, SELLER_SUFFIX, fallbackLook, planKey, seatPlan, sellerLabel } from "./sellerSeats.ts";
 
 const LOOK = { hairStyle: 1, hairColor: 2, skin: 3, topType: 0, topColor: 4, pattern: 0, patternColor: 5, bottomType: 1, bottomColor: 6, shoeColor: 2 };
 const stalls = [
@@ -42,5 +42,18 @@ describe("seatPlan", () => {
     expect(fallbackLook(7)).not.toEqual(fallbackLook(8));
     expect(SELLER_SUFFIX).toBe(" · Chủ sạp");
     expect(AWAY_SUFFIX).toBe(" (vắng)");
+  });
+});
+
+describe("sellerLabel", () => {
+  it("người bán đang ngồi trong sạp: tên kèm '· Chủ sạp'", () => {
+    expect(sellerLabel("Chị Ba", true, true)).toBe("Chị Ba · Chủ sạp");
+  });
+  it("người bán đi dạo ngoài sạp: chỉ tên, như mọi người", () => {
+    expect(sellerLabel("Chị Ba", true, false)).toBe("Chị Ba");
+  });
+  it("người không có sạp: luôn chỉ tên", () => {
+    expect(sellerLabel("Khách", false, false)).toBe("Khách");
+    expect(sellerLabel("Khách", false, true)).toBe("Khách");
   });
 });

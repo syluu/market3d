@@ -417,18 +417,23 @@ export function buildStage(rows: number, quality: "high" | "low"): Stage {
     // Độ dài chùm: tới mặt đất / sàn (đèn treo) hoặc 30 m lên trời (đèn sàn).
     let len = 30;
     let hitY = 0;
+    let ground = 0; // độ dài tới đúng mặt đất / sàn (vũng sáng chỉ vẽ khi chùm chạm tới đó)
     if (d.y < -0.05) {
       len = (h.p.y - 0) / -d.y;
       const hx = h.p.x + d.x * len, hz = h.p.z + d.z * len;
       if (Math.abs(hx) < STAGE_DECK_HALF_W && hz > F && hz < B) { hitY = DY; len = (h.p.y - DY) / -d.y; }
+      ground = len;
       len = Math.min(len, 34);
+      // Như laze: chùm hướng ra khán giả chỉ tới mép đầu sân trước và hai mép sân, không vươn vào dãy sạp.
+      if (d.z < -1e-3) len = Math.min(len, (h.p.z - plazaZ0) / -d.z);
+      if (Math.abs(d.x) > 1e-3) len = Math.min(len, Math.max(0.5, (STAGE_PLAZA_HALF_W - 0.5 - Math.sign(d.x) * h.p.x) / Math.abs(d.x)));
     }
     const r = len * spread;
     const lens = 0.47;
     _p.copy(h.p).addScaledVector(d, lens);
     beams.setMatrixAt(i, _m.compose(_p, _q, _s.set(r, len, r)));
     beams.setColorAt(i, _c.copy(color).multiplyScalar(inten));
-    if (d.y < -0.05 && len < 34) {
+    if (d.y < -0.05 && len >= ground - 1e-3 && len < 34) {
       _p.copy(h.p).addScaledVector(d, len + lens);
       _p.y = hitY + 0.03;
       const pr = r * 2.3;
@@ -522,7 +527,12 @@ export function buildStage(rows: number, quality: "high" | "low"): Stage {
         const yaw = yaw0 + u * spread * 1.6;
         // Tia trên mặt đất dừng ở mặt đất. Tia luôn sáng (không tắt/bật theo nhịp → không chớp).
         _d.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
-        const len = Math.min(48, (src.y - 0.3) / Math.max(0.02, -_d.y));
+        // Tia chỉ chiếu trong sân khấu + sân trước: dừng ở mặt đất, ở mép đầu sân trước (hết dãy sạp) và ở hai mép sân.
+        // Tia dài vươn vào chợ quét ngang tầm nhìn người đang đi trong dãy sạp, trông như chớp sáng.
+        const toGround = (src.y - 0.3) / Math.max(0.02, -_d.y);
+        const toPlazaStart = (src.z - plazaZ0) / Math.max(1e-3, -_d.z);
+        const toSide = (STAGE_PLAZA_HALF_W - 0.5 - Math.abs(src.x)) / Math.max(1e-3, Math.abs(_d.x));
+        const len = Math.max(0.5, Math.min(toGround, toPlazaStart, toSide));
         _q.setFromUnitVectors(FWD, _d);
         lasers.setMatrixAt(i, _m.compose(src, _q, _s.set(1, 1, len)));
         lasers.setColorAt(i, _c.setHex(col).multiplyScalar(0.8 + 0.1 * b.kick));

@@ -118,7 +118,11 @@ stageScreen.setTarget((t) => stage?.setScreenTexture(t));
 const MUTE_KEY = "cho3d-stage-mute";
 let stageMuted = (() => { try { return localStorage.getItem(MUTE_KEY) === "1"; } catch { return false; } })();
 /** Nhạc sân khấu (stageMusic.ts): phát khi admin bật, to/nhỏ theo khoảng cách, đồng bộ theo giờ server. */
-const stageAudio = new StageAudio({ now: () => serverNow(), onBlocked: (b) => $("musicHint").classList.toggle("hidden", !b) });
+const stageAudio = new StageAudio({
+  now: () => serverNow(),
+  onBlocked: (b) => $("musicHint").classList.toggle("hidden", !b),
+  onFailed: () => note("Không phát được nhạc sân khấu: link admin đặt không phải file nhạc."),
+});
 stageAudio.setMuted(stageMuted);
 let musicStartMs = NaN;
 function applyMusic(s: PublicSettings) {

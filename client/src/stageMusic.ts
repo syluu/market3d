@@ -25,6 +25,8 @@ export interface StageAudioOptions {
   onBlocked(blocked: boolean): void;
   /** Giờ server (ms). */
   now(): number;
+  /** Link không phát được (cả có lẫn không crossOrigin), thường do admin dán link trang web thay vì file nhạc. */
+  onFailed?(url: string): void;
 }
 
 export class StageAudio {
@@ -39,6 +41,8 @@ export class StageAudio {
   private bins: Uint8Array<ArrayBuffer> | null = null;
   private corsOk = false;
   private gestureBound = false;
+  /** Link vừa lỗi: không tải lại liên tục mỗi lần tới gần (admin đổi link thì thử lại). */
+  private failedUrl: string | null = null;
   /** Cho test / bảng đo. */
   readonly stats = { active: false, cors: false, blocked: false, src: "", resyncs: 0, drift: 0 };
 
@@ -73,7 +77,7 @@ export class StageAudio {
     const m = this.music;
     if (!m || this.muted) return;
     if (!this.el) {
-      if (dist > AUDIO_NEAR) return;
+      if (dist > AUDIO_NEAR || m.url === this.failedUrl) return;
       this.create(true);
     } else if (dist > AUDIO_FAR) {
       this.release();
@@ -120,7 +124,7 @@ export class StageAudio {
       // Có crossOrigin mà lỗi (thường do link không có CORS): thử lại không crossOrigin. Lỗi nữa thì thôi.
       this.drop(el);
       if (cors) this.create(false);
-      else console.warn("[stage] Không phát được nhạc sân khấu:", m.url);
+      else { console.warn("[stage] Không phát được nhạc sân khấu:", m.url); this.failedUrl = m.url; this.opts.onFailed?.(m.url!); }
     });
     el.src = m.url!;
     this.stats.active = true;

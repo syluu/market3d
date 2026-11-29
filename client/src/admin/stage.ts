@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { errMsg, html, val } from "./html.ts";
 import { api } from "../api.ts";
 import { uploadStageImage } from "../ui/upload.ts";
+import { musicLinkProblem, probeAudio } from "./musicLink.ts";
 import { thumbPath } from "../../../shared/seller.ts";
 import {
   STAGE_SLIDES_MAX, STAGE_SLIDE_CAPTION_MAX, STAGE_SLIDE_SECONDS, STAGE_SLIDE_TITLE_MAX, STAGE_URL_MAX,
@@ -143,6 +144,13 @@ function MusicCard({ initial }: { initial: StageMusic }) {
 
   const put = async (playing: boolean) => {
     setBusy(true);
+    // Bật nhạc / đổi link: thử phát link ngay trong trình duyệt admin. Link trang web (Zing MP3, YouTube…) thì
+    // mọi người sẽ không nghe gì trong khi đèn vẫn nháy, nên chặn từ đây.
+    if (playing && url.trim() && url.trim() !== (music.playing ? music.url : null)) {
+      setMsg({ text: "Đang thử link nhạc…", ok: true });
+      const problem = musicLinkProblem(url) ?? await probeAudio(url.trim());
+      if (problem) { setMsg({ text: problem, ok: false }); setBusy(false); return; }
+    }
     try {
       const body = { stageMusic: { url: url.trim() || null, playing, volume } };
       const r = await api<{ settings: MarketSettings }>("/api/admin/settings", { method: "PUT", body: JSON.stringify(body) });
@@ -158,10 +166,11 @@ function MusicCard({ initial }: { initial: StageMusic }) {
     <div class="card">
       <h3>Nhạc sân khấu</h3>
       <p>${music.playing ? html`<b class="ok">● Đang phát</b> <span class="muted">từ ${since}</span>` : html`<span class="muted">○ Đang tắt</span>`}</p>
-      <label>Link nhạc (MP3 hoặc file âm thanh, http/https)
+      <label>Link trực tiếp tới file nhạc (.mp3…). Link trang Zing MP3, YouTube, Spotify… không phát được
         <input type="url" placeholder="https://…/bai-hat.mp3" value=${url} maxLength=${STAGE_URL_MAX} onInput=${(e: Event) => setUrl(val(e))} />
       </label>
-      ${url.trim() && /^https?:\/\//i.test(url.trim()) && html`<audio class="preview" controls preload="none" src=${url.trim()}></audio>`}
+      ${url.trim() && musicLinkProblem(url) && html`<p class="err"><small>${musicLinkProblem(url)}</small></p>`}
+      ${url.trim() && !musicLinkProblem(url) && html`<audio class="preview" controls preload="none" src=${url.trim()}></audio>`}
       <label>Âm lượng: ${Math.round(volume * 100)}%
         <input type="range" min="0" max="1" step="0.05" value=${volume} onInput=${(e: Event) => setVolume(Number(val(e)))} />
       </label>

@@ -106,6 +106,7 @@ Repo có sẵn `render.yaml`. Chỉ cần **một** web service: server Node v�
 
 - **Sạp:** tạo sạp ở ô trống hoặc ô mới; đặt tên, màu mái và email Google của người bán. Có thể sửa hoặc gỡ sạp. Người đang ở trong chợ thấy thay đổi sau khoảng 1 giây mà không phải tải lại trang. Chợ mặc định 5 hàng (10 ô) và dài ra / ngắn lại theo từng hàng, xem [Kích thước chợ](#kích-thước-chợ-cuối-chợ-và-chỗ-cho-sân-khấu).
 - **Người dùng:** tìm theo email hoặc tên; cấp hoặc bỏ quyền admin; khóa tài khoản.
+- **Sân khấu:** slide trên màn hình lớn ở cuối chợ (tải ảnh lên hoặc dán link ảnh, tiêu đề, chú thích, ↑ ↓ sắp xếp, xóa, số giây mỗi slide) và nhạc (dán link MP3, nghe thử, âm lượng, **Bật nhạc** / **Tắt nhạc**). Xem [Sân khấu cuối chợ](#sân-khấu-cuối-chợ).
 - **Duyệt banner:** banner người bán gửi lên. Mỗi banner hiện bản lớn, bản 400 px (đúng ảnh sẽ hiện trong chợ) và banner đang hiện của sạp (nếu có). Bấm **Duyệt**, hoặc **Từ chối** kèm lý do (≤ 200 ký tự, người bán sẽ thấy). Link xem trước hết hạn sau 10 phút; bấm **Tải lại** để lấy link mới.
 - **Cài đặt:**
   - **Cổng chào:** chọn chủ đề (Mặc định, Giáng sinh, Năm mới / Tết, Trung thu) và chữ trên cổng (≤ 40 ký tự, mặc định "CHỢ 3D"), bấm Lưu. Lưu trong DB (bảng `market_settings`), người trong chợ thấy cổng mới sau khoảng 1 giây, không phải tải lại trang. Xem [Cổng chào](#cổng-chào-4-chủ-đề).
@@ -125,17 +126,18 @@ Repo có sẵn `render.yaml`. Chỉ cần **một** web service: server Node v�
 ### Kích thước chợ, cuối chợ và chỗ cho sân khấu
 
 ```
-z âm ← CỔNG CHÀO (GATE_Z = −24) · lối lát đá · chỗ xuất hiện · hàng 1 (z = 0) … hàng cuối · CUỐI CHỢ (marketEndZ) · SÂN KHẤU (stageZone, 36 m) → z dương
+z âm ← CỔNG CHÀO (GATE_Z = −24) · lối lát đá · chỗ xuất hiện · hàng 1 (z = 0) … hàng cuối · CUỐI CHỢ (marketEndZ) · SÂN TRƯỚC · BẬC · SÂN KHẤU (stageZone, 36 m) → z dương
 ```
 
 - **Mặc định 5 hàng = 10 ô** (A01–A05 bên trái, B01–B05 bên phải), kể cả khi chưa có sạp nào; ô trống hiện "Cho thuê". Ô số `slot` ở hàng `floor(slot / 2)`, bên A nếu chẵn, B nếu lẻ (`slotPosition`).
 - **Dài ra theo cả hàng:** số hàng = `max(5, hàng của ô xa nhất đang có sạp)` (`rowsFor` / `rowsForStalls` ở `shared/catalog.ts`). "+ Thêm sạp" của admin luôn lấy ô trống nhỏ nhất, nên sạp thứ 11 nằm ở A06 và dãy thành 6 hàng (B06 là "Cho thuê"); với N sạp không chọn ô tay, dãy có `max(5, ceil(N/2))` hàng. Admin vẫn chọn được ô tùy ý trong các hàng đang có cộng thêm hàng kế tiếp (tối đa ô 127 = 64 hàng, DB chặn bằng `stalls_slot_max`); chọn ô xa thì các ô ở giữa là "Cho thuê".
 - **Ngắn lại:** gỡ hết sạp ở các hàng cuối thì dãy ngắn lại (không dưới 5 hàng). Sạp đang có không bao giờ đổi chỗ, cây và chậu của các ô cũ cũng giữ nguyên (mỗi ô gọi `rand()` theo đúng thứ tự cũ; cây hai bên dùng dãy số ngẫu nhiên riêng mỗi bên, chợ dài ra chỉ thêm cây ở cuối).
-- **Mọi thứ đi theo ngay:** catalog có `rows` → server đổi vùng đi (`setRows`), người đang đứng ngoài vùng đi mới (vd. ở hàng vừa bị gỡ) được đưa về mép gần nhất và nhận `correct` (giữ tư thế; người đang ngồi ghế sạp không bị đụng tới); client dựng lại chợ (`buildMarket`) và đổi vùng đi; người vào lại với vị trí cũ ngoài dãy bị kẹp vào trong.
-- **Cuối chợ để trống cho sân khấu:** dùng các hàm ở `shared/config.ts`, đừng tự cộng `STALL_SPACING`:
+- **Mọi thứ đi theo ngay:** catalog có `rows` → server đổi vùng đi (`setRows`: lối đi + sân trước + bậc + sàn sân khấu), người đang đứng ngoài vùng đi mới (vd. ở hàng vừa bị gỡ, hay trên sân khấu cũ khi dãy ngắn lại) được đưa về điểm gần nhất và nhận `correct` (giữ tư thế; người đang ngồi ghế sạp không bị đụng tới); client dựng lại chợ (`buildMarket`) và đổi vùng đi; người vào lại với vị trí cũ ngoài dãy bị kẹp vào trong.
+- **Cuối chợ là sân khấu:** dùng các hàm ở `shared/config.ts` / `shared/stage.ts`, đừng tự cộng `STALL_SPACING`:
   - `streetLength(rows)`: z của hàng sạp cuối;
   - `marketEndZ(rows)`: mép cuối vùng đi (sau hàng cuối 6 m); sạp và cây hai bên dừng ở đây;
-  - `stageZone(rows)`: `{ minX: −16, maxX: 16, minZ: marketEndZ, maxZ: marketEndZ + 36 }` — hiện trống, nền gạch trải tới hết khoảng này (+20 m). Chợ dài ra thì khoảng này lùi theo. Người chơi chưa đi vào được (vùng đi dừng ở `marketEndZ`); muốn cho đứng xem thì mở rộng `boundsForRows`. Fog bắt đầu ở 45 m, camera nhìn xa 140 m.
+  - `stageZone(rows)`: `{ minX: −16, maxX: 16, minZ: marketEndZ, maxZ: marketEndZ + 36 }` — chỗ của sân khấu, nền gạch trải tới hết khoảng này (+20 m). Chợ dài ra thì khoảng này lùi theo (sân khấu dựng lại theo số hàng). Fog bắt đầu ở 45 m, camera nhìn xa 140 m.
+  - `stageLayout(rows)` (`shared/stage.ts`): sân trước 13.6 m (khán giả), bậc 2.4 m, mép trước sàn ở `marketEndZ + 16`, sàn sâu 10.5 m, màn hình ở cuối sàn. `walkRects(rows)` là vùng đi (server và client dùng chung), `boundsForRows` vẫn là lối đi giữa chợ (ghế người bán, chỗ đứng dậy).
 
 ### Cổng chào (4 chủ đề)
 
@@ -149,7 +151,7 @@ Cổng ở lối vào (`GATE_Z = −24`, sau chỗ xuất hiện, đủ xa để
 | Trung thu | cột tím than viền vàng, trăng tròn có quầng, mây, thỏ ngọc ngồi trên xà, câu đối | đèn ông sao và đèn lồng tròn đung đưa, đom đóm bay (260 hạt) |
 
 - **Chữ trên cổng** lấy từ cài đặt `gateTitle` (mặc định "CHỢ 3D"; trước đây cố định "DÃY LAPTOP & ĐIỆN THOẠI"), tự co chữ cho vừa bảng; dòng nhỏ bên dưới và câu đối theo chủ đề.
-- **Chi phí** (mỗi mục 1 draw call, không tăng theo số người/sạp): khối tĩnh màu đỉnh gộp một geometry (Lambert) · phần phát sáng tĩnh gộp một geometry (Basic) · bảng tên + 4 câu đối: một mesh, một canvas 1536 × 840 (≈ 6.9 MB GPU kể cả mipmap) · bóng đèn: một InstancedMesh, đổi màu instance ~15 lần/giây · mỗi loại đồ treo đung đưa một InstancedMesh (5 ma trận/khung hình) · hạt: một `Points`, chuyển động trong vertex shader (CPU chỉ đổi một uniform).
+- **Chi phí** (mỗi mục 1 draw call, không tăng theo số người/sạp): khối tĩnh màu đỉnh gộp một geometry (Lambert) · phần phát sáng tĩnh gộp một geometry (Basic) · bảng tên + 4 câu đối: một mesh, một canvas 1536 × 420 (≈ 3.4 MB GPU kể cả mipmap; câu đối được vẽ xoay ngang trong atlas rồi xoay lại bằng UV — trước đây canvas 1536 × 840 ≈ 6.9 MB, phần lớn để trống) · bóng đèn: một InstancedMesh, đổi màu instance ~15 lần/giây · mỗi loại đồ treo đung đưa một InstancedMesh (5 ma trận/khung hình) · hạt: một `Points`, chuyển động trong vertex shader (CPU chỉ đổi một uniform).
 
   | | draw call | tam giác | hạt |
   |---|---|---|---|
@@ -166,10 +168,73 @@ Cổng ở lối vào (`GATE_Z = −24`, sau chỗ xuất hiện, đủ xa để
 ### Cài đặt chung của chợ (`market_settings`) — thêm cài đặt mới
 
 - Bảng `market_settings (key text primary key, value jsonb, updated_at, updated_by)` (migration `008_market_settings.sql`): mỗi cài đặt một dòng. Khóa chưa có dòng = giá trị mặc định; giá trị hỏng trong DB cũng về mặc định (có log).
-- Danh sách cài đặt, giá trị mặc định, cách kiểm tra và cài đặt nào công khai nằm ở **một chỗ**: `shared/settings.ts` (`MarketSettings`, `DEFAULT_SETTINGS`, `SETTING_FIELDS`). Hiện có `gateTheme` (khóa `gate_theme`, chỉ nhận 4 chủ đề) và `gateTitle` (`gate_title`, chuỗi 1–40 ký tự sau khi gộp khoảng trắng, không có NUL / ký tự điều khiển / ký tự định hướng).
+- Danh sách cài đặt, giá trị mặc định, cách kiểm tra và cài đặt nào công khai nằm ở **một chỗ**: `shared/settings.ts` (`MarketSettings`, `DEFAULT_SETTINGS`, `SETTING_FIELDS`). Hiện có:
+  - `gateTheme` (khóa `gate_theme`, chỉ nhận 4 chủ đề) và `gateTitle` (`gate_title`, chuỗi 1–40 ký tự sau khi gộp khoảng trắng, không có NUL / ký tự điều khiển / ký tự định hướng);
+  - `stageSlides` (`stage_slides`): tối đa 10 slide `{ image, title, caption }` — `image` là `""`, đường dẫn ảnh đã upload đúng mẫu `stage/{uuid}.webp`, hoặc URL `http(s)://` ≤ 500 ký tự (không có user:pass, khoảng trắng); tiêu đề ≤ 60, chú thích ≤ 140 ký tự (cùng luật ký tự như tên cổng); slide phải có ảnh hoặc tiêu đề; trường lạ trong slide bị từ chối;
+  - `stageSlideSeconds` (`stage_slide_seconds`): số nguyên 3–60, mặc định 8;
+  - `stageMusic` (`stage_music`): `{ url: string | null, playing, startedAt: ISO | null, volume: 0–1 }` — link http/https ≤ 500 ký tự, bật nhạc phải có link. **`startedAt` do server đặt** trong `PUT /api/admin/settings` (`resolveStageMusic`): vừa bật hoặc đổi link khi đang bật → bây giờ; chỉ đổi âm lượng → giữ; tắt → `null`. Giá trị client gửi bị bỏ qua.
 - API (chỉ admin, trong router `/api/admin`): `GET /api/admin/settings` → `{ settings }`; `PUT /api/admin/settings` với một phần cài đặt (vd. `{ "gateTheme": "tet" }`) → kiểm tra, ghi trong một transaction, nạp lại catalog rồi trả `{ settings }`. Trường lạ, body rỗng, giá trị sai → 400 kèm lý do tiếng Việt; không token 401; không phải admin 403.
 - Phần công khai đi theo catalog: `GET /api/stalls` có `settings`. Ghi cài đặt = catalog đổi ETag → room gửi `catalog` → mọi client tải lại sau 0.4–1 giây; client so riêng phần sạp và phần cài đặt nên đổi cài đặt chỉ dựng lại phần liên quan (`main.ts` `reloadCatalog`).
-- **Thêm cài đặt (vd. sân khấu: danh sách slide, nhạc):** thêm trường vào `MarketSettings` + `DEFAULT_SETTINGS`, thêm một dòng vào `SETTING_FIELDS` (khóa DB, `public`, hàm kiểm tra trả `{ ok, value } | { ok: false, error }`), thêm ô trong tab Cài đặt (`client/src/admin/settings.ts`), và ở client đọc `catalog.settings.<trường>` (thêm nhánh so sánh trong `reloadCatalog` nếu muốn chỉ dựng lại sân khấu). Không cần migration mới. Cài đặt không công khai (`public: false`) chỉ có ở API admin.
+- **Thêm cài đặt:** thêm trường vào `MarketSettings` + `DEFAULT_SETTINGS`, thêm một dòng vào `SETTING_FIELDS` (khóa DB, `public`, hàm kiểm tra trả `{ ok, value } | { ok: false, error }`), thêm ô trong tab Cài đặt (`client/src/admin/settings.ts`), và ở client đọc `catalog.settings.<trường>` (thêm nhánh so sánh trong `reloadCatalog` nếu muốn chỉ dựng lại sân khấu). Không cần migration mới. Cài đặt không công khai (`public: false`) chỉ có ở API admin.
+
+### Sân khấu cuối chợ
+
+Sân khấu lớn trong `stageZone`, quay mặt về phía cổng (`client/src/stage.ts`, bố cục `shared/stage.ts`):
+
+- **Sân trước** 13.6 m × 30 m cho khán giả (nền lát sẫm hơn, hai bên có cột cờ phướn, loa nhỏ, bồn cây — nằm ngoài vùng đi nên không vướng ai).
+- **Sàn** cao 1.3 m, rộng 22 m, sâu 10.5 m, **5 bậc lên** ở giữa (rộng 6 m, có lan can), mũi bậc và mép sàn có dải LED, đèn chân sàn ở dải 0.4 m trước sàn.
+- **Màn hình LED** 14 × 7.9 m ở cuối sàn, viền đen, hai cột truss đỡ; hai **cột LED** dạng VU meter hai bên.
+- **Loa đài**: mỗi bên một chồng loa (2 sub + 3 thùng mid/high) dưới đất và một dàn line array 6 thùng treo cong chữ J.
+- **Giàn đèn**: 4 cột truss, khung trên, mái đen, vách sau rèm đen có nếp, hai cánh gà; **16 đèn**: 6 moving head ở giàn trước (quét ra khán giả), 6 ở giàn giữa (chiếu vào sàn / màn hình), 4 đèn sàn chiếu lên trời; **3 máy laze** trên giàn sau, mỗi máy một quạt 10 tia.
+
+**Đi lên sân khấu:** vùng đi là hợp các hình chữ nhật (`walkRects`: lối đi chợ ±6.2 m, sân trước ±15 m, hai dải trước sàn, bậc, sàn). Bậc và sàn cách mặt đất bên cạnh một khe 0.4 m (lan can / mép sàn), nên chỉ lên được bằng bậc. Server kiểm tra **cả đoạn đi** giữa hai lần `move` (`walkSegment`, lấy mẫu 0.1 m, dung sai 0.15 m cho lúc cắt góc), không chỉ điểm đến — bước thẳng từ mặt đất lên sàn bị giữ lại ở mép và nhận `correct`. Server vẫn 2D; client vẽ nhân vật, bóng, nhãn tên, bong bóng chat và camera theo `groundHeight` (sàn 1.3 m, bậc dốc đều). Chạm/nhấp lên sàn khi đang ở dưới thì nhân vật tự đi qua chân bậc → lên bậc → tới đích (`nextWaypoint`), xuống cũng vậy. Đứng trên sàn quay ra khán giả thì camera không lùi ra sau màn hình (`stageCameraClip`). Ô "Bạn đang ở" hiện "Trước sân khấu" / "Trên sân khấu".
+
+**Màn hình (slide):**
+- Admin đặt tối đa 10 slide (ảnh + tiêu đề + chú thích) và số giây mỗi slide. Slide hiện tại = `floor(giờ server / số giây) mod số slide` (`stageSync.slideIndex`, giờ server lấy từ header `Date` — `api.ts serverNow()`), nên mọi người thấy cùng slide mà server không phải gửi gì thêm. Chưa có slide: màn hình chờ hiện tên chợ.
+- Vẽ vào **một canvas 1024 × 576** (≈ 3.1 MB GPU kể cả mipmap): nền gradient tối có vệt sáng, ảnh giữ tỉ lệ (letterbox) có viền sáng, thanh chữ gradient (tiêu đề tự co chữ, chú thích), nhãn "SÂN KHẤU" và chấm tiến trình, lưới điểm LED mờ. Slide chỉ có chữ: tiêu đề lớn giữa màn hình. Chuyển slide mờ dần trong ~0.4 s (6 lần vẽ). Canvas chỉ vẽ lại khi đổi slide hoặc ảnh vừa tải xong.
+- Chỉ tải ảnh khi người chơi cách mép sân khấu ≤ 80 m (giải phóng texture, canvas, ảnh khi xa hơn 95 m), chỉ ảnh của slide đang hiện và slide kế tiếp (bản 1600 px). Ảnh tải với `crossOrigin = "anonymous"`: ảnh trong bucket Supabase có CORS; link ngoài không có CORS thì coi như lỗi — slide vẫn hiện chữ kèm "Không tải được ảnh", thử lại sau 60 giây.
+- **Cho chế độ đấu giá sau này:** nội dung tách khỏi cách vẽ qua interface `ScreenContent` (`frameAt(nowMs)` → `{ key, title, caption, imageUrl, badge, index, count }`, `prefetch(nowMs)`). Hiện có `SlideshowContent`; một `AuctionContent` trả ảnh sản phẩm + tên + giá hiện tại (badge "ĐANG ĐẤU GIÁ") là dùng lại được màn hình, tải ảnh, giải phóng theo khoảng cách (`stageScreen.setContent`).
+- **Ảnh slide (admin upload):** cùng luồng ảnh sản phẩm — trình duyệt nén WebP 1600 px + 400 px, `POST /api/admin/stage/uploads` cấp vé (signed upload URL, `stage/{uuid}.webp` + `_s.webp` trong bucket `public-images`, 30 vé/phút mỗi admin), PUT thẳng lên Storage, `POST /api/admin/stage/uploads/confirm` kiểm tra đủ hai file và ≤ 2 MB (quá thì xóa). Ảnh chỉ được dùng khi admin bấm **Lưu slide**. Job dọn ảnh mỗi 24 giờ giữ ảnh `stage/` đang có trong `stage_slides` (kể cả `_s`) và xóa ảnh cũ hơn 24 giờ không còn slide nào dùng (xóa slide, upload rồi không lưu). Không có `SUPABASE_SERVICE_ROLE_KEY` thì upload trả 503, vẫn dùng được link ảnh ngoài.
+
+**Nhạc:**
+- Admin dán link (MP3 hoặc file âm thanh bất kỳ, http/https), bấm **Bật nhạc** → server đặt `startedAt = bây giờ`. Mọi client phát cùng vị trí: `(giờ server − startedAt) mod độ dài bài` (sau `loadedmetadata`), bài lặp lại; cứ 2 giây so lại, lệch > 1.5 s thì tua (`resyncTarget`, lệch tính vòng ở cuối/đầu bài). Luồng trực tiếp (độ dài vô hạn) thì phát tiếp, không tua.
+- **Âm lượng theo khoảng cách** tới mép trước sân khấu: to nhất trong 14 m, giảm dần (bình phương), không nghe từ 60 m (`musicVolume`), nhân âm lượng admin đặt. Chỉ tải/phát khi cách ≤ 70 m (giữ tới 82 m), xa hơn thì dừng và giải phóng hẳn — người ở đầu chợ dài không tốn băng thông nhạc.
+- **Tự phát bị chặn:** trình duyệt không cho phát khi người dùng chưa bấm gì (vd. vào thẳng bằng `?name=`). Khi đó hiện nút "🎵 Bấm để nghe nhạc sân khấu"; bấm vào đó hoặc lần chạm / bấm phím đầu tiên bất kỳ đâu sẽ phát (nhảy ngay tới vị trí chung).
+- **Tắt tiếng:** nút 🔊 / 🔇 cạnh nút động tác (chỉ hiện khi đang có nhạc), nhớ trong `localStorage` (`cho3d-stage-mute`). Tắt tiếng thì dừng và giải phóng audio; hiệu ứng ánh sáng vẫn chạy.
+- **CORS:** link MP3 bất kỳ thường không có header CORS, nên hiệu ứng **không** dựa vào phân tích âm thanh mà dùng **nhịp tổng hợp** 124 BPM (`stageSync.beatAt`: kick đầu nhịp, hi-hat giữa nhịp, mỗi đoạn 16 nhịp đổi kiểu quét đèn và bảng màu, đoạn thứ 4 là "drop"), tính từ `startedAt` nên mọi máy cùng nhịp. Client thử tải với `crossOrigin = "anonymous"`; được (link có CORS) và đã có thao tác người dùng thì nối qua WebAudio (`AnalyserNode`) để mức bass thật làm "kick"; lỗi thì tải lại không `crossOrigin` (vẫn nghe bình thường, dùng nhịp tổng hợp).
+- Admin bấm **Tắt nhạc**: mọi client dừng và giải phóng audio sau ~1 giây.
+
+**Hiệu ứng** (chỉ đổi ma trận / màu instance / uniform, không cấp phát mỗi khung hình):
+
+| | Tắt nhạc | Bật nhạc |
+|---|---|---|
+| Moving head | ánh sáng ấm đứng yên chiếu xuống sàn và hàng đầu khán giả | quét theo 4 kiểu (ngang, xòe quạt theo nhịp, bắt chéo, vẽ vòng), đổi màu theo đoạn, bùng lên ở kick, đoạn drop nháy xen kẽ |
+| Đèn sàn chiếu trời | tắt | 4 chùm lên trời lắc theo nhịp |
+| Vệt sáng trên sàn / mặt đất | theo đèn | theo đèn, đổi màu |
+| Laze | tắt | 3 quạt × 10 tia: quét lên xuống, sóng, hai lớp xen kẽ, nón xoay; nháy theo nhịp |
+| Dải LED, đèn chân sàn | ấm tĩnh | chạy màu, mũi bậc nháy ở kick, cột LED như VU meter |
+| Loa | yên | màng loa sub nhún theo kick, loa mid theo kick + hi-hat |
+| Màn hình | sáng đều | "đập" nhẹ theo nhịp |
+| Trời | ban ngày | **"đêm nhạc"**: đứng gần sân khấu (≤ 40 m tối nhất, ≥ 70 m như ban ngày) thì nền trời, sương mù và 2 đèn chung tối dần trong ~1 s để chùm sáng, laze nổi lên (chỉ đổi màu nền và cường độ đèn) |
+
+**Chi phí** (Chrome headless, 1280 × 800, chợ 5 hàng, so cùng chỗ đứng khi ẩn / hiện sân khấu bằng `__game.stageHidden = true / false`):
+
+| Chỗ đứng | Tắt nhạc, Cao | Bật nhạc, Cao | Bật nhạc, Thấp |
+|---|---|---|---|
+| Đầu chợ nhìn về sân khấu | 55 → 62 draw call (+7) | 55 → 63 (+8) | 50 → 56 (+6) |
+| Sân trước, nhìn sân khấu | 33 → 40 (+7) | 33 → 41 (+8) | 29 → 35 (+6) |
+| Trên sân khấu nhìn ra chợ | 50 → 57 (+7) | 50 → 58 (+8) | 44 → 50 (+6) |
+| Đầu chợ quay lưng (nhìn cổng) | 51 → 53 (+2) | 51 → 54 (+3) | 45 → 46 (+1) |
+| Chợ 12 hàng, đầu chợ (sân khấu cách ~94 m) | — | 45 → 50 (+5, hiệu ứng tắt, màn hình chưa tải, không tải nhạc) | |
+
+- Draw call: khối tĩnh (1) · màn hình (1) · màng loa (1) · thân đèn (1) · LED (1) · chùm sáng (1) · vệt sáng (1) · laze (1) — tối đa 8, không tăng theo số người. Khối tĩnh ≈ 17k tam giác (truss bằng lăng trụ tam giác hở 6 tam giác mỗi thanh).
+- Ở xa > 85 m (từ camera tới giữa sân khấu): ẩn chùm sáng, vệt sáng, laze, không cập nhật gì; > 125 m ẩn cả sân khấu. Chùm sáng / laze là mesh cộng màu (`AdditiveBlending`, không ghi depth, không fog), mờ dần từ 65 m tới 85 m.
+- **Chất lượng Thấp:** không laze, không vệt sáng, chỉ 6 chùm đèn giàn trước, đèn đứng yên ánh sáng ấm (kể cả khi có nhạc), LED cập nhật thưa hơn; loa vẫn nhún.
+- Tắt nhạc: đèn gần như đứng yên → chỉ cập nhật 4 lần/giây.
+- Mạng: cài đặt sân khấu đi theo catalog (đổi slide / bật nhạc = mọi client tải lại `/api/stalls` một lần); nhạc tải thẳng từ link admin dán, chỉ khi ở gần.
+
+**Thử không cần DB:** server demo có sẵn 4 slide giả (một ảnh cố ý lỗi 404), 6 giây mỗi slide, và nhạc WAV tự tạo 124 BPM:
+`curl 'http://localhost:2567/api/demo/set?music=on'` (bật; `music=off` tắt; `cors=0` dùng bản không có CORS ở cổng PORT + 1 để thử đường dự phòng; `volume=0.5`), `?slides=0` (màn hình chờ), `?seconds=4`. `window.__game.stage` cho biết số mesh / tam giác, bố cục, trạng thái màn hình (`screen`: đã vẽ lại mấy lần, ảnh đang giữ, ảnh lỗi) và nhạc (`audio`: đang phát, CORS, bị chặn, số lần tua, độ lệch so với vị trí chung).
 
 ### Trang quản lý sạp `/seller/`
 
@@ -261,7 +326,8 @@ Người bán đăng nhập Google bằng đúng email mà admin đã gán cho s
 
 ```
 shared/config.ts       hằng số dùng chung: tick rate, tốc độ đi, bố cục sạp, vùng được đi, cuối chợ / chỗ sân khấu, vị trí cổng
-shared/settings.ts     cài đặt chung của chợ (chủ đề, chữ cổng…): mặc định, kiểm tra, phần công khai
+shared/settings.ts     cài đặt chung của chợ (chủ đề, chữ cổng, slide và nhạc sân khấu): mặc định, kiểm tra, phần công khai
+shared/stage.ts        bố cục sân khấu, vùng đi (hợp hình chữ nhật, kiểm tra đoạn đi), độ cao sàn/bậc, đường đi lên bậc
 shared/catalog.ts      kiểu dữ liệu API, loại sản phẩm, công thức ô → vị trí (A01, B01…)
 shared/orders.ts       kiểu đơn hàng, trạng thái và giới hạn dùng chung
 shared/vietqr.ts       tạo nội dung và mã VietQR (số tiền, mã đơn M3D…)
@@ -278,9 +344,9 @@ server/
   MarketRoom.ts        vị trí + kiểm tra tốc độ/biên, AOI, chat theo bán kính, trang phục, reconnect, người bán ngồi/đứng
   presence.ts          presence người bán, ping từ trang /seller (SellerHeartbeats), kiểm tra ngồi (hàm thuần)
   aoiSettings.ts       cấu hình AOI đổi được lúc chạy (tab Cài đặt của /admin)
-  admin/               hàm DB cho trang quản trị (stalls.ts, users.ts)
+  admin/               hàm DB cho trang quản trị (stalls.ts, users.ts), ảnh slide sân khấu (stageImages.ts)
   orders/              đơn hàng: giữ kho, chuyển trạng thái, thanh toán VietQR, số liệu doanh thu, kiểm tra đầu vào
-  api/admin.ts         /api/admin/* — sạp, người dùng, duyệt banner, AOI, cài đặt chợ (chỉ admin)
+  api/admin.ts         /api/admin/* — sạp, người dùng, duyệt banner, AOI, cài đặt chợ, upload ảnh slide sân khấu (chỉ admin)
   api/banners.ts       route banner: người bán (hủy, gỡ) và admin (danh sách, duyệt, từ chối)
   seller/              hàm DB cho người bán (products, stall, uploads, banner, cleanup)
   api/seller.ts        /api/seller/* và /api/uploads/* (người bán có sạp)
@@ -295,6 +361,11 @@ client/
   src/scene.ts         dựng chợ từ catalog bằng InstancedMesh + biển tên dùng texture atlas
   src/gate.ts          cổng chào 4 chủ đề (khối gộp màu đỉnh, đèn nháy, đồ treo đung đưa, hạt bằng shader)
   src/gateTexture.ts   canvas bảng tên + câu đối của cổng
+  src/meshParts.ts     gộp nhiều khối màu đỉnh thành một geometry (cổng, sân khấu)
+  src/stage.ts         sân khấu: khối tĩnh, màn hình, loa, đèn, chùm sáng, laze, LED và hiệu ứng theo nhịp
+  src/stageScreen.ts   màn hình LED: ScreenContent, slideshow, vẽ canvas, tải/giải phóng ảnh theo khoảng cách
+  src/stageMusic.ts    nhạc sân khấu: audio element, đồng bộ vị trí, âm lượng theo khoảng cách, tự phát bị chặn, CORS
+  src/stageSync.ts     hàm thuần: slide theo giờ server, nhịp tổng hợp, âm lượng, quyết định tua
   src/stallLayout.ts   hình học khung sạp (mái, diềm, biển tên, đèn), camera đi theo, độ cao nhãn người ngồi (hàm thuần)
   src/counterLayout.ts vị trí 5 món trên quầy, bảng menu (hàm thuần)
   src/menuBoard.ts     giá vẽ chữ A của bảng menu: một geometry + một texture
@@ -315,7 +386,7 @@ client/
   src/api.ts           gọi /api kèm token, tải catalog (dự phòng localStorage)
   src/auth.ts          supabase-js: đăng nhập/đăng xuất Google
   src/ui/              nén ảnh và upload (dùng cho trang người bán)
-client/admin/ + src/admin/  trang /admin (Preact + htm): tab Sạp, Đơn hàng, Doanh thu, Người dùng, Duyệt banner, Cài đặt (cổng chào, AOI)
+client/admin/ + src/admin/  trang /admin (Preact + htm): tab Sạp, Đơn hàng, Doanh thu, Người dùng, Duyệt banner, Sân khấu (slide, nhạc), Cài đặt (cổng chào, AOI)
 client/seller/ + src/seller/  trang /seller (Preact + htm); src/seller/presence.ts gửi ping "đang mở trang"
 bots/loadtest.ts       N bot + đo RTT / độ đều patch / băng thông
 docs/                  report stack & lưu ý
@@ -324,7 +395,7 @@ docs/                  report stack & lưu ý
 ## Các quyết định kỹ thuật chính
 
 - **Số draw call không tăng theo số người.** Nhân vật dùng InstancedMesh, tay chân xoay bằng ma trận, không có skeleton. 100 hay 250 người vẫn là ~17 draw call, kể cả trang phục. Người ở xa hơn 32 m được cập nhật mỗi 3 khung hình và không vung tay chân. Người xa hơn 105 m bị ẩn.
-- **Cảnh tĩnh khoảng 30 draw call.** Mỗi loại vật thể (cột, quầy, mái, sọc mái, cây, đèn…) là một InstancedMesh. Biển tên của mọi ô dùng chung một texture atlas trên một mesh. Cổng chào thêm 4–7 draw call tùy chủ đề. Không có bóng đổ realtime, nhân vật dùng bóng tròn giả.
+- **Cảnh tĩnh khoảng 30 draw call.** Mỗi loại vật thể (cột, quầy, mái, sọc mái, cây, đèn…) là một InstancedMesh. Biển tên của mọi ô dùng chung một texture atlas trên một mesh. Cổng chào thêm 4–7 draw call tùy chủ đề, sân khấu tối đa 8 (khi đang nhìn thấy). Không có bóng đổ realtime, nhân vật dùng bóng tròn giả.
 - **Gói tin nhỏ.** Vị trí dùng int16 tính theo cm. Hướng mặt và trạng thái đi/đứng do client tự suy ra, không gửi qua mạng. Patch gửi ở **10 Hz**.
 - **AOI (interest management) bằng `StateView`.** `players` được đánh dấu `.view()`. Mỗi client chỉ nhận tối đa **30 người gần nhất** trong bán kính 26 m. Người đã thấy được giữ đến 31 m để không nhấp nháy ở ranh giới. Server tính lại 4 lần mỗi giây. Ai vừa vào tầm nhìn sẽ "mọc lên" trong 0.25 giây thay vì hiện đột ngột. Số "người đang dạo" là trường `online`, không bị lọc. Giá trị mặc định nằm trong `shared/config.ts` (`AOI_*`). Admin có thể **tắt AOI** hoặc đổi số người/bán kính lúc đang chạy qua `/admin` (xem phần Deploy).
 - **Người khác được nội suy** bằng `Predict.get(room, { mode: "lerp", delay: 150 })` của Colyseus 0.18.

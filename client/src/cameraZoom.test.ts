@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  CAM_MIN_HEIGHT, SEATED_CAM_MIN_HEIGHT, ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN, clampZoom, followCamOffset, parseZoom, pinchZoom, wheelZoom, zoomStep,
+  CAM_MIN_HEIGHT, PITCH_MAX, PITCH_MIN, SEATED_CAM_MIN_HEIGHT, ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN, clampPitch, clampZoom, followCamOffset, parseZoom, pinchZoom, pitchedCam, wheelZoom, zoomStep,
 } from "./cameraZoom.ts";
 import { FOLLOW_CAM } from "./stallLayout.ts";
 
@@ -67,5 +67,34 @@ describe("zoom camera", () => {
     expect(seen[0]).toBeLessThan(1.5);
     expect(seen.every((v, i) => i === 0 || v >= seen[i - 1])).toBe(true);
     expect(z).toBe(1.5);
+  });
+});
+
+describe("pitchedCam: nhìn lên / xuống", () => {
+  const pivot = 1.6, back = 7.5, height = 4.4;
+  it("pitch 0: giữ nguyên camera, không nâng điểm nhìn", () => {
+    const c = pitchedCam(back, height, pivot, 0);
+    expect(c.back).toBeCloseTo(back);
+    expect(c.height).toBeCloseTo(height);
+    expect(c.lookUp).toBe(0);
+  });
+  it("nhìn xuống: camera cao hơn và gần hơn, giữ khoảng cách tới tâm", () => {
+    const c = pitchedCam(back, height, pivot, 0.5);
+    expect(c.height).toBeGreaterThan(height);
+    expect(c.back).toBeLessThan(back);
+    expect(Math.hypot(c.back, c.height - pivot)).toBeCloseTo(Math.hypot(back, height - pivot));
+  });
+  it("nhìn lên: camera hạ (không dưới mức tối thiểu), điểm nhìn nâng lên", () => {
+    const c = pitchedCam(back, height, pivot, -0.5);
+    expect(c.height).toBeLessThan(height);
+    expect(c.height).toBeGreaterThanOrEqual(CAM_MIN_HEIGHT);
+    expect(c.lookUp).toBeGreaterThan(3);
+    expect(pitchedCam(back, height, pivot, -0.5, SEATED_CAM_MIN_HEIGHT).height).toBeGreaterThanOrEqual(SEATED_CAM_MIN_HEIGHT);
+  });
+  it("giới hạn góc: kéo quá thì dừng ở biên; giá trị hỏng → 0", () => {
+    expect(clampPitch(5)).toBe(PITCH_MAX);
+    expect(clampPitch(-5)).toBe(PITCH_MIN);
+    expect(clampPitch(NaN)).toBe(0);
+    expect(pitchedCam(back, height, pivot, 99).height).toBeCloseTo(pitchedCam(back, height, pivot, PITCH_MAX).height);
   });
 });

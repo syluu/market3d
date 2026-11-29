@@ -56,3 +56,32 @@ export function parseZoom(raw: string | null | undefined): number {
   if (raw == null || raw.trim() === "") return ZOOM_DEFAULT;
   return clampZoom(Number(raw));
 }
+
+// ---------- Góc nhìn lên / xuống (kéo chuột dọc) ----------
+
+/** pitch > 0: nhìn xuống (camera lên cao) · pitch < 0: nhìn lên (camera hạ thấp, điểm nhìn nâng lên). Đơn vị rad. */
+export const PITCH_MIN = -0.55;
+export const PITCH_MAX = 0.75;
+/** Góc ngẩng của camera so với tâm xoay luôn trong khoảng này (≈ 3°–72°): không chui xuống đất, không lộn ngược. */
+const ELEV_MIN = 0.06;
+const ELEV_MAX = 1.25;
+/** Nhìn lên: điểm nhìn nâng thêm chừng này mét cho mỗi rad. */
+const LOOK_UP_PER_RAD = 9;
+/** Kéo dọc 1 px đổi góc chừng này rad (cùng cỡ với kéo ngang 0.005 rad/px). */
+export const PITCH_PER_PX = 0.004;
+
+export const clampPitch = (p: number) => (Number.isFinite(p) ? clamp(p, PITCH_MIN, PITCH_MAX) : 0);
+
+/**
+ * Áp góc nhìn lên / xuống lên camera đi theo: xoay vị trí camera quanh tâm (pivotY) trên mặt phẳng dọc, giữ nguyên
+ * khoảng cách; nhìn lên thì nâng điểm nhìn (lookUp, mét). Camera không thấp hơn minHeight.
+ */
+export function pitchedCam(back: number, height: number, pivotY: number, pitch: number, minHeight = CAM_MIN_HEIGHT) {
+  const dist = Math.hypot(back, height - pivotY);
+  const elev = clamp(Math.atan2(height - pivotY, back) + clampPitch(pitch), ELEV_MIN, ELEV_MAX);
+  return {
+    back: dist * Math.cos(elev),
+    height: Math.max(minHeight, pivotY + dist * Math.sin(elev)),
+    lookUp: Math.max(0, -clampPitch(pitch)) * LOOK_UP_PER_RAD,
+  };
+}

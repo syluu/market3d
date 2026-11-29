@@ -40,9 +40,16 @@ export async function confirmStageUpload(store: ImageStore, body: unknown): Prom
   return { path };
 }
 
-/** Ảnh slide đang dùng (kèm bản _s), đọc thẳng từ market_settings (giá trị hỏng → không có ảnh nào). */
+/**
+ * Ảnh trong thư mục stage/ đang dùng (kèm bản _s), đọc thẳng từ market_settings (giá trị hỏng → không có ảnh nào):
+ * ảnh slide sân khấu và ảnh QR của hòm công đức (cùng luồng upload).
+ */
 export async function referencedStageImages(sql: Sql): Promise<Set<string>> {
-  const [row] = await sql<{ value: unknown }[]>`select value from market_settings where key = 'stage_slides'`;
-  const slides = Array.isArray(row?.value) ? (row.value as Partial<StageSlide>[]) : [];
-  return new Set(withThumbs(slides.map((s) => s?.image).filter(isStagePath)));
+  const rows = await sql<{ key: string; value: unknown }[]>`select key, value from market_settings where key in ('stage_slides', 'donation')`;
+  const value = (k: string) => rows.find((r) => r.key === k)?.value;
+  const slidesRaw = value("stage_slides");
+  const slides = Array.isArray(slidesRaw) ? (slidesRaw as Partial<StageSlide>[]) : [];
+  const donation = value("donation") as { image?: unknown } | null | undefined;
+  const paths = [...slides.map((s) => s?.image), donation && typeof donation === "object" ? donation.image : undefined];
+  return new Set(withThumbs(paths.filter(isStagePath)));
 }

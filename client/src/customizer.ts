@@ -1,5 +1,5 @@
 import {
-  BOTTOM_TYPES, CLOTH_COLORS, HAIR_BALD, HAIR_COLORS, HAIR_STYLES, OUTFIT_SETS, PATTERNS, SHOE_COLORS, SKIN_COLORS,
+  BAG_TYPES, BOTTOM_TYPES, CLOTH_COLORS, HAIR_BALD, HAIR_COLORS, HAIR_STYLES, OUTFIT_SETS, PATTERNS, SHOE_COLORS, SKIN_COLORS,
   TOP_DRESS, TOP_ROBE, TOP_SET, TOP_SUIT, TOP_TYPES, randomLook, sanitizeLook, type Look,
 } from "../../shared/config.ts";
 
@@ -76,6 +76,7 @@ export function openCustomizer(root: HTMLElement, o: Opts) {
       dress ? null : set ? note("Bộ đồ: quần cùng màu và hoa văn với áo") : swatches("Màu", CLOTH_COLORS, "bottomColor"),
     ]);
     section("Giày", [swatches("Màu giày", SHOE_COLORS, "shoeColor")]);
+    section("Túi", [choice("Mang", BAG_TYPES, "bag")]);
   };
 
   function set<K extends keyof Look>(k: K, v: number) {

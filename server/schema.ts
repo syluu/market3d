@@ -2,7 +2,7 @@ import { schema, t, type SchemaType } from "@colyseus/schema";
 import { NO_STALL, POSE_STAND } from "../shared/config.ts";
 
 /**
- * Ngoại hình: 10 trường uint8 (chỉ số vào bảng màu/kiểu trong shared/config.ts).
+ * Ngoại hình: 11 trường uint8 (chỉ số vào bảng màu/kiểu trong shared/config.ts).
  * Chỉ được gửi khi người chơi vào phòng và khi đổi trang phục → gần như không tốn băng thông.
  */
 export const Look = schema({
@@ -16,6 +16,8 @@ export const Look = schema({
   bottomType: t.uint8(),
   bottomColor: t.uint8(),
   shoeColor: t.uint8(),
+  /** Túi mang theo (BAG_TYPES). Client cũ không gửi → sanitizeLook đặt túi đeo chéo. */
+  bag: t.uint8(),
 }, "Look");
 export type Look = SchemaType<typeof Look>;
 

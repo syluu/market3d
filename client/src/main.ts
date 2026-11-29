@@ -15,6 +15,7 @@ import { buildMarket, disposeMarket, nearestStall } from "./scene.ts";
 import { Ambience } from "./ambience.ts";
 import { buildGate, type Gate } from "./gate.ts";
 import { buildAltar } from "./altar.ts";
+import { buildDonationBoxes, openDonationPopup, type DonationBoxes } from "./donationBox.ts";
 import { api, ApiError, getConfig, loadCatalog } from "./api.ts";
 import { clampWalk, groundHeight, nextWaypoint, stageCameraClip, walkRects } from "../../shared/stage.ts";
 import type { AvatarStyle, PublicSettings } from "../../shared/settings.ts";
@@ -149,6 +150,24 @@ ambience.shadowFlags(gate.group);
 ambience.shadowFlags(altar.group);
 ambience.shadowFlags(stage.group);
 ambience.setEffects(catalog.settings.effects);
+/** Hòm công đức (donationBox.ts): chỉ có khi admin bật; dựng lại khi bật/tắt, đổi tiêu đề hoặc số hàng (sân khấu lùi). */
+let donation: DonationBoxes | null = null;
+let donationJson = "";
+function applyDonation(s: PublicSettings, rows: number) {
+  const key = s.donation.enabled ? JSON.stringify([s.donation.title, rows]) : "";
+  if (key === donationJson) return;
+  donationJson = key;
+  donation?.dispose();
+  donation = null;
+  if (!key) return;
+  donation = buildDonationBoxes(rows, s.donation.title);
+  scene.add(donation.group);
+  ambience.shadowFlags(donation.group);
+}
+applyDonation(catalog.settings, catalog.rows);
+/** Bảng "Độ mượt" góc trên phải: admin ẩn / hiện cho mọi người (vẫn đo FPS để tự hạ chất lượng). */
+const applyPerfBox = (s: PublicSettings) => $("perf").classList.toggle("hidden", !s.showPerf);
+applyPerfBox(catalog.settings);
 /** Kiểu nhân vật admin chọn; máy chất lượng "Thấp" luôn dùng hình hộp (nhẹ hơn). */
 function avatarStyleFor(s: PublicSettings): AvatarStyle {
   return quality === "high" ? s.avatarStyle : "box";
@@ -264,8 +283,10 @@ async function reloadCatalog() {
     applyMusic(next.settings);
     avatars.setStyle(avatarStyleFor(next.settings));
     ambience.setEffects(next.settings.effects);
+    applyPerfBox(next.settings);
     catalog = { ...catalog, settings: next.settings };
   }
+  applyDonation(catalog.settings, catalog.rows);
   const json = marketKey(next);
   if (json === catalogJson) return;
   const old = market;
@@ -287,6 +308,7 @@ async function reloadCatalog() {
   stallCache.prune(next.stalls); // sạp đổi version hoặc bị gỡ → lần bấm sau tải lại
   forgetHover();
   walk = walkRects(next.rows);
+  applyDonation(catalog.settings, next.rows);
   applyQuality();
   lastWhere = "";
 }
@@ -1149,6 +1171,7 @@ canvas.addEventListener("pointerup", (e) => {
     // Bấm/chạm (không kéo) vào bảng menu hoặc món trên quầy: mở popup, không đi tới đó.
     const pick = pickAt(e.clientX, e.clientY);
     if (pick) openPick(pick);
+    else if (donationAt(e.clientX, e.clientY)) openDonationPopup(catalog.settings.donation, appConfig.imageBaseUrl);
     else {
       const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
       raycaster.setFromCamera(ndc, camera);
@@ -1181,6 +1204,14 @@ function pickAt(clientX: number, clientY: number): Pickable | null {
   return pickNearest(raycaster.ray, market.pickables, my.x, my.z);
 }
 
+/** Tia dưới điểm (clientX, clientY) trúng hòm công đức (ở xa mấy cũng bấm được: hòm to, dễ thấy). */
+function donationAt(clientX: number, clientY: number): boolean {
+  if (!donation || !me || customizing || uiLocked()) return false;
+  pickNdc.set((clientX / innerWidth) * 2 - 1, -(clientY / innerHeight) * 2 + 1);
+  raycaster.setFromCamera(pickNdc, camera);
+  return donation.hit(raycaster.ray) !== null;
+}
+
 let hovered: Pickable | null = null;
 function setHovered(p: Pickable | null) {
   if (p === hovered) return;
@@ -1194,7 +1225,9 @@ function setHovered(p: Pickable | null) {
  * Mỗi lần chỉ vài chục phép thử tia–hộp. Đang kéo xoay camera thì không tô sáng.
  */
 function updateHover() {
-  setHovered(pointer.hover && !(drag && drag.moved > 6) ? pickAt(pointer.x, pointer.y) : null);
+  const active = pointer.hover && !(drag && drag.moved > 6);
+  setHovered(active ? pickAt(pointer.x, pointer.y) : null);
+  if (!hovered) canvas.style.cursor = active && donationAt(pointer.x, pointer.y) ? "pointer" : "";
 }
 /** Chợ vừa dựng lại: vật đang sáng thuộc cảnh cũ (đã giải phóng), chỉ cần quên nó đi, không đổi màu. */
 function forgetHover() {

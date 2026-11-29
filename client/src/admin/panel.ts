@@ -24,6 +24,6 @@ export function AdminTabView(p: { tab: AdminTab; meId: string; imageBase: string
     case "banners": return html`<${BannersTab} />`;
     case "stage": return html`<${StageTab} imageBase=${p.imageBase} />`;
     case "auctions": return html`<${AuctionsTab} imageBase=${p.imageBase} />`;
-    case "settings": return html`<${SettingsTab} />`;
+    case "settings": return html`<${SettingsTab} imageBase=${p.imageBase} />`;
   }
 }

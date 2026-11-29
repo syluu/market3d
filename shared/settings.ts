@@ -113,6 +113,25 @@ export const EFFECT_FIELDS: { key: EffectFlag; label: string }[] = [
 ];
 export const DEFAULT_EFFECTS: Effects = { dayCycle: true, period: "auto", shadows: true, glow: true, particles: true, leaves: true, vignette: true };
 
+// ---- Hòm công đức: QR ủng hộ quỹ thiện nguyện ----
+
+export const DONATION_TITLE_MAX = 60;
+export const DONATION_MESSAGE_MAX = 400;
+
+/**
+ * Hòm công đức (client/src/donationBox.ts): bật thì hiện hai hòm lớn (cạnh sân khấu, đối diện bàn thờ Thần Tài);
+ * bấm vào hòm mở popup có ảnh QR (admin tải lên, `stage/{uuid}.webp`, hoặc URL http/https) và thông điệp.
+ */
+export interface Donation {
+  enabled: boolean;
+  /** "" = chưa có ảnh QR (không bật được). */
+  image: string;
+  title: string;
+  /** Thông điệp, giữ xuống dòng. */
+  message: string;
+}
+export const DEFAULT_DONATION: Donation = { enabled: false, image: "", title: "Hòm công đức", message: "" };
+
 export interface MarketSettings {
   /** Trang trí cổng chào ở lối vào. */
   gateTheme: GateTheme;
@@ -127,6 +146,9 @@ export interface MarketSettings {
   stageTracks: StageTrack[];
   avatarStyle: AvatarStyle;
   effects: Effects;
+  /** Hiện bảng "Độ mượt" (FPS, ping…) ở góc trên bên phải cho mọi người. */
+  showPerf: boolean;
+  donation: Donation;
   /** Đấu giá: tài khoản công ty nhận tiền (null = chưa cài). Chỉ admin và người thắng thấy. */
   auctionPayment: PaymentInfo | null;
   /** Đấu giá: món chốt xong thì món kế tiếp tự mở sau gapSec giây (không chờ giờ hẹn). */
@@ -143,7 +165,7 @@ export const DEFAULT_STAGE_MUSIC: StageMusic = { url: null, playing: false, star
 export const DEFAULT_SETTINGS: MarketSettings = {
   gateTheme: "default", gateTitle: "CHỢ 3D",
   stageSlides: [], stageSlideSeconds: STAGE_SLIDE_SECONDS.default, stageMusic: DEFAULT_STAGE_MUSIC, stageTracks: [],
-  avatarStyle: "chibi", effects: DEFAULT_EFFECTS,
+  avatarStyle: "chibi", effects: DEFAULT_EFFECTS, showPerf: true, donation: DEFAULT_DONATION,
   auctionPayment: null, auctionChain: DEFAULT_AUCTION_CHAIN, auctionResultSec: RESULT_SEC.default,
 };
 
@@ -368,6 +390,43 @@ function parseEffects(v: unknown): ParseResult<Effects> {
   return { ok: true, value: out };
 }
 
+function parseBool(what: string) {
+  return (v: unknown): ParseResult<boolean> => (typeof v === "boolean" ? { ok: true, value: v } : { ok: false, error: `${what} phải là true/false` });
+}
+
+/** Thông điệp nhiều dòng: bỏ ký tự điều khiển (trừ xuống dòng), gộp khoảng trắng trong dòng, tối đa một dòng trống liền. */
+function parseMessage(v: unknown, what: string, max: number): ParseResult<string> {
+  if (typeof v !== "string") return { ok: false, error: `${what} phải là chuỗi` };
+  const t = v.normalize("NFC").replace(/\r\n?/g, "\n");
+  if (BAD_CHARS.test(t.replace(/[\t\n]/g, " "))) return { ok: false, error: `${what} có ký tự không hợp lệ` };
+  const out = t.split("\n").map((l) => l.replace(/[ \t]+/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  if ([...out].length > max) return { ok: false, error: `${what} tối đa ${max} ký tự` };
+  return { ok: true, value: out };
+}
+
+function parseDonation(v: unknown): ParseResult<Donation> {
+  if (!isObj(v)) return { ok: false, error: "Hòm công đức không hợp lệ" };
+  const bad = onlyKeys(v, ["enabled", "image", "title", "message"], "Hòm công đức");
+  if (bad) return { ok: false, error: bad };
+  const enabled = v.enabled ?? false;
+  if (typeof enabled !== "boolean") return { ok: false, error: "Bật hòm công đức phải là true/false" };
+  let image = "";
+  if (v.image !== undefined && v.image !== null && v.image !== "") {
+    if (typeof v.image === "string" && STAGE_IMAGE_RE.test(v.image)) image = v.image;
+    else {
+      const u = parseHttpUrl(v.image, "Ảnh QR");
+      if (!u.ok) return { ok: false, error: "Ảnh QR phải là ảnh đã upload hoặc URL http/https" };
+      image = u.value;
+    }
+  }
+  const title = parseLine(v.title ?? "", "Tiêu đề hòm công đức", DONATION_TITLE_MAX);
+  if (!title.ok) return title;
+  const message = parseMessage(v.message ?? "", "Thông điệp", DONATION_MESSAGE_MAX);
+  if (!message.ok) return message;
+  if (enabled && !image) return { ok: false, error: "Cần tải ảnh QR lên trước khi bật hòm công đức" };
+  return { ok: true, value: { enabled, image, title: title.value || DEFAULT_DONATION.title, message: message.value } };
+}
+
 /** Tên chủ tài khoản như app ngân hàng hiển thị: IN HOA, không dấu (giống tài khoản sạp). */
 function accountName(v: string): string {
   return v.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D")
@@ -424,6 +483,8 @@ export const SETTING_FIELDS: { [K in keyof MarketSettings]: FieldDef<K> } = {
   stageTracks: { key: "stage_tracks", public: false, parse: parseTracks },
   avatarStyle: { key: "avatar_style", public: true, parse: parseAvatarStyle },
   effects: { key: "effects", public: true, parse: parseEffects },
+  showPerf: { key: "show_perf", public: true, parse: parseBool("Hiện bảng độ mượt") },
+  donation: { key: "donation", public: true, parse: parseDonation },
   auctionPayment: { key: "auction_payment", public: false, parse: parseAuctionPayment },
   auctionChain: { key: "auction_chain", public: false, parse: parseAuctionChain },
   auctionResultSec: { key: "auction_result_sec", public: false, parse: parseAuctionResultSec },

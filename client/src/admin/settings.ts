@@ -1,10 +1,12 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { errMsg, html, val } from "./html.ts";
 import { api } from "../api.ts";
+import { uploadStageImage } from "../ui/upload.ts";
+import { thumbPath } from "../../../shared/seller.ts";
 import type { AoiStatus } from "../../../shared/admin.ts";
 import {
-  AVATAR_STYLES, EFFECT_FIELDS, GATE_THEMES, GATE_TITLE_MAX, PERIOD_MODES,
-  type AuctionChain, type AvatarStyle, type EffectFlag, type Effects, type GateTheme, type MarketSettings, type PeriodMode,
+  AVATAR_STYLES, DONATION_MESSAGE_MAX, DONATION_TITLE_MAX, EFFECT_FIELDS, GATE_THEMES, GATE_TITLE_MAX, PERIOD_MODES,
+  type AuctionChain, type AvatarStyle, type Donation, type EffectFlag, type Effects, type GateTheme, type MarketSettings, type PeriodMode,
 } from "../../../shared/settings.ts";
 import { BANKS, bankName, type PaymentInfo } from "../../../shared/orders.ts";
 import { CHAIN_GAP_SEC, RESULT_SEC } from "../../../shared/auction.ts";
@@ -119,8 +121,76 @@ function MarketCard() {
     </form>`;
 }
 
-export function SettingsTab() {
-  return html`<${MarketCard} /><${LookCard} /><${AuctionCard} /><${AoiCard} />`;
+export function SettingsTab({ imageBase }: { imageBase: string }) {
+  return html`<${MarketCard} /><${LookCard} /><${DonationCard} imageBase=${imageBase} /><${AuctionCard} /><${AoiCard} />`;
+}
+
+/**
+ * Hòm công đức: admin tải ảnh QR (cùng luồng ảnh slide sân khấu, `stage/{uuid}.webp`), nhập tiêu đề + thông điệp rồi bật.
+ * Bật thì trong chợ hiện hai hòm lớn (cạnh sân khấu, đối diện bàn thờ Thần Tài); bấm vào hòm hiện popup QR.
+ */
+function DonationCard({ imageBase }: { imageBase: string }) {
+  const [form, setForm] = useState<Donation | null>(null);
+  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [pct, setPct] = useState<number | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    api<{ settings: MarketSettings }>("/api/admin/settings").then((r) => setForm(r.settings.donation), (e) => setMsg({ text: errMsg(e), ok: false }));
+  }, []);
+  if (!form) return html`<div class="card"><h3>Hòm công đức</h3><p class=${msg ? "err" : "muted"}>${msg?.text ?? "Đang tải…"}</p></div>`;
+
+  const edit = (p: Partial<Donation>) => { setForm((f) => f && { ...f, ...p }); setMsg(null); };
+  const pick = async (e: Event) => {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    setPct(0);
+    try {
+      const path = await uploadStageImage(file, (f) => setPct(Math.round(f * 100)));
+      edit({ image: path });
+      setMsg({ text: "Đã tải ảnh QR lên — bấm Lưu để dùng", ok: true });
+    } catch (er) { setMsg({ text: `Không tải được ảnh: ${errMsg(er)}`, ok: false }); }
+    setPct(null);
+  };
+  const save = async (e: Event) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const r = await api<{ settings: MarketSettings }>("/api/admin/settings", { method: "PUT", body: JSON.stringify({ donation: form }) });
+      setForm(r.settings.donation);
+      setMsg({ text: "Đã lưu lúc " + new Date().toLocaleTimeString("vi-VN") + " — người trong chợ thấy sau khoảng 1 giây", ok: true });
+    } catch (err) { setMsg({ text: errMsg(err), ok: false }); }
+    setBusy(false);
+  };
+  const thumb = !form.image ? "" : /^https?:///i.test(form.image) ? form.image : imageBase + thumbPath(form.image);
+
+  return html`
+    <form class="card" onSubmit=${save}>
+      <h3>Hòm công đức (QR ủng hộ)</h3>
+      <p class="muted"><small>Bật thì trong chợ có hai hòm công đức lớn: cạnh sân khấu và đối diện bàn thờ Thần Tài ở cổng.
+        Người chơi bấm vào hòm để xem mã QR và thông điệp.</small></p>
+      <div class="row">
+        ${thumb ? html`<img src=${thumb} alt="Ảnh QR" style="width:120px;height:120px;object-fit:contain;background:#fff;border-radius:8px" />`
+          : html`<span class="muted">Chưa có ảnh QR</span>`}
+        <input ref=${fileRef} type="file" accept="image/*" hidden onChange=${pick} />
+        <button type="button" disabled=${pct !== null} onClick=${() => fileRef.current?.click()}>
+          ${pct !== null ? `Đang tải… ${pct}%` : form.image ? "Đổi ảnh QR" : "Tải ảnh QR lên"}</button>
+      </div>
+      <label>Tiêu đề
+        <input value=${form.title} maxLength=${DONATION_TITLE_MAX} onInput=${(e: Event) => edit({ title: val(e) })} /></label>
+      <label>Thông điệp
+        <textarea rows="4" maxLength=${DONATION_MESSAGE_MAX} value=${form.message}
+          onInput=${(e: Event) => edit({ message: (e.currentTarget as HTMLTextAreaElement).value })}></textarea></label>
+      <label class="check">
+        <input type="checkbox" checked=${form.enabled} disabled=${!form.image}
+          onChange=${(e: Event) => edit({ enabled: (e.currentTarget as HTMLInputElement).checked })} />
+        Bật hòm công đức trong chợ
+      </label>
+      <div class="row"><button class="primary" disabled=${busy || pct !== null}>Lưu</button></div>
+      ${msg && html`<p class=${msg.ok ? "ok" : "err"}>${msg.text}</p>`}
+    </form>`;
 }
 
 /**
@@ -128,12 +198,12 @@ export function SettingsTab() {
  * Ánh sáng theo giờ máy người xem: trước 12h trưa, 12–16h chiều, từ 16h tối.
  */
 function LookCard() {
-  const [form, setForm] = useState<{ avatarStyle: AvatarStyle; effects: Effects } | null>(null);
+  const [form, setForm] = useState<{ avatarStyle: AvatarStyle; effects: Effects; showPerf: boolean } | null>(null);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     api<{ settings: MarketSettings }>("/api/admin/settings").then(
-      (r) => setForm({ avatarStyle: r.settings.avatarStyle, effects: r.settings.effects }),
+      (r) => setForm({ avatarStyle: r.settings.avatarStyle, effects: r.settings.effects, showPerf: r.settings.showPerf }),
       (e) => setMsg({ text: errMsg(e), ok: false }),
     );
   }, []);
@@ -144,7 +214,7 @@ function LookCard() {
     setBusy(true);
     try {
       const r = await api<{ settings: MarketSettings }>("/api/admin/settings", { method: "PUT", body: JSON.stringify(form) });
-      setForm({ avatarStyle: r.settings.avatarStyle, effects: r.settings.effects });
+      setForm({ avatarStyle: r.settings.avatarStyle, effects: r.settings.effects, showPerf: r.settings.showPerf });
       setMsg({ text: "Đã lưu lúc " + new Date().toLocaleTimeString("vi-VN") + " — người trong chợ thấy sau khoảng 1 giây", ok: true });
     } catch (err) { setMsg({ text: errMsg(err), ok: false }); }
     setBusy(false);
@@ -179,6 +249,12 @@ function LookCard() {
       <p class="muted"><small>"Theo giờ máy người xem": trước 12h là trưa, 12h–16h là chiều, từ 16h là tối. Chọn một buổi cố định thì mọi người đều thấy buổi đó.
         Tắt "Ánh sáng trưa / chiều / tối" thì về ánh sáng ban ngày như trước và các hiệu ứng khác cũng tắt theo.
         Máy chất lượng "Thấp" tự bỏ bóng đổ, glow và viền tối.</small></p>
+      <label class="check">
+        <input type="checkbox" checked=${form.showPerf}
+          onChange=${(e: Event) => { const on = (e.currentTarget as HTMLInputElement).checked; setForm((f) => f && { ...f, showPerf: on }); }} />
+        Hiện bảng "Độ mượt" (FPS, ping…) ở góc trên bên phải
+      </label>
+      <p class="muted"><small>Tắt thì người chơi không thấy bảng (và nút đổi chất lượng Cao / Thấp trong bảng); máy yếu vẫn tự hạ chất lượng khi FPS thấp.</small></p>
       <div class="row"><button class="primary" disabled=${busy}>Lưu</button></div>
       ${msg && html`<p class=${msg.ok ? "ok" : "err"}>${msg.text}</p>`}
     </form>`;

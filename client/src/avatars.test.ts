@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { HAIR_BALD, POSE_SIT, POSE_STAND, TOP_ROBE, TOP_SET, TOP_SUIT, randomLook } from "../../shared/config.ts";
+import { BAG_NONE, BAG_SUITCASE, CLOTH_COLORS, HAIR_BALD, SKIN_COLORS, sanitizeLook, POSE_SIT, POSE_STAND, TOP_ROBE, TOP_SET, TOP_SUIT, randomLook } from "../../shared/config.ts";
 import { SEAT_TOP, SIT_DROP } from "../../shared/seat.ts";
 import { AvatarSystem } from "./avatars.ts";
 
@@ -124,5 +124,38 @@ describe("AvatarSystem: trang phục đặc biệt", () => {
     sys.setLook(a, look({ topType: 0, pattern: 5, hairStyle: 0 }));
     expect(pat("thighs", a.slot * 2)).toBe(0);
     expect(pat("torso", a.slot)).toBe(5);
+  });
+
+  it("chibi: áo tay dài → bắp tay cùng màu áo; áo thường → màu da", () => {
+    const sys = new AvatarSystem(new THREE.Scene(), "chibi");
+    const r = (sys as any).renderer;
+    const a = sys.add(0, 0, look({ topType: TOP_ROBE, topColor: 2, skin: 0 }));
+    const upper = r.parts.find((p: any) => p.slot === "upperArm");
+    const col = () => { const c = new THREE.Color(); upper.mesh.getColorAt(a.slot * 2, c); return c.getHex(); };
+    expect(col()).toBe(new THREE.Color(CLOTH_COLORS[2]).getHex());
+    sys.setLook(a, look({ topType: 0, topColor: 2, skin: 0 }));
+    expect(col()).toBe(new THREE.Color(SKIN_COLORS[0]).getHex());
+  });
+
+  it("túi: mỗi người chỉ có bộ phận túi mình mang; vali đứng trên đất", () => {
+    const sys = new AvatarSystem(new THREE.Scene(), "chibi");
+    const r = (sys as any).renderer;
+    const bagParts = r.parts.filter((p: any) => ["bag", "strap", "pouch", "pack", "case"].includes(p.slot));
+    const mine = (a: any) => bagParts.filter((p: any) => p.at.has(a.slot)).map((p: any) => p.slot).sort();
+    const a = sys.add(0, 0, look({ bag: 0 }));
+    expect(mine(a)).toEqual(["bag", "strap"]);
+    sys.setLook(a, look({ bag: BAG_NONE }));
+    expect(mine(a)).toEqual([]);
+    sys.setLook(a, look({ bag: BAG_SUITCASE }));
+    expect(mine(a)).toEqual(["case"]);
+    // Dữ liệu cũ không có trường túi → túi đeo chéo như trước.
+    const { bag: _drop, ...old } = look({});
+    expect(sanitizeLook(old)?.bag).toBe(0);
+    const box = new AvatarSystem(new THREE.Scene(), "box");
+    const b = box.add(3, 4, look({ bag: BAG_SUITCASE }));
+    box.update(0, 0, 0);
+    const m = new THREE.Matrix4();
+    (box as any).renderer.suitcase.mesh.getMatrixAt(b.slot, m);
+    expect(new THREE.Vector3().setFromMatrixPosition(m).y).toBe(0);
   });
 });

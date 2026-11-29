@@ -110,6 +110,13 @@ export const ALTAR_X = -9.7;
 export const ALTAR_Z = -15;
 export const ALTAR_NOOK: Bounds = { minX: ALTAR_X + 1.25, maxX: -6.2, minZ: ALTAR_Z - 1.6, maxZ: ALTAR_Z + 1.6 };
 
+/**
+ * Hòm công đức đầu chợ (client/src/donationBox.ts, chỉ hiện khi admin bật): đối diện bàn thờ, bên phải lối vào, mặt
+ * nhìn ra lối đi (−x). DONATION_NOOK: chỗ đứng sát trước hòm (nối với lối đi). Hòm cạnh sân khấu: shared/stage.ts.
+ */
+export const DONATION_GATE = { x: 7.3, z: ALTAR_Z, yaw: -Math.PI / 2 };
+export const DONATION_NOOK: Bounds = { minX: ENTRANCE_PATH.maxX, maxX: 6.45, minZ: ALTAR_Z - 1.1, maxZ: ALTAR_Z + 1.1 };
+
 /** Vùng đi mặc định (MIN_ROWS hàng). Server/client dùng boundsForRows(catalog.rows) khi đã có catalog. */
 export const BOUNDS: Bounds = boundsForRows(MIN_ROWS);
 
@@ -139,6 +146,13 @@ export const TOP_SET = 3;
 export const TOP_ROBE = 4;
 export const PATTERNS = ["Trơn", "Sọc", "Chấm bi", "Caro", "Hoa", "Sọc dọc"];
 export const BOTTOM_TYPES = ["Quần dài", "Quần short"];
+/** Túi mang theo. Kiểu 0 (túi đeo chéo) là kiểu mọi nhân vật mang trước khi có lựa chọn này. */
+export const BAG_TYPES = ["Túi đeo chéo", "Không mang", "Vali kéo", "Túi đeo ngực", "Ba lô"];
+export const BAG_CROSS = 0;
+export const BAG_NONE = 1;
+export const BAG_SUITCASE = 2;
+export const BAG_CHEST = 3;
+export const BAG_BACKPACK = 4;
 
 export interface Look {
   hairStyle: number;
@@ -151,6 +165,7 @@ export interface Look {
   bottomType: number;
   bottomColor: number;
   shoeColor: number;
+  bag: number;
 }
 
 /** Số lựa chọn của từng trường — dùng để kiểm tra và random. */
@@ -165,8 +180,11 @@ export const LOOK_LIMITS: Record<keyof Look, number> = {
   bottomType: BOTTOM_TYPES.length,
   bottomColor: CLOTH_COLORS.length,
   shoeColor: SHOE_COLORS.length,
+  bag: BAG_TYPES.length,
 };
 export const LOOK_KEYS = Object.keys(LOOK_LIMITS) as (keyof Look)[];
+/** Trường thêm sau: dữ liệu cũ (DB, localStorage, client cũ) không có thì lấy giá trị này thay vì coi là sai. */
+const LOOK_ADDED: Partial<Look> = { bag: BAG_CROSS };
 
 /** Trả về Look hợp lệ, hoặc null nếu dữ liệu sai (server dùng để chặn dữ liệu bậy). */
 export function sanitizeLook(input: unknown): Look | null {
@@ -174,7 +192,7 @@ export function sanitizeLook(input: unknown): Look | null {
   const src = input as Record<string, unknown>;
   const out = {} as Look;
   for (const k of LOOK_KEYS) {
-    const v = src[k];
+    const v = src[k] === undefined ? LOOK_ADDED[k] : src[k];
     if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v >= LOOK_LIMITS[k]) return null;
     out[k] = v;
   }
@@ -204,9 +222,9 @@ export const OUTFIT_SETS: readonly { id: string; label: string; look: Partial<Lo
   { id: "vest", label: "Vest", look: { topType: TOP_SUIT, topColor: C_NAVY, pattern: 0, patternColor: C_RED, bottomType: 0, bottomColor: C_BLACK, shoeColor: S_BROWN } },
   { id: "comple", label: "Comple", look: { topType: TOP_SUIT, topColor: C_BLACK, pattern: 0, patternColor: C_RED, bottomType: 0, bottomColor: C_BLACK, shoeColor: S_BLACK } },
   { id: "comple-xam", label: "Comple xám", look: { topType: TOP_SUIT, topColor: C_GREY, pattern: 0, patternColor: C_NAVY, bottomType: 0, bottomColor: C_GREY, shoeColor: S_BLACK } },
-  { id: "tu-nhan", label: "Tù nhân", look: { topType: TOP_SET, topColor: C_WHITE, pattern: 5, patternColor: C_BLACK, bottomType: 0, shoeColor: S_BLACK } },
-  { id: "nha-su", label: "Nhà sư", look: { topType: TOP_ROBE, topColor: C_GREY, pattern: 0, bottomType: 0, bottomColor: C_GREY, shoeColor: S_BROWN, hairStyle: HAIR_BALD } },
-  { id: "ca-sa", label: "Áo cà sa", look: { topType: TOP_ROBE, topColor: C_SAFFRON, pattern: 0, bottomType: 0, bottomColor: C_SAFFRON, shoeColor: S_BROWN, hairStyle: HAIR_BALD } },
+  { id: "tu-nhan", label: "Tù nhân", look: { topType: TOP_SET, topColor: C_WHITE, pattern: 5, patternColor: C_BLACK, bottomType: 0, shoeColor: S_BLACK, bag: BAG_NONE } },
+  { id: "nha-su", label: "Nhà sư", look: { topType: TOP_ROBE, topColor: C_GREY, pattern: 0, bottomType: 0, bottomColor: C_GREY, shoeColor: S_BROWN, hairStyle: HAIR_BALD, bag: BAG_NONE } },
+  { id: "ca-sa", label: "Áo cà sa", look: { topType: TOP_ROBE, topColor: C_SAFFRON, pattern: 0, bottomType: 0, bottomColor: C_SAFFRON, shoeColor: S_BROWN, hairStyle: HAIR_BALD, bag: BAG_NONE } },
   { id: "do-bo", label: "Đồ bộ", look: { topType: TOP_SET, topColor: C_PINK, pattern: 4, patternColor: C_WHITE, bottomType: 0, shoeColor: S_WHITE } },
   { id: "the-thao", label: "Thể thao", look: { topType: TOP_SET, topColor: C_BLUE, pattern: 0, bottomType: 1, shoeColor: S_WHITE } },
 ];

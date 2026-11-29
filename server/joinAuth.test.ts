@@ -7,7 +7,7 @@ import { createTestSigner, TEST_ISSUER, type TestSigner } from "./test/jwt.ts";
 
 let db: TestDb, signer: TestSigner, auth: Auth;
 const uid = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
-const LOOK = { hairStyle: 1, hairColor: 2, skin: 3, topType: 0, topColor: 4, pattern: 0, patternColor: 5, bottomType: 1, bottomColor: 6, shoeColor: 2 };
+const LOOK = { hairStyle: 1, hairColor: 2, skin: 3, topType: 0, topColor: 4, pattern: 0, patternColor: 5, bottomType: 1, bottomColor: 6, shoeColor: 2, bag: 0 };
 
 beforeAll(async () => {
   db = await createTestDb();

@@ -47,8 +47,8 @@ export function mountAuctionBoard(perf: HTMLElement): { refresh: () => void } {
     root.classList.toggle("is-live", !!s.live);
     box.classList.toggle("hidden", !open);
     if (!has || !open) return;
-    // Ngay dưới bảng Độ mượt (bảng đó thu gọn / mở thì đi theo).
-    root.style.top = `${Math.round(perf.getBoundingClientRect().bottom + 8)}px`;
+    // Ngay dưới bảng Độ mượt (bảng đó thu gọn / mở thì đi theo); admin ẩn bảng thì ở chỗ của bảng.
+    root.style.top = perf.classList.contains("hidden") ? "64px" : `${Math.round(perf.getBoundingClientRect().bottom + 8)}px`;
     const me = auctionCtx().meId();
     const rows: Node[] = [];
     if (s.live) rows.push(row(s.live, true));

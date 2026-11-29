@@ -57,6 +57,11 @@ export const KNEEL_DROP = 0.23;
 /** Quỳ gối: mỗi chừng này giây lạy một lạy (theo giờ server, ai quỳ cũng lạy cùng lúc). */
 export const KNEEL_BOW_PERIOD = 6;
 const JUMP_HEIGHT = 0.55;
+/**
+ * Tay giơ quá đầu dang ra ngoài ít nhất chừng này (rad): đầu chibi to (bán kính 0.36 m, vai cách giữa 0.28 m) nên tay
+ * giơ gần thẳng đứng thì bàn tay nằm trong đầu.
+ */
+export const RAISE_OUT = 0.5;
 
 const smooth = (v: number) => (v <= 0 ? 0 : v >= 1 ? 1 : v * v * (3 - 2 * v));
 const mix = (a: number, b: number, w: number) => a + (b - a) * w;
@@ -142,14 +147,15 @@ export function bodyPose(o: BodyPose, pose: number, emote: number, t: number, wa
   const w = envelope(t, e.dur);
   const R = o.arm[1];
   switch (emote) {
+    // Tay giơ lên chếch ra ngoài (≥ RAISE_OUT) để bàn tay không lẫn vào cái đầu to.
     case EMOTE_RAISE:
-      R.x = mix(R.x, -2.95, w); R.z = 0.12 * w;
+      R.x = mix(R.x, -2.95, w); R.z = RAISE_OUT * w;
       break;
     case EMOTE_WAVE:
-      R.x = mix(R.x, -2.55, w); R.z = w * (0.25 + 0.35 * Math.sin(t * 13));
+      R.x = mix(R.x, -2.55, w); R.z = w * (RAISE_OUT + 0.1 + 0.28 * Math.sin(t * 13));
       break;
     case EMOTE_CHEER:
-      for (let k = 0; k < 2; k++) { o.arm[k].x = mix(o.arm[k].x, -2.75, w); o.arm[k].z = -SGN[k] * 0.45 * w; }
+      for (let k = 0; k < 2; k++) { o.arm[k].x = mix(o.arm[k].x, -2.75, w); o.arm[k].z = -SGN[k] * RAISE_OUT * w; }
       o.y += w * 0.1 * Math.abs(Math.sin(t * 9));
       break;
     case EMOTE_CLAP:
@@ -263,7 +269,7 @@ function danceSection(o: BodyPose, sec: number, b: number, beat: number) {
       for (let k = 0; k < 2; k++) {
         const up = k === Math.floor(b) % 2 ? Math.sin(Math.PI * frac) : 0;
         o.arm[k].x = -1.9 - 1.0 * up;
-        o.arm[k].z = -SGN[k] * 0.3;
+        o.arm[k].z = -SGN[k] * RAISE_OUT;
       }
       break;
     default: // dang tay xoay một vòng trong 2 phách
@@ -298,6 +304,6 @@ function jump(o: BodyPose, t: number, dur: number) {
     o.leg[k].x = -0.35 * (crouch + tuck);
     o.leg[k].knee = 0.7 * crouch + 0.6 * tuck;
     o.arm[k].x = 0.5 * crouch - 2.4 * tuck;
-    o.arm[k].z = -SGN[k] * 0.35 * tuck;
+    o.arm[k].z = -SGN[k] * RAISE_OUT * tuck;
   }
 }

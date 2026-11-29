@@ -40,7 +40,7 @@ const bearerFor = async (sub: string, email: string, name?: string) => "Bearer "
 }).setProtectedHeader({ alg: "ES256", kid: "k" }).setIssuer(ISSUER).setAudience("authenticated").setExpirationTime("1h").sign(key);
 const bearer = () => bearerFor("00000000-0000-0000-0000-000000000009", "u@x.vn");
 
-const LOOK = { hairStyle: 1, hairColor: 2, skin: 3, topType: 0, topColor: 4, pattern: 0, patternColor: 5, bottomType: 1, bottomColor: 6, shoeColor: 2 };
+const LOOK = { hairStyle: 1, hairColor: 2, skin: 3, topType: 0, topColor: 4, pattern: 0, patternColor: 5, bottomType: 1, bottomColor: 6, shoeColor: 2, bag: 0 };
 const patchMe = async (body: unknown, auth?: string) => fetch(base + "/api/me", {
   method: "PATCH", body: JSON.stringify(body),
   headers: { "Content-Type": "application/json", ...(auth === "" ? {} : { Authorization: auth ?? await bearerFor("00000000-0000-0000-0000-000000000077", "me@x.vn", "Nguyễn Văn Mê") }) },

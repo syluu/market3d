@@ -367,3 +367,10 @@ body.customizing .joystick { display: none; }
   body.has-joystick .seat-btn { bottom: 200px; }
   body.has-joystick .qb { bottom: 250px; }
 }
+
+/* Hòm công đức: popup ảnh QR + thông điệp */
+.modal-body.donation { text-align: center; }
+.donation-qr { display: inline-block; background: #fff; padding: 10px; border-radius: 12px; }
+.donation-qr img { display: block; width: min(320px, 70vw); height: auto; }
+.donation-msg { white-space: pre-line; margin: 14px 0 6px; line-height: 1.5; text-align: left; }
+.donation-note { font-size: 13px; }

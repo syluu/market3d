@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_EFFECTS, DEFAULT_SETTINGS, DEFAULT_STAGE_MUSIC, EFFECT_FIELDS, GATE_THEMES, GATE_TITLE_MAX, STAGE_SLIDES_MAX, STAGE_URL_MAX,
+  DEFAULT_DONATION, DEFAULT_EFFECTS, DEFAULT_SETTINGS, DONATION_MESSAGE_MAX, DEFAULT_STAGE_MUSIC, EFFECT_FIELDS, GATE_THEMES, GATE_TITLE_MAX, STAGE_SLIDES_MAX, STAGE_URL_MAX,
   mergeTrackEdits, normalizeSettings, parseSettingsPatch, publicSettings, resolveStageMusic, stageMusicTrackProblem,
 } from "./settings.ts";
 import { STAGE_AUDIO_MAX_BYTES, STAGE_TRACKS_MAX } from "./stageAudio.ts";
@@ -218,5 +218,28 @@ describe("nhân vật và hiệu ứng", () => {
     expect(s.avatarStyle).toBe("chibi");
     expect(s.effects).toEqual(DEFAULT_EFFECTS);
     expect(publicSettings(s).effects).toEqual(DEFAULT_EFFECTS);
+  });
+});
+
+describe("hòm công đức và bảng độ mượt", () => {
+  const IMG = "stage/0b7a3c1e-1234-4abc-8def-0123456789ab.webp";
+  it("mặc định tắt; bật cần ảnh QR; ảnh upload hoặc URL http(s)", () => {
+    expect(DEFAULT_SETTINGS.donation).toEqual(DEFAULT_DONATION);
+    expect(DEFAULT_SETTINGS.showPerf).toBe(true);
+    expect(parseSettingsPatch({ donation: { enabled: true, image: "", title: "A", message: "" } }).ok).toBe(false);
+    expect(parseSettingsPatch({ donation: { enabled: true, image: "stage/x.webp", title: "A", message: "" } }).ok).toBe(false);
+    expect(parseSettingsPatch({ donation: { enabled: true, image: "javascript:alert(1)" } }).ok).toBe(false);
+    expect(parseSettingsPatch({ donation: { enabled: true, image: IMG, extra: 1 } }).ok).toBe(false);
+    const r = parseSettingsPatch({ donation: { enabled: true, image: IMG, title: "  Quỹ   ấm áp ", message: "Dòng 1  \r\n\n\n\nDòng   2 " } });
+    expect(r).toEqual({ ok: true, value: { donation: { enabled: true, image: IMG, title: "Quỹ ấm áp", message: "Dòng 1\n\nDòng 2" } } });
+    expect(parseSettingsPatch({ donation: { enabled: false, image: "https://cdn.example.com/qr.png" } })).toMatchObject({ ok: true });
+  });
+  it("tiêu đề trống → mặc định; thông điệp quá dài bị từ chối; showPerf phải là boolean", () => {
+    expect(parseSettingsPatch({ donation: { image: IMG, title: "" } })).toMatchObject({ ok: true, value: { donation: { title: DEFAULT_DONATION.title } } });
+    expect(parseSettingsPatch({ donation: { message: "x".repeat(DONATION_MESSAGE_MAX + 1) } }).ok).toBe(false);
+    expect(parseSettingsPatch({ showPerf: false })).toEqual({ ok: true, value: { showPerf: false } });
+    expect(parseSettingsPatch({ showPerf: "no" }).ok).toBe(false);
+    expect(normalizeSettings({ donation: 5 }).donation).toEqual(DEFAULT_DONATION);
+    expect(publicSettings(DEFAULT_SETTINGS)).toMatchObject({ showPerf: true, donation: DEFAULT_DONATION });
   });
 });

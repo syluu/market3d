@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
-  CLOTH_COLORS, HAIR_BALD, HAIR_COLORS, POSE_KNEEL, SHOE_COLORS, SKIN_COLORS, TOP_DRESS, TOP_ROBE, TOP_SET, TOP_SUIT,
+  BAG_BACKPACK, BAG_CHEST, BAG_CROSS, BAG_SUITCASE, CLOTH_COLORS, HAIR_BALD, HAIR_COLORS, POSE_KNEEL, SHOE_COLORS, SKIN_COLORS, TOP_DRESS, TOP_ROBE, TOP_SET, TOP_SUIT,
 } from "../../shared/config.ts";
 import type { BodyPose } from "./emotePose.ts";
 import type { Avatar } from "./avatars.ts";
@@ -9,11 +9,12 @@ import { disposeMeshes, growScale, type AvatarRenderer } from "./avatarRenderer.
 import { setPattern, withPattern, withPatternAttrs } from "./avatarPattern.ts";
 
 /**
- * Nhân vật hình hộp low-poly: ~17 InstancedMesh dùng chung cho mọi người.
+ * Nhân vật hình hộp low-poly: ~20 InstancedMesh dùng chung cho mọi người.
  *  - Màu da/tóc/áo/quần/giày: màu riêng từng instance (instanceColor) → miễn phí.
  *  - Quần dài/ngắn: chân tách thành đùi + ống chân; quần short = ống chân tô màu da.
  *  - Váy / áo tu / cổ vest + cà vạt: mỗi thứ 1 InstancedMesh; người không mặc thì ma trận = 0 (không vẽ).
  *  - Bộ đồ: quần cùng màu và hoa văn với áo (đùi, ống chân dùng vật liệu hoa văn, người khác hoa văn = 0).
+ *  - Túi (đeo chéo / đeo ngực / ba lô / vali kéo): mỗi kiểu 1 InstancedMesh, người không mang kiểu đó ma trận = 0.
  *  - Kiểu tóc: mỗi kiểu 1 InstancedMesh; mỗi người chỉ hiện ở mesh kiểu của mình; đầu trọc không có mesh tóc.
  */
 
@@ -67,7 +68,7 @@ export class BoxRenderer implements AvatarRenderer {
   private head: Part; private eyes: Part;
   private hair: Part[]; private sleeves: Part; private forearms: Part;
   private thighs: Part; private shins: Part; private shoes: Part;
-  private bag: Part; private shadow: Part;
+  private bag: Part; private chestBag: Part; private backpack: Part; private suitcase: Part; private shadow: Part;
   /** Kiểu tóc đang vẽ của từng slot (để xoá ở mesh kiểu cũ khi đổi). */
   private hairOf = new Map<number, number>();
 
@@ -106,6 +107,18 @@ export class BoxRenderer implements AvatarRenderer {
     const tieGeo = flatShape([[0, 1.23], [0.03, 1.19], [0.036, 1.0], [0, 0.95], [-0.036, 1.0], [-0.03, 1.19]], 0.165);
     const shoeGeo = new THREE.BoxGeometry(0.2, 0.1, 0.3).translate(0, -0.65, 0.04);
     const bagGeo = new THREE.BoxGeometry(0.3, 0.24, 0.12).translate(0.2, 0.78, 0.17);
+    const chestGeo = new THREE.BoxGeometry(0.26, 0.14, 0.08).rotateZ(-0.45).translate(-0.07, 1.06, 0.19);
+    const packGeo = mergeGeometries([
+      new THREE.BoxGeometry(0.42, 0.46, 0.2).translate(0, 0.98, -0.26),
+      new THREE.BoxGeometry(0.28, 0.18, 0.07).translate(0, 0.86, -0.39),
+    ])!;
+    // Vali kéo đứng cạnh tay phải (−x), cần kéo cao tới tay.
+    const caseGeo = mergeGeometries([
+      new THREE.BoxGeometry(0.36, 0.5, 0.24).translate(-0.58, 0.33, 0.02),
+      new THREE.BoxGeometry(0.03, 0.26, 0.03).translate(-0.5, 0.71, -0.06),
+      new THREE.BoxGeometry(0.03, 0.26, 0.03).translate(-0.66, 0.71, -0.06),
+      new THREE.BoxGeometry(0.2, 0.04, 0.04).translate(-0.58, 0.84, -0.06),
+    ])!;
     const shadowGeo = new THREE.CircleGeometry(0.45, 14).rotateX(-Math.PI / 2).translate(0, 0.015, 0);
 
     this.torso = make(torsoGeo, pattern(), 1, true);
@@ -122,6 +135,9 @@ export class BoxRenderer implements AvatarRenderer {
     this.shins = make(shinGeo, pattern(), 2, true);
     this.shoes = make(shoeGeo, flat(0xffffff), 2, true);
     this.bag = make(bagGeo, flat(0x6b4a2f));
+    this.chestBag = make(chestGeo, flat(0x3a3f47));
+    this.backpack = make(packGeo, flat(0xd0503f));
+    this.suitcase = make(caseGeo, flat(0x2f9fb5));
     this.shadow = make(shadowGeo, new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.16, depthWrite: false }), 1, false, false);
   }
 
@@ -184,7 +200,16 @@ export class BoxRenderer implements AvatarRenderer {
     }
 
     this.torso.mesh.setMatrixAt(a.slot, _body);
-    this.bag.mesh.setMatrixAt(a.slot, _body);
+    const bag = a.look.bag;
+    this.bag.mesh.setMatrixAt(a.slot, bag === BAG_CROSS ? _body : ZERO);
+    this.chestBag.mesh.setMatrixAt(a.slot, bag === BAG_CHEST ? _body : ZERO);
+    this.backpack.mesh.setMatrixAt(a.slot, bag === BAG_BACKPACK ? _body : ZERO);
+    if (bag === BAG_SUITCASE) {
+      // Vali đứng trên mặt đất: chỉ theo vị trí và hướng nhìn (không ngồi / nằm / xoay theo người).
+      _m.makeRotationY(a.yaw);
+      if (a.grow < 1) { const g = growScale(a.grow); _m.scale(_scale.set(g, g, g)); }
+      this.suitcase.mesh.setMatrixAt(a.slot, _m.setPosition(a.x, gy, a.z));
+    } else this.suitcase.mesh.setMatrixAt(a.slot, ZERO);
     this.shirt.mesh.setMatrixAt(a.slot, top === TOP_SUIT ? _body : ZERO);
     this.tie.mesh.setMatrixAt(a.slot, top === TOP_SUIT ? _body : ZERO);
     this.head.mesh.setMatrixAt(a.slot, _headM);

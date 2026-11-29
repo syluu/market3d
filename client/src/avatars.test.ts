@@ -7,7 +7,7 @@ import { AvatarSystem } from "./avatars.ts";
 /** Toạ độ thế giới của điểm local `v` theo ma trận instance `i` của phần `part` (truy cập nội bộ cho test). */
 function world(sys: AvatarSystem, part: string, i: number, v: [number, number, number]) {
   const m = new THREE.Matrix4();
-  (sys as any)[part].mesh.getMatrixAt(i, m);
+  (sys as any).renderer[part].mesh.getMatrixAt(i, m);
   return new THREE.Vector3(...v).applyMatrix4(m);
 }
 
@@ -48,5 +48,48 @@ describe("AvatarSystem: tư thế ngồi", () => {
   it("hasRoom báo hết chỗ thay vì ném lỗi", () => {
     const sys = new AvatarSystem(new THREE.Scene());
     expect(sys.hasRoom()).toBe(true);
+  });
+});
+
+describe("AvatarSystem: kiểu nhân vật", () => {
+  const countVisible = (sys: AvatarSystem) => {
+    const scene = (sys as any).scene as THREE.Scene;
+    let n = 0;
+    scene.traverse((o) => { if ((o as THREE.InstancedMesh).isInstancedMesh) n++; });
+    return n;
+  };
+
+  it("đổi kiểu lúc đang chạy: gỡ hết mesh kiểu cũ, giữ người, vị trí, tư thế", () => {
+    const scene = new THREE.Scene();
+    const sys = new AvatarSystem(scene, "box");
+    const a = sys.add(1, 2, randomLook());
+    sys.setPose(a, POSE_SIT, 0);
+    const boxMeshes = countVisible(sys);
+    expect(boxMeshes).toBe(sys.drawCalls);
+    sys.setStyle("chibi");
+    expect(sys.style).toBe("chibi");
+    expect(countVisible(sys)).toBe(sys.drawCalls); // chỉ còn mesh chibi
+    expect(sys.all).toEqual([a]);
+    expect([a.x, a.z, a.pose]).toEqual([1, 2, POSE_SIT]);
+    sys.setStyle("box");
+    expect(countVisible(sys)).toBe(boxMeshes);
+  });
+
+  it("chibi: chỉ người mặc váy mới có instance váy; đổi kiểu tóc trả chỗ kiểu cũ", () => {
+    const sys = new AvatarSystem(new THREE.Scene(), "chibi");
+    const look = { ...randomLook(), topType: 0, hairStyle: 0 };
+    const a = sys.add(0, 0, look);
+    const r = (sys as any).renderer;
+    const skirt = r.parts.find((p: any) => p.show && p.pattern);
+    const hair0 = r.parts.filter((p: any) => p.slot === "hair")[0];
+    const hair3 = r.parts.filter((p: any) => p.slot === "hair")[3];
+    expect(skirt.at.has(a.slot)).toBe(false);
+    expect(hair0.at.has(a.slot)).toBe(true);
+    sys.setLook(a, { ...look, topType: 1, hairStyle: 3 });
+    expect(skirt.at.has(a.slot)).toBe(true);
+    expect(hair0.at.has(a.slot)).toBe(false);
+    expect(hair3.at.has(a.slot)).toBe(true);
+    sys.remove(a);
+    expect(skirt.at.size + hair3.at.size).toBe(0);
   });
 });

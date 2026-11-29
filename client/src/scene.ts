@@ -154,6 +154,8 @@ export interface MarketScene {
   pickables: StallPicks[];
   /** Đèn chung của cảnh (applyShowLight làm tối khi sân khấu có nhạc). */
   lights: { hemi: THREE.HemisphereLight; sun: THREE.DirectionalLight };
+  /** Dây đèn và lồng đèn (ambience.ts cho sáng lên buổi chiều / tối). */
+  lamps: { bulbs: THREE.InstancedMesh; lanterns: THREE.InstancedMesh };
 }
 
 export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise<MarketScene> {
@@ -319,8 +321,8 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
   }
   add(instanced(new THREE.CylinderGeometry(0.28, 0.2, 0.5, 7), lambert(0xc0623d), pots), true);
   add(instanced(new THREE.IcosahedronGeometry(0.55, 0), lambert(0x4caf6a), bushes), true);
-  add(instanced(new THREE.SphereGeometry(BULB_R, 6, 4), new THREE.MeshBasicMaterial({ color: 0xfff1c9 }), bulbs), true);
-  add(instanced(new THREE.IcosahedronGeometry(LANTERN_R, 1), new THREE.MeshBasicMaterial({ color: 0xffb98a }), lanterns), true);
+  const bulbMesh = add(instanced(new THREE.SphereGeometry(BULB_R, 6, 4), new THREE.MeshBasicMaterial({ color: 0xfff1c9 }), bulbs), true);
+  const lanternMesh = add(instanced(new THREE.IcosahedronGeometry(LANTERN_R, 1), new THREE.MeshBasicMaterial({ color: 0xffb98a }), lanterns), true);
 
   // Biển tên: 1 mesh, 1 texture atlas
   const signs = new THREE.Mesh(mergeGeometries(signGeos)!, new THREE.MeshBasicMaterial({ map: signAtlas(slots) }));
@@ -358,11 +360,11 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
   scene.background = new THREE.Color(SKY_DAY);
   scene.fog = new THREE.Fog(SKY_DAY, 45, 115);
 
-  return { decor, slots, root, pickables: [...picks.values()], lights: { hemi, sun } };
+  return { decor, slots, root, pickables: [...picks.values()], lights: { hemi, sun }, lamps: { bulbs: bulbMesh, lanterns: lanternMesh } };
 }
 
 export const SKY_DAY = 0xdfe7ee;
-const SKY_SHOW = 0x0f1026;
+export const SKY_SHOW = 0x0f1026;
 const _sky = new THREE.Color();
 const _skyDay = new THREE.Color(SKY_DAY);
 const _skyShow = new THREE.Color(SKY_SHOW);

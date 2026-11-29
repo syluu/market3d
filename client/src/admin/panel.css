@@ -132,3 +132,11 @@
   .dash.seller th:nth-child(5), .dash.seller td:nth-child(5) { display: none; }
   .dash .row2 { grid-template-columns: 1fr; }
 }
+
+/* Tab Đấu giá */
+.dash .lot-thumb { display: block; width: 48px; height: 48px; border-radius: 6px; object-fit: cover; background: #eee; flex: none; }
+.dash .lot-row { display: flex; gap: 12px; align-items: center; }
+.dash .lot-live { border-color: #e2554f; box-shadow: 0 0 0 2px rgba(226, 85, 79, 0.15); }
+.dash .lot-price { font-size: 20px; font-weight: 700; }
+.dash .lot-clock { font: 700 28px/1 "Be Vietnam Pro", system-ui, sans-serif; font-variant-numeric: tabular-nums; color: #e2554f; }
+.dash h3 { margin: 16px 0 8px; }

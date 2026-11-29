@@ -1,0 +1,172 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import express from "express";
+import type { AddressInfo } from "node:net";
+import type { Server } from "node:http";
+import { adminApiRoutes } from "./admin.ts";
+import { auctionApiRoutes } from "./auctions.ts";
+import { apiFallbacks } from "./public.ts";
+import { Auth } from "../auth.ts";
+import { CatalogStore, loadCatalog } from "../catalog.ts";
+import { PUBLIC_BUCKET } from "../imageStore.ts";
+import { RateLimiter } from "../rateLimit.ts";
+import { AuctionHub } from "../auctions/hub.ts";
+import { thumbPath } from "../../shared/seller.ts";
+import type { AuctionMessage } from "../../shared/auction.ts";
+import { createTestDb, type TestDb } from "../test/db.ts";
+import { createTestSigner, TEST_ISSUER } from "../test/jwt.ts";
+import { MemoryImageStore } from "../test/imageStore.ts";
+
+const ADMIN = "00000000-0000-0000-0000-00000000a0d1";
+const AN = "00000000-0000-0000-0000-00000000a0d2";
+const BINH = "00000000-0000-0000-0000-00000000a0d3";
+type Who = "admin" | "an" | "binh" | "none";
+const PAY = { bank: "970436", account: "0011001234567", name: "Công ty A" };
+
+let db: TestDb, catalog: CatalogStore, hub: AuctionHub, store: MemoryImageStore, server: Server, base = "";
+let t = Date.parse("2026-12-01T13:00:00Z");
+const msgs: AuctionMessage[] = [];
+const H = { none: { "Content-Type": "application/json" } } as unknown as Record<Who, Record<string, string>>;
+const call = (who: Who, method: string, path: string, body?: unknown) =>
+  fetch(base + path, { method, headers: H[who], body: body === undefined ? undefined : JSON.stringify(body) });
+const json = async (r: Response) => ({ status: r.status, body: await r.json().catch(() => null) });
+
+beforeAll(async () => {
+  db = await createTestDb();
+  const signer = await createTestSigner();
+  const auth = new Auth({ sql: db.sql, jwks: signer.jwks, issuer: TEST_ISSUER, adminEmails: new Set(["boss@x.vn"]) });
+  catalog = new CatalogStore(() => loadCatalog(db.sql, "https://img.test/"));
+  await catalog.start();
+  store = new MemoryImageStore();
+  const now = () => t;
+  hub = new AuctionHub({ sql: db.sql, now, publish: (m) => msgs.push(m) });
+  const app = express();
+  adminApiRoutes(app, {
+    auth, sql: db.sql, catalog, images: store, auctionHub: hub, stats: async () => ({ online: 0, visibleAvg: 0 }),
+    limits: { auctionUploads: new RateLimiter(2) },
+  });
+  auctionApiRoutes(app, { auth, sql: db.sql, hub, now, limits: { bids: new RateLimiter(5, 10_000) } });
+  apiFallbacks(app);
+  server = app.listen(0);
+  await new Promise((r) => server.once("listening", r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  H.admin = { ...H.none, Authorization: "Bearer " + await signer.token(ADMIN, "boss@x.vn") };
+  H.an = { ...H.none, Authorization: "Bearer " + await signer.token(AN, "an@x.vn") };
+  H.binh = { ...H.none, Authorization: "Bearer " + await signer.token(BINH, "binh@x.vn") };
+});
+afterAll(async () => { server.close(); catalog.stop(); await db.drop(); });
+beforeEach(async () => { await db.sql`delete from auction_lots`; msgs.length = 0; });
+
+const LOT = { title: "Loa bluetooth", description: "Mới 100%", startPrice: 200_000, step: 10_000, reservePrice: 250_000, durationSec: 120 };
+async function startLot() {
+  const created = await json(await call("admin", "POST", "/api/admin/auctions", LOT));
+  expect(created.status).toBe(201);
+  expect((await call("admin", "POST", `/api/admin/auctions/${created.body.id}/schedule`, {})).status).toBe(200);
+  await hub.tick();
+  return created.body.id as number;
+}
+
+describe("quyền", () => {
+  it("khách xem được trạng thái và món (không có giá sàn), không trả giá được; người thường không vào được route admin", async () => {
+    const id = await startLot();
+    const pub = await json(await call("none", "GET", "/api/auctions"));
+    expect(pub.status).toBe(200);
+    expect(pub.body.live).toMatchObject({ id, title: "Loa bluetooth", reserveMet: false });
+    expect(JSON.stringify(pub.body)).not.toContain("reservePrice");
+    const one = await json(await call("none", "GET", `/api/auctions/${id}`));
+    expect(one.status).toBe(200);
+    expect(one.body).not.toHaveProperty("reservePrice");
+    expect((await call("none", "POST", `/api/auctions/${id}/bids`, { amount: 200_000 })).status).toBe(401);
+    expect((await call("an", "GET", "/api/admin/auctions")).status).toBe(403);
+    expect((await call("an", "POST", "/api/admin/auctions", LOT)).status).toBe(403);
+    const admin = await json(await call("admin", "GET", "/api/admin/auctions"));
+    expect(admin.body.lots[0]).toMatchObject({ id, reservePrice: 250_000 });
+  });
+});
+
+describe("trả giá qua API", () => {
+  it("201 + phát tin bid; giá thấp → 409 kèm giá tối thiểu; số sai → 400; món không có → 404", async () => {
+    const id = await startLot();
+    const ok = await json(await call("an", "POST", `/api/auctions/${id}/bids`, { amount: 200_000 }));
+    expect(ok.status).toBe(201);
+    expect(msgs.at(-1)).toMatchObject({ event: { type: "bid", lotId: id, name: "an", amount: 200_000 }, state: { live: { currentPrice: 200_000 } } });
+    const low = await json(await call("binh", "POST", `/api/auctions/${id}/bids`, { amount: 205_000 }));
+    expect(low).toMatchObject({ status: 409, body: { error: expect.stringContaining("210.000") } });
+    expect((await call("binh", "POST", `/api/auctions/${id}/bids`, { amount: "210000" })).status).toBe(400);
+    expect((await call("binh", "POST", "/api/auctions/999999/bids", { amount: 1 })).status).toBe(404);
+  });
+
+  it("giới hạn tốc độ trả giá → 429", async () => {
+    const id = await startLot();
+    const codes: number[] = [];
+    for (let i = 0; i < 6; i++) codes.push((await call("binh", "POST", `/api/auctions/${id}/bids`, { amount: 1 })).status);
+    expect(codes.at(-1)).toBe(429);
+  });
+});
+
+describe("thắng → giỏ → báo chuyển khoản → admin xác nhận", () => {
+  it("đi hết luồng", async () => {
+    await call("admin", "PUT", "/api/admin/settings", { auctionPayment: PAY });
+    const id = await startLot();
+    await call("an", "POST", `/api/auctions/${id}/bids`, { amount: 260_000 });
+    t += 120_000;
+    await hub.tick();
+    expect(msgs.at(-1)).toMatchObject({ event: { type: "end", lotId: id }, state: { lastResult: { result: "sold", winner: { id: AN } } } });
+    expect((await json(await call("binh", "GET", "/api/auctions/won"))).body.lots).toEqual([]);
+    const won = await json(await call("an", "GET", "/api/auctions/won"));
+    expect(won.body.lots[0]).toMatchObject({
+      payStatus: "unpaid", payCode: `DG${id}`, payment: { bank: "970436", name: "CONG TY A" }, lot: { finalPrice: 260_000 },
+    });
+    expect((await call("binh", "POST", `/api/auctions/${id}/claim`)).status).toBe(404);
+    expect((await json(await call("an", "POST", `/api/auctions/${id}/claim`))).body.payStatus).toBe("claimed");
+    const paid = await json(await call("admin", "PUT", `/api/admin/auctions/${id}/pay`, { status: "paid" }));
+    expect(paid.body).toMatchObject({ payStatus: "paid", winnerEmail: "an@x.vn" });
+    expect((await call("admin", "PUT", `/api/admin/auctions/${id}/pay`, { status: "lost" })).status).toBe(400);
+    const bids = await json(await call("admin", "GET", `/api/admin/auctions/${id}/bids`));
+    expect(bids.body.bids).toEqual([expect.objectContaining({ email: "an@x.vn", amount: 260_000 })]);
+  });
+
+  it("cài đặt đấu giá không lộ ra catalog công khai", async () => {
+    await call("admin", "PUT", "/api/admin/settings", { auctionPayment: PAY, auctionChain: { enabled: true, gapSec: 45 }, auctionResultSec: 30 });
+    await catalog.reload();
+    const s = catalog.current.catalog.settings as unknown as Record<string, unknown>;
+    expect(s).not.toHaveProperty("auctionPayment");
+    expect(s).not.toHaveProperty("auctionChain");
+  });
+});
+
+describe("admin", () => {
+  it("lên lịch giờ cụ thể, hủy món đang đấu (phát tin cancel), đấu lại, xóa", async () => {
+    const created = await json(await call("admin", "POST", "/api/admin/auctions", LOT));
+    const at = new Date(t + 3_600_000).toISOString();
+    const s = await json(await call("admin", "POST", `/api/admin/auctions/${created.body.id}/schedule`, { startsAt: at }));
+    expect(s.body).toMatchObject({ status: "scheduled", startsAt: at });
+    expect((await call("admin", "POST", `/api/admin/auctions/${created.body.id}/schedule`, { startsAt: "mai" })).status).toBe(400);
+    expect((await json(await call("none", "GET", "/api/auctions"))).body.upcoming).toHaveLength(1);
+    await call("admin", "DELETE", `/api/admin/auctions/${created.body.id}`).then((r) => expect(r.status).toBe(409));
+
+    const id = await startLot();
+    const c = await json(await call("admin", "POST", `/api/admin/auctions/${id}/cancel`, { reason: "Hết hàng" }));
+    expect(c.body).toMatchObject({ status: "cancelled", cancelReason: "Hết hàng" });
+    expect(msgs.at(-1)?.event).toEqual({ type: "cancel", lotId: id });
+    const copy = await json(await call("admin", "POST", `/api/admin/auctions/${id}/relist`));
+    expect(copy).toMatchObject({ status: 201, body: { status: "draft", title: "Loa bluetooth" } });
+    expect((await call("admin", "DELETE", `/api/admin/auctions/${copy.body.id}`)).status).toBe(204);
+    expect((await call("admin", "PATCH", `/api/admin/auctions/${id}`, { title: "x" })).status).toBe(409);
+    expect((await call("admin", "POST", "/api/admin/auctions", { ...LOT, reservePrice: 1 })).status).toBe(400);
+  });
+
+  it("upload ảnh: vé → xác nhận → lưu vào món; giới hạn vé / phút", async () => {
+    const ticket = await json(await call("admin", "POST", "/api/admin/auctions/uploads"));
+    expect(ticket.status).toBe(201);
+    const path = ticket.body.path as string;
+    expect(path).toMatch(/^auction\/.+\.webp$/);
+    expect((await call("admin", "POST", "/api/admin/auctions/uploads/confirm", { path })).status).toBe(400); // chưa upload
+    store.put(PUBLIC_BUCKET, path, 1000);
+    store.put(PUBLIC_BUCKET, thumbPath(path), 100);
+    expect((await call("admin", "POST", "/api/admin/auctions/uploads/confirm", { path })).status).toBe(200);
+    const lot = await json(await call("admin", "POST", "/api/admin/auctions", { ...LOT, images: [path] }));
+    expect(lot.body.images).toEqual([path]);
+    await call("admin", "POST", "/api/admin/auctions/uploads");
+    expect((await call("admin", "POST", "/api/admin/auctions/uploads")).status).toBe(429);
+  });
+});

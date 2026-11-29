@@ -18,6 +18,8 @@ import type { ClearedBanner } from "../admin/stalls.ts";
 import { confirmStageUpload, createStageUpload } from "../admin/stageImages.ts";
 import { confirmStageAudioUpload, createStageAudioUpload } from "../admin/stageAudio.ts";
 import { RateLimiter, rateLimit } from "../rateLimit.ts";
+import { adminAuctionRoutes } from "./auctions.ts";
+import type { AuctionHub } from "../auctions/hub.ts";
 
 export interface AdminDeps {
   auth: Auth;
@@ -30,7 +32,9 @@ export interface AdminDeps {
   /** Số người online và số người mỗi người thấy trung bình (từ room) */
   stats: () => Promise<{ online: number; visibleAvg: number }>;
   /** Test truyền giới hạn riêng. Mặc định: 30 vé upload ảnh sân khấu / phút, 10 vé upload nhạc / phút mỗi admin. */
-  limits?: { stageUploads?: RateLimiter; stageAudioUploads?: RateLimiter };
+  limits?: { stageUploads?: RateLimiter; stageAudioUploads?: RateLimiter; auctionUploads?: RateLimiter };
+  /** Đấu giá (/api/admin/auctions). Không truyền → không có route đấu giá. */
+  auctionHub?: AuctionHub;
 }
 
 export function adminApiRoutes(app: Application, d: AdminDeps) {
@@ -146,5 +150,6 @@ export function adminApiRoutes(app: Application, d: AdminDeps) {
 
   adminBannerRoutes(r, { sql: d.sql, catalog: d.catalog, images: d.images ?? null, imageBase: d.imageBase ?? "" });
   adminOrderRoutes(r, d.sql);
+  if (d.auctionHub) adminAuctionRoutes(r, { sql: d.sql, hub: d.auctionHub, images: d.images ?? null, uploads: d.limits?.auctionUploads });
   app.use("/api/admin", r);
 }

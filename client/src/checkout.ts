@@ -5,25 +5,42 @@ import { accessToken, signInWithGoogle } from "./auth.ts";
 import { openPayment } from "./payment.ts";
 import { invalidateStock } from "./stockCache.ts";
 import { formatVnd, MAX_QTY, NOTE_MAX } from "../../shared/orders.ts";
+import { onWonChange, wonLots } from "./auction/store.ts";
+import { wonRows } from "./auction/payment.ts";
 
-/** Modal giỏ hàng: sửa số lượng, ghi chú, đặt hàng → màn hình QR. */
+/** Món đấu giá còn hiện trong giỏ: chưa thanh toán hoặc đã báo chuyển khoản (đã thanh toán thì xem ở "Đơn của tôi"). */
+const wonInCart = () => wonLots().filter((w) => w.payStatus === "unpaid" || w.payStatus === "claimed");
+
+/**
+ * Modal giỏ hàng: mục "Đấu giá đã thắng" (thanh toán riêng từng món, vào tài khoản công ty) ở trên, hàng của một sạp ở dưới
+ * (sửa số lượng, ghi chú, đặt hàng → màn hình QR). Không có hàng sạp thì chỉ có mục đấu giá.
+ */
 export function openCheckout() {
   const first = getCart();
-  if (!first) return;
-  const m = openModal(`Giỏ hàng · ${first.stallName}`);
+  if (!first && !wonInCart().length) return;
+  const m = openModal(first ? `Giỏ hàng · ${first.stallName}` : "Giỏ hàng");
   let stock: Record<number, number> = {};
 
+  const won = h("div", { class: "co-won" });
   const list = h("div", { class: "co-list" });
   const note = h("textarea", { maxLength: NOTE_MAX, rows: 2, placeholder: "Ghi chú cho người bán (không bắt buộc)" });
   const total = h("b");
   const err = h("p", { class: "err" });
   const submit = h("button", { type: "button", class: "primary", disabled: true }, "…"); // chờ biết đã đăng nhập chưa
-  m.body.append(list, h("label", { class: "co-note" }, "Ghi chú", note), h("div", { class: "co-total" }, "Tổng tạm tính: ", total),
-    err, h("div", { class: "pay-actions" }, submit));
+  const stallPart = h("div", { class: "co-stall" }, list, h("label", { class: "co-note" }, "Ghi chú", note),
+    h("div", { class: "co-total" }, "Tổng tạm tính: ", total), err, h("div", { class: "pay-actions" }, submit));
+  m.body.append(won, stallPart);
+
+  const renderWon = () => {
+    const list = wonInCart();
+    won.replaceChildren(...(list.length ? [h("h3", {}, "Đấu giá đã thắng"), ...wonRows(list, () => m.close())] : []));
+  };
 
   const render = () => {
+    renderWon();
     const c = getCart();
-    if (!c) { m.close(); return; }
+    stallPart.hidden = !c;
+    if (!c) { if (!wonInCart().length) m.close(); return; }
     list.replaceChildren(...c.items.map((it) => {
       const left = stock[it.productId];
       const hint = left === undefined ? "" : left === 0 ? " · Hết hàng" : ` · Còn ${left}`;
@@ -66,6 +83,7 @@ export function openCheckout() {
     submit.disabled = false;
   });
   m.onClose(onCartChange(render));
+  m.onClose(onWonChange(render));
   render();
-  void stallStock(first.stallId).then((s) => { stock = s; render(); }, () => {});
+  if (first) void stallStock(first.stallId).then((s) => { stock = s; render(); }, () => {});
 }

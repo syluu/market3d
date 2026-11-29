@@ -355,6 +355,19 @@ Người bán đăng nhập Google bằng đúng email mà admin đã gán cho s
 - Tiền vào thẳng tài khoản người bán; server không giữ tiền. Admin xem và xử lý mọi đơn ở `/admin` → Đơn hàng (xuất CSV), và xem doanh thu ở tab Doanh thu.
 - Tồn kho mặc định là 0: người bán nhập "Còn bán được" ở tab Doanh thu.
 
+### Đấu giá
+
+Thiết kế đầy đủ: [`docs/superpowers/specs/2026-11-29-auction-design.md`](docs/superpowers/specs/2026-11-29-auction-design.md). Đấu giá **nội bộ công ty**: món đấu giá là danh sách riêng do admin quản lý, không liên quan hàng của sạp.
+
+- **Admin** (ngăn kéo Admin hoặc `/admin/` → tab **Đấu giá**): thêm món (ảnh ≤ 5, tên, mô tả, giá khởi điểm, bước giá, giá sàn ẩn, thời lượng, cộng giờ), đặt **giờ bắt đầu** (để trống = nháp). Món đã lên lịch **tự chạy đúng giờ**, mỗi lúc một món; **Bắt đầu ngay** = đặt giờ bắt đầu là bây giờ. Món đang đấu chỉ hủy được (không có người thắng, lượt trả giữ lại). Món không bán được / đã hủy có **Đấu lại** (bản sao ở nháp). Mục **Kết quả & thanh toán**: người thắng (tên, email), giá, mã `DG…`, trạng thái thanh toán (Chưa thanh toán → Báo đã chuyển khoản → Đã thanh toán → Đã giao, đổi qua lại được), lọc "Chưa thanh toán", xuất CSV.
+- **Cài đặt → Đấu giá**: tài khoản công ty nhận tiền (VietQR), **nối tiếp tự động** (món chốt xong thì món kế tiếp mở sau N giây, không chờ giờ hẹn), thời gian hiện kết quả (món kế tiếp luôn chờ ít nhất chừng này sau khi món trước chốt, mặc định 20 s). Ba cài đặt này không công khai.
+- **Luật:** lần đầu ≥ giá khởi điểm, sau đó ≥ giá hiện tại + 1 bước, mỗi lần tối đa 100 bước (chặn gõ thừa số 0). Người đang dẫn được trả đè lên giá của mình. Trả giá khi còn ≤ 60 giây thì giờ kết thúc **cộng thêm** 60 giây (cộng dồn; chỉnh được từng món, 0 = tắt). Hết giờ: không ai trả → không bán; có giá sàn mà chưa đạt → không bán; còn lại người dẫn thắng. **Giá sàn không bao giờ gửi xuống trình duyệt** (chỉ "đã đạt / chưa đạt"). Giờ là giờ server; lượt trả tới sau giờ kết thúc bị từ chối.
+- **Người chơi:** bảng **🔨 Đấu giá** góc phải (dưới bảng Độ mượt; màn hẹp là nút 🔨) có món đang đấu (giá, người dẫn, đồng hồ) và các món sắp tới. Bấm vào món → popup (ảnh, mô tả, lượt trả, nút **+1 / +2 / +5 bước** hoặc tự nhập, luôn hỏi xác nhận). Trả giá được **ở bất kỳ đâu trong chợ**. Đứng ở **sân trước / sân khấu**: thêm thanh trả nhanh giữa phía dưới (**+1 bước** bấm hai lần mới gửi) và thông báo trong khung chat (lượt trả, cộng giờ, mở món, kết quả).
+- **Màn hình LED** tự chuyển sang chế độ đấu giá khi có món đang đấu (ảnh, tên, giá, đồng hồ đỏ khi ≤ 60 s và nhấp nháy khi ≤ 10 s, "An vừa trả …" + hai lượt trước, trạng thái giá sàn), trong khoảng hiện kết quả (người thắng + món tiếp theo kèm giờ) và 5 phút trước giờ mở món kế tiếp ("Sắp đấu giá" + đếm ngược); còn lại là slide như cũ.
+- **Người thắng:** popup chúc mừng; món vào **Giỏ** (mục "Đấu giá đã thắng", badge 🔨, tính vào số trên nút Giỏ) và "Đơn của tôi". **Thanh toán** riêng từng món: VietQR vào tài khoản công ty, nội dung `DG<id>`, bấm "Tôi đã chuyển khoản"; không có hạn, admin xác nhận ở tab Đấu giá.
+- **Kỹ thuật:** bảng `auction_lots` + `auction_bids` (migration 009, index `auction_one_live` bảo đảm chỉ một món live). Trả giá trong một transaction khóa dòng của món (hai người bấm cùng lúc thì người sau nhận 409 kèm giá tối thiểu mới); 20 lượt trả / 10 giây mỗi người. Bộ lập lịch (`server/auctions/scheduler.ts`, mỗi giây nhưng chỉ đọc DB khi tới giờ: món live hết giờ, món kế tiếp tới giờ mở, hoặc 30 giây một lần) mở / chốt món; đọc lại DB mỗi nhịp nên khởi động lại server giữa phiên vẫn đúng. Mỗi thay đổi phát tin `auction` (~1–2 KB, trạng thái công khai + sự kiện) tới mọi room; client vào phòng thì tải `GET /api/auctions`. Giả định một process server (như rate limit, presence). Ảnh `auction/{uuid}.webp` trong bucket `public-images`, job dọn ảnh giữ ảnh của mọi món.
+- API: `GET /api/auctions` (công khai: đang đấu, sắp tới ≤ 10, kết quả vừa chốt, `resultUntil`), `GET /api/auctions/:id`, `POST /api/auctions/:id/bids` `{ amount }`, `GET /api/auctions/won`, `POST /api/auctions/:id/claim`; admin dưới `/api/admin/auctions` (danh sách, tạo / sửa / xóa, `schedule` `{ startsAt }` hoặc `"now"`, `unschedule`, `cancel` `{ reason }`, `relist`, `order` `{ ids }`, `pay` `{ status }`, `bids`, `uploads` + `uploads/confirm`).
+
 ## Cấu trúc
 
 ```
@@ -381,7 +394,9 @@ server/
   aoiSettings.ts       cấu hình AOI đổi được lúc chạy (tab Cài đặt của /admin)
   admin/               hàm DB cho trang quản trị (stalls.ts, users.ts), ảnh slide sân khấu (stageImages.ts), thư viện nhạc sân khấu (stageAudio.ts: vé upload, xác nhận, file còn dùng)
   orders/              đơn hàng: giữ kho, chuyển trạng thái, thanh toán VietQR, số liệu doanh thu, kiểm tra đầu vào
-  api/admin.ts         /api/admin/* — sạp, người dùng, duyệt banner, AOI, cài đặt chợ, upload ảnh slide sân khấu (chỉ admin)
+  api/admin.ts         /api/admin/* — sạp, người dùng, duyệt banner, AOI, cài đặt chợ, upload ảnh slide sân khấu, đấu giá (chỉ admin)
+  api/auctions.ts      /api/auctions/* (xem, trả giá, món đã thắng) + route admin /api/admin/auctions/*
+  auctions/            đấu giá: trả giá (khóa dòng), bộ lập lịch mở / chốt, thao tác admin, món đã thắng, ảnh, hub (memo + phát tin "auction")
   api/banners.ts       route banner: người bán (hủy, gỡ) và admin (danh sách, duyệt, từ chối)
   seller/              hàm DB cho người bán (products, stall, uploads, banner, cleanup)
   api/seller.ts        /api/seller/* và /api/uploads/* (người bán có sạp)
@@ -398,7 +413,8 @@ client/
   src/gateTexture.ts   canvas bảng tên + câu đối của cổng
   src/meshParts.ts     gộp nhiều khối màu đỉnh thành một geometry (cổng, sân khấu)
   src/stage.ts         sân khấu: khối tĩnh, màn hình, loa, đèn, chùm sáng, laze, LED và hiệu ứng theo nhịp
-  src/stageScreen.ts   màn hình LED: ScreenContent, slideshow, vẽ canvas, tải/giải phóng ảnh theo khoảng cách
+  src/stageScreen.ts   màn hình LED: ScreenContent, slideshow, bố cục đấu giá, vẽ canvas, tải/giải phóng ảnh theo khoảng cách
+  src/auction/         đấu giá phía người chơi: trạng thái, bảng góc phải, popup món, thanh trả nhanh, màn hình LED, thanh toán
   src/stageMusic.ts    nhạc sân khấu: StageAudio chọn cách phát (audio / YouTube), tầm tải, tự phát bị chặn, link lỗi; HtmlAudioBackend (đồng bộ, CORS)
   src/stageYouTube.ts  nhạc sân khấu từ link YouTube: trình phát trong bảng "🎵 Nhạc sân khấu" (200×200, thu gọn = gỡ trình phát), đồng bộ, lặp, âm lượng, phát hiện bị chặn
   src/youtubeApi.ts    tải YouTube IFrame API khi cần, tham số trình phát, thử link YouTube cho trang admin

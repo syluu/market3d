@@ -4,6 +4,8 @@ import { withThumbs } from "./paths.ts";
 import { STAGE_DIR, referencedStageImages } from "../admin/stageImages.ts";
 import { referencedStageAudio } from "../admin/stageAudio.ts";
 import { STAGE_AUDIO_DIR } from "../../shared/stageAudio.ts";
+import { referencedAuctionImages } from "../auctions/images.ts";
+import { AUCTION_DIR } from "../../shared/auction.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -22,6 +24,8 @@ export interface CleanupResult extends BucketSweep {
   pending: BucketSweep;
   stage: BucketSweep;
   stageAudio: BucketSweep;
+  /** Ảnh món đấu giá (public-images/auction/). */
+  auction: BucketSweep;
 }
 
 /** Mọi ảnh DB còn dùng (kèm bản _s): sản phẩm chưa xóa của sạp chưa gỡ, ảnh menu, banner đã duyệt. */
@@ -70,7 +74,9 @@ export async function cleanupOrphans(sql: Sql, store: ImageStore, now = Date.now
   const stage = await sweep(store, PUBLIC_BUCKET, () => referencedStageImages(sql), now, minAgeMs, STAGE_DIR);
   // Nhạc sân khấu: chỉ giữ file có trong thư viện stage_tracks (hoặc bài đang chọn); xóa bài / upload rồi bỏ dở → xóa sau 24 giờ.
   const stageAudio = await sweep(store, PUBLIC_BUCKET, () => referencedStageAudio(sql), now, minAgeMs, STAGE_AUDIO_DIR);
-  return { ...pub, pending, stage, stageAudio };
+  // Ảnh món đấu giá: giữ ảnh của mọi món (kể cả đã kết thúc); upload rồi không lưu vào món → xóa sau 24 giờ.
+  const auction = await sweep(store, PUBLIC_BUCKET, () => referencedAuctionImages(sql), now, minAgeMs, AUCTION_DIR);
+  return { ...pub, pending, stage, stageAudio, auction };
 }
 
 /** Chạy lần đầu sau delayMs (mặc định 5 phút sau khi khởi động), rồi cứ 24 giờ một lần. Lỗi chỉ ghi log. */

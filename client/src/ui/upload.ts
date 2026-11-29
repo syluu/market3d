@@ -81,6 +81,17 @@ export async function uploadStageImage(file: File, onProgress: (f: number) => vo
   return r.path;
 }
 
+/** Ảnh món đấu giá (admin): cùng luồng với ảnh slide, vé ở /api/admin/auctions/uploads → `auction/{uuid}.webp`. */
+export async function uploadAuctionImage(file: File, onProgress: (f: number) => void): Promise<string> {
+  onProgress(0);
+  const img = await resizeImage(file);
+  const t = await api<UploadTicket>("/api/admin/auctions/uploads", { method: "POST", body: "{}" });
+  await putPair(t, img, onProgress);
+  const r = await api<{ path: string }>("/api/admin/auctions/uploads/confirm", { method: "POST", body: JSON.stringify({ path: t.path }) });
+  onProgress(1);
+  return r.path;
+}
+
 /** Độ dài bài (giây) đọc bằng <audio> từ file trên máy; không đọc được trong 8 s thì undefined (không bắt buộc). */
 function audioDuration(file: File): Promise<number | undefined> {
   return new Promise((resolve) => {

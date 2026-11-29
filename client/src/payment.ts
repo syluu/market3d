@@ -21,7 +21,7 @@ const mmss = (ms: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
-function copyBtn(value: string) {
+export function copyBtn(value: string) {
   const b = h("button", { type: "button", class: "copy" }, "Sao chép");
   b.addEventListener("click", () => {
     navigator.clipboard.writeText(value).then(() => {
@@ -136,7 +136,7 @@ export function openPayment(initial: OrderView) {
 }
 
 /** Vẽ mã VietQR (thư viện qrcode chỉ tải khi cần); lỗi thì ẩn canvas, vẫn để thông tin chuyển khoản bên dưới. */
-async function drawQr(canvas: HTMLCanvasElement, box: HTMLElement, payload: () => string) {
+export async function drawQr(canvas: HTMLCanvasElement, box: HTMLElement, payload: () => string) {
   const fail = () => {
     canvas.hidden = true;
     box.prepend(h("p", { class: "err" }, "Không tạo được mã QR — chuyển khoản theo thông tin bên dưới."));

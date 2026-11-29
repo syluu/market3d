@@ -14,6 +14,8 @@ import { musicLinkProblem, parseYouTubeId, youTubeWatchUrl } from "./musicLink.t
 import {
   isStageAudioPath, STAGE_AUDIO_MAX_BYTES, STAGE_TRACK_DURATION_MAX, STAGE_TRACK_TITLE_MAX, STAGE_TRACKS_MAX, type StageTrack,
 } from "./stageAudio.ts";
+import { BANKS, type PaymentInfo } from "./orders.ts";
+import { CHAIN_GAP_SEC, RESULT_SEC } from "./auction.ts";
 
 export type { StageTrack } from "./stageAudio.ts";
 
@@ -125,7 +127,16 @@ export interface MarketSettings {
   stageTracks: StageTrack[];
   avatarStyle: AvatarStyle;
   effects: Effects;
+  /** Đấu giá: tài khoản công ty nhận tiền (null = chưa cài). Chỉ admin và người thắng thấy. */
+  auctionPayment: PaymentInfo | null;
+  /** Đấu giá: món chốt xong thì món kế tiếp tự mở sau gapSec giây (không chờ giờ hẹn). */
+  auctionChain: AuctionChain;
+  /** Đấu giá: món kế tiếp mở sớm nhất chừng này giây sau khi món trước chốt (màn hình hiện người thắng). */
+  auctionResultSec: number;
 }
+
+export interface AuctionChain { enabled: boolean; gapSec: number }
+export const DEFAULT_AUCTION_CHAIN: AuctionChain = { enabled: false, gapSec: CHAIN_GAP_SEC.default };
 
 export const DEFAULT_STAGE_MUSIC: StageMusic = { url: null, playing: false, startedAt: null, volume: 0.8 };
 
@@ -133,10 +144,13 @@ export const DEFAULT_SETTINGS: MarketSettings = {
   gateTheme: "default", gateTitle: "CHỢ 3D",
   stageSlides: [], stageSlideSeconds: STAGE_SLIDE_SECONDS.default, stageMusic: DEFAULT_STAGE_MUSIC, stageTracks: [],
   avatarStyle: "chibi", effects: DEFAULT_EFFECTS,
+  auctionPayment: null, auctionChain: DEFAULT_AUCTION_CHAIN, auctionResultSec: RESULT_SEC.default,
 };
 
-/** Phần gửi cho mọi người (trong catalog): bỏ các cài đặt không công khai (thư viện nhạc). */
-export type PublicSettings = Omit<MarketSettings, "stageTracks">;
+/** Các cài đặt không công khai (không có trong catalog): thư viện nhạc, cài đặt đấu giá. */
+export type PrivateSettingName = "stageTracks" | "auctionPayment" | "auctionChain" | "auctionResultSec";
+/** Phần gửi cho mọi người (trong catalog): bỏ các cài đặt không công khai. */
+export type PublicSettings = Omit<MarketSettings, PrivateSettingName>;
 
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -354,6 +368,45 @@ function parseEffects(v: unknown): ParseResult<Effects> {
   return { ok: true, value: out };
 }
 
+/** Tên chủ tài khoản như app ngân hàng hiển thị: IN HOA, không dấu (giống tài khoản sạp). */
+function accountName(v: string): string {
+  return v.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D")
+    .toUpperCase().replace(/\s+/g, " ").trim();
+}
+
+/** Tài khoản nhận tiền đấu giá: null = xóa; còn lại cùng luật với tài khoản nhận tiền của sạp. */
+function parseAuctionPayment(v: unknown): ParseResult<PaymentInfo | null> {
+  if (v === null) return { ok: true, value: null };
+  if (!isObj(v)) return { ok: false, error: "Tài khoản nhận tiền không hợp lệ" };
+  const bad = onlyKeys(v, ["bank", "account", "name"], "Tài khoản nhận tiền");
+  if (bad) return { ok: false, error: bad };
+  if (typeof v.bank !== "string" || !BANKS.some((b) => b.bin === v.bank)) return { ok: false, error: "Ngân hàng không hợp lệ" };
+  const account = typeof v.account === "string" ? v.account.trim() : "";
+  if (!/^[0-9]{6,19}$/.test(account)) return { ok: false, error: "Số tài khoản gồm 6–19 chữ số" };
+  const name = typeof v.name === "string" ? accountName(v.name) : "";
+  if (!/^[A-Z ]{2,50}$/.test(name)) return { ok: false, error: "Tên chủ tài khoản cần 2–50 chữ cái" };
+  return { ok: true, value: { bank: v.bank, account, name } };
+}
+
+function parseAuctionChain(v: unknown): ParseResult<AuctionChain> {
+  if (!isObj(v)) return { ok: false, error: "Nối tiếp tự động không hợp lệ" };
+  const bad = onlyKeys(v, ["enabled", "gapSec"], "Nối tiếp tự động");
+  if (bad) return { ok: false, error: bad };
+  if (typeof v.enabled !== "boolean") return { ok: false, error: "Nối tiếp tự động phải là true/false" };
+  const gap = v.gapSec ?? CHAIN_GAP_SEC.default;
+  if (typeof gap !== "number" || !Number.isInteger(gap) || gap < CHAIN_GAP_SEC.min || gap > CHAIN_GAP_SEC.max) {
+    return { ok: false, error: `Khoảng nghỉ giữa hai món phải từ ${CHAIN_GAP_SEC.min} đến ${CHAIN_GAP_SEC.max} giây` };
+  }
+  return { ok: true, value: { enabled: v.enabled, gapSec: gap } };
+}
+
+function parseAuctionResultSec(v: unknown): ParseResult<number> {
+  if (typeof v !== "number" || !Number.isInteger(v) || v < RESULT_SEC.min || v > RESULT_SEC.max) {
+    return { ok: false, error: `Thời gian hiện kết quả phải từ ${RESULT_SEC.min} đến ${RESULT_SEC.max} giây` };
+  }
+  return { ok: true, value: v };
+}
+
 interface FieldDef<K extends keyof MarketSettings> {
   /** Khóa trong bảng market_settings. */
   key: string;
@@ -371,6 +424,9 @@ export const SETTING_FIELDS: { [K in keyof MarketSettings]: FieldDef<K> } = {
   stageTracks: { key: "stage_tracks", public: false, parse: parseTracks },
   avatarStyle: { key: "avatar_style", public: true, parse: parseAvatarStyle },
   effects: { key: "effects", public: true, parse: parseEffects },
+  auctionPayment: { key: "auction_payment", public: false, parse: parseAuctionPayment },
+  auctionChain: { key: "auction_chain", public: false, parse: parseAuctionChain },
+  auctionResultSec: { key: "auction_result_sec", public: false, parse: parseAuctionResultSec },
 };
 
 export const SETTING_NAMES = Object.keys(SETTING_FIELDS) as (keyof MarketSettings)[];

@@ -1,0 +1,257 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createTestDb, type TestDb } from "../test/db.ts";
+import { placeBid } from "./bids.ts";
+import { auctionTick, type TickConfig } from "./scheduler.ts";
+import { loadAuctionPublic, loadLotPublic } from "./state.ts";
+import {
+  cancelLot, createLot, deleteLot, listAdminLots, listLotBids, relistLot, reorderLots, scheduleLot, setPayStatus, unscheduleLot, updateLot,
+} from "./admin.ts";
+import { claimLot, listWon } from "./buyer.ts";
+import { AuctionHub } from "./hub.ts";
+import type { AuctionMessage, LotInput } from "../../shared/auction.ts";
+
+const ADMIN = "00000000-0000-0000-0000-00000000a0c1";
+const AN = "00000000-0000-0000-0000-00000000a0c2";
+const BINH = "00000000-0000-0000-0000-00000000a0c3";
+const T0 = Date.parse("2026-12-01T13:00:00Z");
+const S = 1000;
+const CFG: TickConfig = { resultSec: 20, chain: { enabled: false, gapSec: 30 } };
+const PAY = { bank: "970436", account: "0011001234567", name: "CONG TY A" };
+
+let db: TestDb;
+beforeAll(async () => { db = await createTestDb(); });
+afterAll(async () => { await db.drop(); });
+beforeEach(async () => {
+  await db.sql`delete from auction_lots`;
+  await db.sql`delete from users`;
+  await db.sql`insert into users (id, email, display_name, role) values
+    (${ADMIN}, 'boss@x.vn', 'Sếp', 'admin'), (${AN}, 'an@x.vn', 'An', 'user'), (${BINH}, 'binh@x.vn', 'Bình', 'user')`;
+});
+
+const input = (x: Partial<LotInput> = {}): LotInput => ({
+  title: "Tai nghe", description: "", images: [], startPrice: 100_000, step: 10_000, reservePrice: null,
+  durationSec: 300, extendWindowSec: 60, extendSec: 60, ...x,
+});
+/** Tạo món, lên lịch lúc `at`, chạy một nhịp lúc `at` → món live. */
+async function liveLot(x: Partial<LotInput> = {}, at = T0) {
+  const lot = await createLot(db.sql, input(x), ADMIN);
+  await scheduleLot(db.sql, lot.id, new Date(at), at);
+  const r = await auctionTick(db.sql, CFG, at);
+  expect(r.started.map((s) => s.id)).toEqual([lot.id]);
+  return lot.id;
+}
+
+describe("trả giá", () => {
+  it("lần đầu ≥ khởi điểm, sau đó ≥ giá + bước; người đang dẫn được trả đè lên giá của mình", async () => {
+    const id = await liveLot();
+    await expect(placeBid(db.sql, id, AN, 90_000, T0 + S)).rejects.toThrow(/thấp nhất/);
+    await placeBid(db.sql, id, AN, 100_000, T0 + S);
+    await expect(placeBid(db.sql, id, BINH, 105_000, T0 + 2 * S)).rejects.toThrow(/110\.000/);
+    await placeBid(db.sql, id, AN, 110_000, T0 + 3 * S); // tự trả đè
+    const pub = (await loadLotPublic(db.sql, id))!;
+    expect(pub).toMatchObject({ currentPrice: 110_000, bidCount: 2, leader: { id: AN, name: "An" } });
+    expect(pub.recentBids.map((b) => b.amount)).toEqual([110_000, 100_000]);
+  });
+
+  it("hai người trả cùng giá cùng lúc: chỉ một người được, người kia nhận 409 (khóa dòng)", async () => {
+    const id = await liveLot();
+    const rs = await Promise.allSettled([
+      placeBid(db.sql, id, AN, 100_000, T0 + S), placeBid(db.sql, id, BINH, 100_000, T0 + S),
+    ]);
+    expect(rs.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(String((rs.find((r) => r.status === "rejected") as PromiseRejectedResult).reason)).toMatch(/thấp nhất/);
+    const [{ n }] = await db.sql<{ n: number }[]>`select count(*)::int as n from auction_bids where lot_id = ${id}`;
+    expect(n).toBe(1);
+  });
+
+  it("trả trong phút cuối thì cộng thêm 1 phút (cộng dồn); ngoài phút cuối thì không", async () => {
+    const id = await liveLot(); // kết thúc lúc T0 + 300 s
+    const early = await placeBid(db.sql, id, AN, 100_000, T0 + 100 * S);
+    expect(early).toMatchObject({ extended: false, endsAt: new Date(T0 + 300 * S).toISOString() });
+    const late = await placeBid(db.sql, id, BINH, 110_000, T0 + 260 * S); // còn 40 s
+    expect(late).toMatchObject({ extended: true, endsAt: new Date(T0 + 360 * S).toISOString() });
+  });
+
+  it("từ chối món chưa bắt đầu, đã hết giờ (kể cả khi bộ lập lịch chưa kịp chốt), nháp, số tiền quá lớn", async () => {
+    const draft = await createLot(db.sql, input(), ADMIN);
+    await expect(placeBid(db.sql, draft.id, AN, 100_000, T0)).rejects.toThrow(/Không có/);
+    await scheduleLot(db.sql, draft.id, new Date(T0 + 3600 * S), T0);
+    await expect(placeBid(db.sql, draft.id, AN, 100_000, T0)).rejects.toThrow(/chưa bắt đầu/);
+    const id = await liveLot({}, T0);
+    await expect(placeBid(db.sql, id, AN, 100_000 + 10_000 * 101, T0 + S)).rejects.toThrow(/tối đa/);
+    await expect(placeBid(db.sql, id, AN, 100_000, T0 + 300 * S)).rejects.toThrow(/kết thúc/);
+  });
+});
+
+describe("bộ lập lịch", () => {
+  it("chốt khi hết giờ: người dẫn thắng, có mã chuyển khoản, chưa thanh toán", async () => {
+    const id = await liveLot();
+    await placeBid(db.sql, id, AN, 100_000, T0 + S);
+    await placeBid(db.sql, id, BINH, 120_000, T0 + 2 * S);
+    expect((await auctionTick(db.sql, CFG, T0 + 299 * S)).closed).toEqual([]);
+    const r = await auctionTick(db.sql, CFG, T0 + 300 * S);
+    expect(r.closed).toEqual([{ id, result: "sold", winnerId: BINH }]);
+    const [lot] = (await listAdminLots(db.sql)).filter((l) => l.id === id);
+    expect(lot).toMatchObject({ status: "ended", result: "sold", winner: { id: BINH }, finalPrice: 120_000, payStatus: "unpaid", payCode: `DG${id}` });
+  });
+
+  it("không ai trả → no_bids; chưa đạt giá sàn → reserve_not_met (không có người thắng)", async () => {
+    const a = await liveLot();
+    await auctionTick(db.sql, CFG, T0 + 300 * S);
+    const b = await liveLot({ reservePrice: 500_000 }, T0 + 400 * S);
+    await placeBid(db.sql, b, AN, 100_000, T0 + 401 * S);
+    await auctionTick(db.sql, CFG, T0 + 700 * S);
+    const lots = await listAdminLots(db.sql);
+    expect(lots.find((l) => l.id === a)).toMatchObject({ result: "no_bids", winner: null, payStatus: null });
+    expect(lots.find((l) => l.id === b)).toMatchObject({ result: "reserve_not_met", winner: null, payStatus: null });
+  });
+
+  it("mỗi lúc một món; món tới giờ khi món trước còn đấu thì chờ, rồi mở sau khoảng hiện kết quả", async () => {
+    const a = await liveLot();
+    const b = await createLot(db.sql, input({ title: "Món B" }), ADMIN);
+    await scheduleLot(db.sql, b.id, new Date(T0 + 60 * S), T0);
+    expect((await auctionTick(db.sql, CFG, T0 + 60 * S)).started).toEqual([]);
+    const r = await auctionTick(db.sql, CFG, T0 + 300 * S); // A chốt
+    expect(r.closed.map((c) => c.id)).toEqual([a]);
+    expect(r.started).toEqual([]);
+    expect(r.nextAt).toBe(T0 + 320 * S); // chờ 20 s hiện kết quả
+    expect((await auctionTick(db.sql, CFG, T0 + 319 * S)).started).toEqual([]);
+    expect((await auctionTick(db.sql, CFG, T0 + 320 * S)).started).toEqual([{ id: b.id, title: "Món B" }]);
+  });
+
+  it("nối tiếp tự động: món chốt xong thì món kế tiếp mở sau khoảng nghỉ, không chờ giờ hẹn muộn", async () => {
+    const chain: TickConfig = { resultSec: 20, chain: { enabled: true, gapSec: 30 } };
+    await liveLot();
+    const b = await createLot(db.sql, input({ title: "B" }), ADMIN);
+    await scheduleLot(db.sql, b.id, new Date(T0 + 7200 * S), T0);
+    await auctionTick(db.sql, chain, T0 + 300 * S);
+    expect((await auctionTick(db.sql, chain, T0 + 329 * S)).started).toEqual([]);
+    expect((await auctionTick(db.sql, chain, T0 + 330 * S)).started.map((s) => s.id)).toEqual([b.id]);
+  });
+
+  it("chạy lại sau khi server tắt lâu: chốt món quá giờ (giờ chốt = giờ kết thúc) rồi mở món kế tiếp", async () => {
+    const a = await liveLot();
+    const b = await createLot(db.sql, input({ title: "B" }), ADMIN);
+    await scheduleLot(db.sql, b.id, new Date(T0 + 400 * S), T0);
+    const r = await auctionTick(db.sql, CFG, T0 + 3600 * S);
+    expect(r.closed.map((c) => c.id)).toEqual([a]);
+    expect(r.started.map((s) => s.id)).toEqual([b.id]);
+  });
+
+  it("DB không cho hai món cùng live", async () => {
+    await liveLot();
+    const b = await createLot(db.sql, input(), ADMIN);
+    await expect(db.sql`update auction_lots set status = 'live', started_at = now(), ends_at = now() where id = ${b.id}`)
+      .rejects.toThrow(/auction_one_live/);
+  });
+});
+
+describe("trạng thái công khai", () => {
+  it("không bao giờ lộ giá sàn; có món đang đấu, sắp đấu, kết quả vừa chốt + lúc hết hiện kết quả", async () => {
+    const a = await liveLot({ reservePrice: 150_000 });
+    await placeBid(db.sql, a, AN, 160_000, T0 + S);
+    const up = await createLot(db.sql, input({ title: "Sau" }), ADMIN);
+    await scheduleLot(db.sql, up.id, new Date(T0 + 3600 * S), T0);
+    await createLot(db.sql, input({ title: "Nháp" }), ADMIN);
+    let s = await loadAuctionPublic(db.sql, 20, T0 + 2 * S);
+    expect(JSON.stringify(s)).not.toMatch(/reserve(Price|_price)/);
+    expect(s.live).toMatchObject({ id: a, reserveMet: true, currentPrice: 160_000 });
+    expect(s.upcoming.map((l) => l.title)).toEqual(["Sau"]);
+    await auctionTick(db.sql, CFG, T0 + 300 * S);
+    s = await loadAuctionPublic(db.sql, 20, T0 + 305 * S);
+    expect(s.live).toBeNull();
+    expect(s.lastResult).toMatchObject({ id: a, result: "sold", winner: { name: "An" }, finalPrice: 160_000 });
+    expect(s.resultUntil).toBe(new Date(T0 + 320 * S).toISOString());
+    expect((await loadAuctionPublic(db.sql, 20, T0 + 321 * S)).resultUntil).toBeNull();
+    expect(await loadLotPublic(db.sql, (await listAdminLots(db.sql)).find((l) => l.title === "Nháp")!.id)).toBeNull();
+  });
+});
+
+describe("admin", () => {
+  it("sửa / xóa chỉ khi chưa bắt đầu; giá sàn ≥ giá khởi điểm", async () => {
+    const lot = await createLot(db.sql, input(), ADMIN);
+    await expect(createLot(db.sql, input({ reservePrice: 50_000 }), ADMIN)).rejects.toThrow(/Giá sàn/);
+    await expect(updateLot(db.sql, lot.id, { startPrice: 900_000, reservePrice: 800_000 })).rejects.toThrow(/Giá sàn/);
+    expect(await updateLot(db.sql, lot.id, { title: "Mới", reservePrice: 300_000 })).toMatchObject({ title: "Mới", reservePrice: 300_000 });
+    const id = await liveLot();
+    await expect(updateLot(db.sql, id, { title: "x" })).rejects.toThrow(/chưa bắt đầu/);
+    await expect(deleteLot(db.sql, id)).rejects.toThrow();
+    await deleteLot(db.sql, lot.id);
+  });
+
+  it("Bắt đầu ngay = giờ bắt đầu là bây giờ (giờ quá khứ cũng thành bây giờ); về nháp", async () => {
+    const lot = await createLot(db.sql, input(), ADMIN);
+    expect((await scheduleLot(db.sql, lot.id, new Date(T0 - 999 * S), T0)).startsAt).toBe(new Date(T0).toISOString());
+    expect((await unscheduleLot(db.sql, lot.id, T0)).status).toBe("draft");
+    await expect(unscheduleLot(db.sql, lot.id, T0)).rejects.toThrow();
+  });
+
+  it("hủy món đang đấu: không có người thắng, giữ lượt trả; đấu lại tạo bản sao nháp", async () => {
+    const id = await liveLot();
+    await placeBid(db.sql, id, AN, 100_000, T0 + S);
+    const c = await cancelLot(db.sql, id, "Nhầm giá", T0 + 10 * S);
+    expect(c).toMatchObject({ wasLive: true, lot: { status: "cancelled", cancelReason: "Nhầm giá", winner: null } });
+    expect(await listLotBids(db.sql, id)).toHaveLength(1);
+    const copy = await relistLot(db.sql, id, ADMIN);
+    expect(copy).toMatchObject({ status: "draft", title: "Tai nghe", bidCount: 0 });
+    await expect(relistLot(db.sql, copy.id, ADMIN)).rejects.toThrow();
+  });
+
+  it("xếp thứ tự", async () => {
+    const a = await createLot(db.sql, input({ title: "A" }), ADMIN);
+    const b = await createLot(db.sql, input({ title: "B" }), ADMIN);
+    await reorderLots(db.sql, [b.id, a.id]);
+    expect((await listAdminLots(db.sql)).map((l) => l.title)).toEqual(["B", "A"]);
+    await expect(reorderLots(db.sql, [a.id, a.id])).rejects.toThrow();
+    await expect(reorderLots(db.sql, [999_999])).rejects.toThrow();
+  });
+});
+
+describe("thanh toán", () => {
+  async function wonBy(user: string) {
+    const id = await liveLot();
+    await placeBid(db.sql, id, user, 100_000, T0 + S);
+    await auctionTick(db.sql, CFG, T0 + 300 * S);
+    return id;
+  }
+
+  it("người thắng thấy món, báo đã chuyển khoản; người khác không báo được", async () => {
+    const id = await wonBy(AN);
+    expect(await listWon(db.sql, BINH, PAY)).toEqual([]);
+    const [w] = await listWon(db.sql, AN, PAY);
+    expect(w).toMatchObject({ payStatus: "unpaid", payCode: `DG${id}`, payment: PAY, lot: { finalPrice: 100_000 } });
+    await expect(claimLot(db.sql, id, BINH, PAY)).rejects.toThrow(/không thắng/);
+    await expect(claimLot(db.sql, id, AN, null)).rejects.toThrow(/tài khoản/);
+    expect((await claimLot(db.sql, id, AN, PAY, T0 + 400 * S)).payStatus).toBe("claimed");
+    expect((await claimLot(db.sql, id, AN, PAY, T0 + 500 * S)).payStatus).toBe("claimed");
+  });
+
+  it("admin đổi trạng thái tới / lùi: mốc thời gian theo đúng bước", async () => {
+    const id = await wonBy(AN);
+    const paid = await setPayStatus(db.sql, id, "paid", ADMIN, T0 + 400 * S);
+    expect(paid).toMatchObject({ payStatus: "paid", claimedAt: expect.any(String), paidAt: expect.any(String), deliveredAt: null });
+    const back = await setPayStatus(db.sql, id, "unpaid", ADMIN, T0 + 500 * S);
+    expect(back).toMatchObject({ payStatus: "unpaid", claimedAt: null, paidAt: null });
+    const noWinner = await createLot(db.sql, input(), ADMIN);
+    await expect(setPayStatus(db.sql, noWinner.id, "paid", ADMIN)).rejects.toThrow(/không có người thắng/);
+  });
+});
+
+describe("hub", () => {
+  it("nhịp lập lịch mở / chốt món và phát tin start / end; trả giá phát trạng thái mới", async () => {
+    let t = T0;
+    const msgs: AuctionMessage[] = [];
+    const hub = new AuctionHub({ sql: db.sql, now: () => t, publish: (m) => msgs.push(m), config: async () => CFG });
+    const lot = await createLot(db.sql, input(), ADMIN);
+    await scheduleLot(db.sql, lot.id, new Date(T0), T0);
+    expect(await hub.tick()).toBe(true);
+    expect(msgs.at(-1)).toMatchObject({ event: { type: "start", lotId: lot.id }, state: { live: { id: lot.id } } });
+    expect(await hub.tick()).toBe(false); // vừa mở → nhịp sau xét lại nhưng chưa tới giờ chốt
+    await placeBid(db.sql, lot.id, AN, 100_000, T0 + S);
+    await hub.changed({ type: "bid", lotId: lot.id, name: "An", amount: 100_000, extended: false });
+    expect((await hub.state()).live?.currentPrice).toBe(100_000);
+    t = T0 + 300 * S;
+    expect(await hub.tick()).toBe(true);
+    expect(msgs.at(-1)).toMatchObject({ event: { type: "end", lotId: lot.id }, state: { live: null, lastResult: { winner: { id: AN } } } });
+  });
+});

@@ -10,7 +10,7 @@ import { EMOTE_COOLDOWN_MS, REACT_COOLDOWN_MS, emoteById, isRestPose, reactionBy
 import { standPosition } from "../shared/seat.ts";
 import { clampWalk, walkSegment } from "../shared/stage.ts";
 import { AOI_HYSTERESIS, aoiSettings } from "./aoiSettings.ts";
-import { onCatalogChanged, onSellerOnline, world } from "./world.ts";
+import { onAuctionChanged, onCatalogChanged, onSellerOnline, world } from "./world.ts";
 import { authorizeJoin, JoinRejectedError, type JoinIdentity } from "./joinAuth.ts";
 import { applyPresence, checkSit, computePresence, ownedStall } from "./presence.ts";
 
@@ -47,6 +47,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
   /** Hủy đăng ký sự kiện catalog / người bán online khi room đóng. */
   private offCatalog: (() => void) | null = null;
   private offSellerOnline: (() => void) | null = null;
+  private offAuction: (() => void) | null = null;
   /** Phiên bị thay bởi tab mới của cùng tài khoản: không giữ chỗ kết nối lại. */
   private replaced = new Set<string>();
   /** Phiên đang chờ kết nối lại (để hủy khi bị tab mới thay). */
@@ -63,6 +64,8 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     });
     // Người bán mở trang /seller: hiện "online" ngay; hết hạn ping thì nhịp 1 giây dưới đây gỡ (chỉ ghi khi có đổi).
     this.offSellerOnline = onSellerOnline(() => this.refreshPresence());
+    // Đấu giá đổi (trả giá, mở, chốt, admin sửa): gửi trạng thái công khai cho mọi người (chỉ khi có đổi, ~1–2 KB).
+    this.offAuction = onAuctionChanged((msg) => this.broadcast("auction", msg));
     this.clock.setInterval(() => this.refreshPresence(), 1000);
 
     this.onMessage("move", (client, msg: MoveMsg) => {
@@ -275,6 +278,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
   onDispose() {
     this.offCatalog?.();
     this.offSellerOnline?.();
+    this.offAuction?.();
   }
 
   /** Gửi cho những người đang nhìn thấy `sessionId` (theo AOI), không gửi lại cho chính họ. */

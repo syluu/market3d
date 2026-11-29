@@ -1,0 +1,162 @@
+import { api, serverNow } from "../api.ts";
+import { errMsg, h, openModal } from "../modal.ts";
+import { thumbPath } from "../../../shared/seller.ts";
+import { LOT_RESULT_LABEL, maxBid, type BidView, type LotPublic } from "../../../shared/auction.ts";
+import { BidError, clock, findLot, minBid, onAuctionChange, placeBid, startLabel, vnd } from "./store.ts";
+
+/** Phần chợ mà giao diện đấu giá cần (main.ts truyền vào một lần). */
+export interface AuctionUiCtx {
+  imageBase: string;
+  /** id người đang đăng nhập; null = khách */
+  meId: () => string | null;
+  signIn: () => void;
+}
+
+let ctx: AuctionUiCtx = { imageBase: "", meId: () => null, signIn: () => {} };
+export function configureAuctionUi(c: AuctionUiCtx) { ctx = c; }
+export const auctionCtx = () => ctx;
+
+/** Hỏi lại trước khi gửi (bấm nhầm là mất tiền thật). */
+export function confirmBid(lot: LotPublic, amount: number): boolean {
+  return confirm(`Trả ${vnd(amount)} cho "${lot.title}"?`);
+}
+
+/**
+ * Popup một món: ảnh, mô tả, giá khởi điểm / bước giá, giá hiện tại + người dẫn + đồng hồ, lượt trả gần nhất, nút trả giá.
+ * Cập nhật theo tin "auction" (giá, người dẫn, giờ kết thúc); món sắp tới chỉ xem.
+ */
+export function openLot(lotId: number) {
+  const first = findLot(lotId);
+  const m = openModal(first?.title ?? "Đấu giá");
+  m.body.classList.add("lot-modal");
+  let lot: LotPublic | null = first;
+  let history: BidView[] = first?.recentBids ?? [];
+  let imgIdx = 0;
+  let busy = false;
+
+  const gallery = h("div", { class: "lot-gallery" });
+  const info = h("div", { class: "lot-info" });
+  const status = h("div", { class: "lot-status" });
+  const bids = h("ol", { class: "lot-bids" });
+  const actions = h("div", { class: "lot-actions" });
+  const msg = h("p", { class: "err" });
+  m.body.append(gallery, info, status, actions, msg, h("h3", {}, "Lượt trả giá"), bids);
+
+  const drawGallery = () => {
+    if (!lot || !lot.images.length) { gallery.replaceChildren(); return; }
+    const main = h("img", { class: "lot-main", src: ctx.imageBase + lot.images[imgIdx], alt: lot.title });
+    const thumbs = lot.images.length > 1 ? h("div", { class: "lot-thumbs" }, ...lot.images.map((p, i) =>
+      h("button", { type: "button", class: i === imgIdx ? "on" : "", "aria-label": `Ảnh ${i + 1}`, onclick: () => { imgIdx = i; drawGallery(); } },
+        h("img", { src: ctx.imageBase + thumbPath(p), alt: "" })))) : null;
+    gallery.replaceChildren(main, thumbs ?? "");
+  };
+
+  const drawInfo = () => {
+    if (!lot) return;
+    info.replaceChildren(
+      lot.description ? h("p", { class: "lot-desc" }, lot.description) : "",
+      h("div", { class: "lot-facts" },
+        h("span", {}, "Khởi điểm ", h("b", {}, vnd(lot.startPrice))),
+        h("span", {}, "Bước giá ", h("b", {}, vnd(lot.step))),
+        lot.extendWindowSec > 0 && lot.extendSec > 0
+          ? h("span", {}, `Trả giá khi còn ≤ ${lot.extendWindowSec} giây → cộng thêm ${lot.extendSec} giây`) : ""),
+    );
+  };
+
+  const drawStatus = () => {
+    if (!lot) { status.replaceChildren(h("p", { class: "muted" }, "Không tìm thấy món này.")); return; }
+    const me = ctx.meId();
+    const reserve = lot.reserveMet === null ? "" : h("span", { class: lot.reserveMet ? "ok" : "warn" }, lot.reserveMet ? "Đã đạt giá sàn" : "Chưa đạt giá sàn");
+    if (lot.status === "live") {
+      const left = Date.parse(lot.endsAt!) - serverNow();
+      status.replaceChildren(
+        h("div", { class: "lot-price" }, lot.currentPrice !== null ? vnd(lot.currentPrice) : "Chưa có ai trả"),
+        h("div", { class: "lot-meta" },
+          lot.leader ? h("span", {}, lot.leader.id === me ? "🏅 Bạn đang dẫn" : `Đang dẫn: ${lot.leader.name}`) : "",
+          h("span", { class: "lot-clock" + (left <= 60_000 ? " hot" : "") }, "⏱ " + clock(left)),
+          reserve));
+    } else if (lot.status === "scheduled") {
+      status.replaceChildren(h("div", { class: "lot-meta" }, h("span", {}, "Mở đấu giá: " + startLabel(lot.startsAt))));
+    } else {
+      const res = lot.status === "cancelled" ? `Đã hủy${lot.cancelReason ? ": " + lot.cancelReason : ""}`
+        : lot.result === "sold" ? `🏆 ${lot.winner?.id === me ? "Bạn" : lot.winner?.name} thắng với ${vnd(lot.finalPrice!)}`
+        : lot.result ? LOT_RESULT_LABEL[lot.result] : "Đã kết thúc";
+      status.replaceChildren(h("div", { class: "lot-meta" }, h("b", {}, res)));
+    }
+  };
+
+  const drawBids = () => {
+    bids.replaceChildren(...(history.length
+      ? history.slice(0, 10).map((b) => h("li", {}, h("span", {}, b.name), h("b", {}, vnd(b.amount)),
+        h("small", {}, new Date(b.at).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }))))
+      : [h("li", { class: "muted" }, "Chưa có lượt trả nào")]));
+  };
+
+  const send = async (amount: number) => {
+    if (!lot || busy || !confirmBid(lot, amount)) return;
+    busy = true;
+    msg.textContent = "";
+    drawActions();
+    try {
+      await placeBid(lot.id, amount);
+      msg.className = "ok";
+      msg.textContent = `Đã trả ${vnd(amount)}`;
+    } catch (e) {
+      msg.className = "err";
+      msg.textContent = e instanceof BidError ? e.message : errMsg(e);
+    }
+    busy = false;
+    drawActions();
+  };
+
+  let actionsKey = "";
+  const drawActions = () => {
+    // Chỉ dựng lại khi giá tối thiểu / trạng thái đổi: không làm mất chữ đang gõ trong ô tự nhập mỗi giây.
+    const key = lot ? `${lot.status}|${lot.currentPrice}|${lot.bidCount}|${busy}|${ctx.meId()}` : "none";
+    if (key === actionsKey) return;
+    actionsKey = key;
+    if (!lot || lot.status !== "live") { actions.replaceChildren(); return; }
+    if (!ctx.meId()) {
+      actions.replaceChildren(h("button", { type: "button", class: "primary", onclick: () => ctx.signIn() }, "Đăng nhập Google để trả giá"));
+      return;
+    }
+    const min = minBid(lot);
+    const steps = [0, 1, 4].map((k) => min + k * lot!.step).filter((v) => v <= maxBid(lot!));
+    const input = h("input", { type: "text", inputMode: "numeric", placeholder: `≥ ${vnd(min)}`, "aria-label": "Số tiền tự nhập" });
+    actions.replaceChildren(
+      h("div", { class: "lot-quick" }, ...steps.map((v, i) => h("button", {
+        type: "button", class: i === 0 ? "primary" : "", disabled: busy, onclick: () => { void send(v); },
+      }, i === 0 ? (lot!.bidCount ? `+1 bước · ${vnd(v)}` : `Trả giá khởi điểm · ${vnd(v)}`) : `+${i === 1 ? 2 : 5} bước · ${vnd(v)}`))),
+      h("form", { class: "lot-custom", onsubmit: (e: Event) => {
+        e.preventDefault();
+        const v = Number(input.value.replace(/[.,\s]/g, ""));
+        if (!Number.isInteger(v) || v <= 0) { msg.className = "err"; msg.textContent = "Nhập số tiền, ví dụ 1.250.000"; return; }
+        void send(v);
+      } }, input, h("button", { type: "submit", disabled: busy }, "Trả giá")),
+    );
+  };
+
+  const drawAll = () => { drawGallery(); drawInfo(); drawStatus(); drawBids(); drawActions(); };
+
+  // Lượt trả đầy đủ hơn (50 lượt) từ server; món không có trong trạng thái (vd. đã cũ) cũng lấy được.
+  void api<LotPublic>(`/api/auctions/${lotId}`, { auth: false }).then((l) => {
+    lot = { ...l, ...(findLot(lotId) ?? {}) };
+    history = l.recentBids;
+    drawAll();
+  }, () => { if (!lot) drawStatus(); });
+
+  m.onClose(onAuctionChange(() => {
+    const fresh = findLot(lotId);
+    if (!fresh) return;
+    const prevTitle = lot?.title;
+    lot = fresh;
+    // Lượt trả mới nhất đứng đầu recentBids: ghép vào lịch sử đang có.
+    const seen = new Set(history.map((b) => b.at + b.amount));
+    history = [...fresh.recentBids.filter((b) => !seen.has(b.at + b.amount)), ...history];
+    if (prevTitle !== fresh.title) drawGallery();
+    drawInfo(); drawStatus(); drawBids(); drawActions();
+  }));
+  const timer = setInterval(drawStatus, 1000);
+  m.onClose(() => clearInterval(timer));
+  drawAll();
+}

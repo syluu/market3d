@@ -42,7 +42,7 @@ describe("normalizeSettings / publicSettings", () => {
   it("phần công khai có chủ đề và tên cổng; không có thư viện nhạc", () => {
     const track = { path: "stage-audio/0b7a3c1e-1234-4abc-8def-0123456789ab.mp3", title: "Bài A", size: 10 };
     const all = { ...DEFAULT_SETTINGS, gateTheme: "tet" as const, gateTitle: "X", stageTracks: [track] };
-    const { stageTracks: _, ...rest } = all;
+    const { stageTracks: _, auctionPayment: _p, auctionChain: _c, auctionResultSec: _r, ...rest } = all;
     expect(publicSettings(all)).toEqual(rest);
     expect(normalizeSettings(publicSettings(all)).stageTracks).toEqual([]);
   });

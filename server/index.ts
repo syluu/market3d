@@ -19,6 +19,9 @@ import { sellerApiRoutes } from "./api/seller.ts";
 import { startOrphanCleanup } from "./seller/cleanup.ts";
 import { catalogChanged, setRows, setStallOwners, world } from "./world.ts";
 import type { StallOwner } from "./world.ts";
+import { AuctionHub } from "./auctions/hub.ts";
+import { auctionApiRoutes } from "./api/auctions.ts";
+import { EMPTY_AUCTION } from "../shared/auction.ts";
 
 /** Render (và đa số PaaS) truyền cổng qua biến môi trường PORT. */
 const port = Number(process.env.PORT ?? SERVER_PORT);
@@ -90,6 +93,10 @@ if (env.supabaseUrl && env.supabaseServiceRoleKey) {
   console.warn("[storage] Chưa đặt SUPABASE_SERVICE_ROLE_KEY → tắt upload ảnh (sản phẩm vẫn sửa được)");
 }
 
+// Đấu giá: bộ lập lịch mở / chốt món theo giờ (mỗi giây, chỉ đọc DB khi tới giờ); chạy sau khi migration xong.
+const auctionHub = sql ? new AuctionHub({ sql }) : null;
+auctionHub?.start(() => migrated);
+
 const server = defineServer({
   rooms: {
     [ROOM_NAME]: defineRoom(MarketRoom),
@@ -111,13 +118,16 @@ const server = defineServer({
     });
     if (auth && sql) {
       adminApiRoutes(app, {
-        auth, sql, catalog, images, imageBase: IMG_BASE,
+        auth, sql, catalog, images, imageBase: IMG_BASE, auctionHub: auctionHub!,
         stats: async () => ({ online: await ccu(), visibleAvg: roomStats.aoiVisibleAvg }),
       });
       const seller = sellerApiRoutes(app, { auth, sql, catalog, images });
       orderApiRoutes(app, { auth, sql, seller });
+      auctionApiRoutes(app, { auth, sql, hub: auctionHub! });
     } else {
-      app.use(["/api/admin", "/api/seller", "/api/uploads", "/api/orders"], (_req, res) => {
+      // Không có DB / đăng nhập: chợ vẫn chạy, không có đấu giá.
+      app.get("/api/auctions", (_req, res) => { res.json(EMPTY_AUCTION); });
+      app.use(["/api/admin", "/api/seller", "/api/uploads", "/api/orders", "/api/auctions"], (_req, res) => {
         res.status(503).json({ error: "Cần DATABASE_URL và SUPABASE_URL" });
       });
     }

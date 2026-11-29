@@ -2,6 +2,7 @@ import { BOUNDS, MIN_ROWS, boundsForRows, type Bounds } from "../shared/config.t
 import { walkRects } from "../shared/stage.ts";
 import type { Auth } from "./auth.ts";
 import { SellerHeartbeats } from "./presence.ts";
+import type { AuctionMessage } from "../shared/auction.ts";
 
 /** Sạp đã có người bán: ô (để tính ghế) và user id của người bán. Chỉ ở server, không gửi ra ngoài. */
 export interface StallOwner { slot: number; userId: string }
@@ -59,4 +60,16 @@ export function onSellerOnline(fn: () => void): () => void {
 /** Trang /seller vừa ping: ghi lại; nếu sạp vừa chuyển sang online thì báo room cập nhật presence ngay. */
 export function sellerPing(stallId: number, userId: string): void {
   if (world.sellerHeartbeats.touch(stallId, userId)) for (const fn of presenceListeners) fn();
+}
+
+const auctionListeners = new Set<(msg: AuctionMessage) => void>();
+
+/** Room đăng ký để được báo khi đấu giá đổi (trả giá, mở, chốt, admin sửa). Trả về hàm hủy đăng ký. */
+export function onAuctionChanged(fn: (msg: AuctionMessage) => void): () => void {
+  auctionListeners.add(fn);
+  return () => { auctionListeners.delete(fn); };
+}
+
+export function auctionChanged(msg: AuctionMessage) {
+  for (const fn of auctionListeners) fn(msg);
 }

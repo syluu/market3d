@@ -4,8 +4,78 @@ import { api } from "../api.ts";
 import type { AoiStatus } from "../../../shared/admin.ts";
 import {
   AVATAR_STYLES, EFFECT_FIELDS, GATE_THEMES, GATE_TITLE_MAX, PERIOD_MODES,
-  type AvatarStyle, type EffectFlag, type Effects, type GateTheme, type MarketSettings, type PeriodMode,
+  type AuctionChain, type AvatarStyle, type EffectFlag, type Effects, type GateTheme, type MarketSettings, type PeriodMode,
 } from "../../../shared/settings.ts";
+import { BANKS, bankName, type PaymentInfo } from "../../../shared/orders.ts";
+import { CHAIN_GAP_SEC, RESULT_SEC } from "../../../shared/auction.ts";
+
+/** Đấu giá: tài khoản công ty nhận tiền, nối tiếp tự động, thời gian hiện kết quả. Không công khai (chỉ admin / người thắng). */
+function AuctionCard() {
+  const [pay, setPay] = useState<PaymentInfo>({ bank: BANKS[0].bin, account: "", name: "" });
+  const [saved, setSaved] = useState<PaymentInfo | null | undefined>(undefined);
+  const [chain, setChain] = useState<AuctionChain | null>(null);
+  const [resultSec, setResultSec] = useState<number>(RESULT_SEC.default);
+  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const apply = (s: MarketSettings) => {
+    setSaved(s.auctionPayment);
+    if (s.auctionPayment) setPay(s.auctionPayment);
+    setChain(s.auctionChain);
+    setResultSec(s.auctionResultSec);
+  };
+  useEffect(() => {
+    api<{ settings: MarketSettings }>("/api/admin/settings").then((r) => apply(r.settings), (e) => setMsg({ text: errMsg(e), ok: false }));
+  }, []);
+  if (saved === undefined || !chain) return html`<div class="card"><h3>Đấu giá</h3><p class=${msg ? "err" : "muted"}>${msg?.text ?? "Đang tải…"}</p></div>`;
+
+  const put = async (body: Partial<MarketSettings>) => {
+    setBusy(true);
+    try {
+      const r = await api<{ settings: MarketSettings }>("/api/admin/settings", { method: "PUT", body: JSON.stringify(body) });
+      apply(r.settings);
+      setMsg({ text: "Đã lưu lúc " + new Date().toLocaleTimeString("vi-VN"), ok: true });
+    } catch (err) { setMsg({ text: errMsg(err), ok: false }); }
+    setBusy(false);
+  };
+  const save = (e: Event) => {
+    e.preventDefault();
+    const hasPay = pay.account.trim() !== "" || pay.name.trim() !== "";
+    void put({ auctionPayment: hasPay ? pay : saved, auctionChain: chain, auctionResultSec: resultSec });
+  };
+
+  return html`
+    <form class="card" onSubmit=${save}>
+      <h3>Đấu giá</h3>
+      <div class="field"><b>Tài khoản nhận tiền</b> <small class="muted">(người thắng chuyển khoản vào đây, nội dung là mã DG…)</small></div>
+      ${saved === null && html`<p class="err">Chưa có: người thắng chưa thấy mã QR thanh toán.</p>`}
+      <label>Ngân hàng
+        <select value=${pay.bank} onChange=${(e: Event) => setPay({ ...pay, bank: val(e) })}>
+          ${BANKS.map((b) => html`<option value=${b.bin}>${b.name}</option>`)}
+        </select>
+      </label>
+      <label>Số tài khoản <input inputmode="numeric" value=${pay.account} onInput=${(e: Event) => setPay({ ...pay, account: val(e) })} /></label>
+      <label>Tên chủ tài khoản <small class="muted">(tự viết hoa, bỏ dấu)</small>
+        <input value=${pay.name} onInput=${(e: Event) => setPay({ ...pay, name: val(e) })} /></label>
+      ${saved && html`<p class="muted"><small>Đang dùng: ${bankName(saved.bank)} · ${saved.account} · ${saved.name}</small></p>`}
+      <label class="check">
+        <input type="checkbox" checked=${chain.enabled} onChange=${(e: Event) => setChain({ ...chain, enabled: (e.currentTarget as HTMLInputElement).checked })} />
+        Nối tiếp tự động — món chốt xong thì món kế tiếp mở sau
+      </label>
+      <label>Khoảng nghỉ giữa hai món (giây)
+        <input type="number" min=${CHAIN_GAP_SEC.min} max=${CHAIN_GAP_SEC.max} value=${chain.gapSec} disabled=${!chain.enabled}
+          onInput=${(e: Event) => setChain({ ...chain, gapSec: Number(val(e)) })} /></label>
+      <label>Hiện kết quả trên màn hình ít nhất (giây)
+        <input type="number" min=${RESULT_SEC.min} max=${RESULT_SEC.max} value=${resultSec} onInput=${(e: Event) => setResultSec(Number(val(e)))} /></label>
+      <p class="muted"><small>Tắt nối tiếp tự động thì mỗi món mở đúng giờ hẹn. Dù bật hay tắt, món kế tiếp luôn chờ ít nhất thời gian hiện kết quả
+        sau khi món trước chốt.</small></p>
+      <div class="row">
+        <button class="primary" disabled=${busy}>Lưu</button>
+        ${saved && html`<button type="button" class="danger" disabled=${busy}
+          onClick=${() => { if (confirm("Xóa tài khoản nhận tiền đấu giá?")) { setPay({ bank: BANKS[0].bin, account: "", name: "" }); void put({ auctionPayment: null }); } }}>Xóa tài khoản</button>`}
+      </div>
+      ${msg && html`<p class=${msg.ok ? "ok" : "err"}>${msg.text}</p>`}
+    </form>`;
+}
 
 /** Cài đặt chung của chợ (lưu DB): chủ đề và chữ trên cổng chào. Mọi người trong chợ thấy sau ~1 giây. */
 function MarketCard() {
@@ -50,7 +120,7 @@ function MarketCard() {
 }
 
 export function SettingsTab() {
-  return html`<${MarketCard} /><${LookCard} /><${AoiCard} />`;
+  return html`<${MarketCard} /><${LookCard} /><${AuctionCard} /><${AoiCard} />`;
 }
 
 /**

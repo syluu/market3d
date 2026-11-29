@@ -26,7 +26,31 @@ export interface ScreenFrame {
   /** Chấm tiến trình: vị trí / tổng số (count ≤ 1 thì không vẽ). */
   index: number;
   count: number;
+  /** Đổi redraw (key giữ nguyên) = vẽ lại không chuyển cảnh: giá, đồng hồ đấu giá đổi mỗi giây. */
+  redraw?: string;
+  /** Có = bố cục đấu giá (auction/screenContent.ts) thay cho bố cục slide. */
+  auction?: AuctionScreen;
 }
+
+/** Nội dung màn hình ở chế độ đấu giá. */
+export type AuctionScreen =
+  | {
+      mode: "live";
+      price: string;
+      /** "Giá khởi điểm" khi chưa ai trả, còn lại "Giá hiện tại" */
+      priceLabel: string;
+      clock: string;
+      /** ≤ 60 s: đồng hồ đỏ */
+      hot: boolean;
+      /** ≤ 10 s: nhấp nháy (pha tắt) */
+      blinkOff: boolean;
+      /** "An vừa trả 1.250.000 đ" + các lượt trước (mờ hơn) */
+      lastBid: { name: string; amount: string } | null;
+      prevBids: string[];
+      reserve: string;
+    }
+  | { mode: "result"; headline: string; detail: string; next: string }
+  | { mode: "soon"; clock: string; startPrice: string };
 
 export interface ScreenContent {
   /** Khung hình ở thời điểm nowMs (giờ server). */
@@ -89,6 +113,7 @@ export class StageScreen {
   private images = new Map<string, CachedImage>();
   private shownKey = "";
   private shownImageState = "";
+  private shownRedraw = "";
   private fade = FADE_STEPS;
   private lastFadeT = 0;
   private pattern: CanvasPattern | null = null;
@@ -130,19 +155,21 @@ export class StageScreen {
 
     const f = this.content.frameAt(nowMs);
     const imgState = f.imageUrl ? this.images.get(f.imageUrl)?.state ?? "none" : "none";
+    const redraw = f.redraw ?? "";
     if (f.key !== this.shownKey) {
       this.shownKey = f.key;
+      this.shownRedraw = redraw;
       this.shownImageState = imgState;
       this.drawFrame(f);
       this.fade = 1;
       this.lastFadeT = nowMs;
       this.blit();
-    } else if (imgState !== this.shownImageState) {
-      // Ảnh vừa tải xong / lỗi: vẽ lại khung (không chuyển cảnh).
+    } else if (imgState !== this.shownImageState || redraw !== this.shownRedraw) {
+      // Ảnh vừa tải xong / lỗi, hoặc giá / đồng hồ đấu giá đổi: vẽ lại khung (không chuyển cảnh; đang chuyển cảnh thì tiếp tục).
       this.shownImageState = imgState;
+      this.shownRedraw = redraw;
       this.drawFrame(f);
-      this.fade = FADE_STEPS;
-      this.blit();
+      if (this.fade >= FADE_STEPS) this.blit();
     } else if (this.fade < FADE_STEPS && nowMs - this.lastFadeT >= 66) {
       this.fade++;
       this.lastFadeT = nowMs;
@@ -226,6 +253,11 @@ export class StageScreen {
     }
     g.restore();
 
+    if (f.auction) {
+      this.drawAuction(g, f, f.auction);
+      this.drawBadge(g, f);
+      return;
+    }
     const textOnly = !f.imageUrl;
     if (textOnly) {
       // Slide chỉ có chữ (và màn hình chờ): tiêu đề thật lớn giữa màn hình, chú thích bên dưới.
@@ -289,11 +321,16 @@ export class StageScreen {
       }
     }
 
-    // Nhãn góc + chấm tiến trình.
+    this.drawBadge(g, f);
+  }
+
+  /** Nhãn góc trên trái + chấm tiến trình (slide). */
+  private drawBadge(g: CanvasRenderingContext2D, f: ScreenFrame) {
+    const W = SCREEN_W;
     g.font = "700 22px 'Be Vietnam Pro', system-ui, sans-serif";
     const bw = g.measureText(f.badge).width + 30;
     g.fillStyle = "rgba(255,255,255,0.14)"; roundRect(g, 28, 14, bw, 32, 16); g.fill();
-    g.fillStyle = "#ff5fd2"; g.beginPath(); g.arc(44, 30, 6, 0, Math.PI * 2); g.fill();
+    g.fillStyle = f.auction ? "#ff4d4f" : "#ff5fd2"; g.beginPath(); g.arc(44, 30, 6, 0, Math.PI * 2); g.fill();
     g.fillStyle = "#fff"; g.textAlign = "left"; g.textBaseline = "middle"; g.fillText(f.badge, 56, 31);
     if (f.count > 1) {
       for (let i = 0; i < f.count; i++) {
@@ -302,6 +339,110 @@ export class StageScreen {
       }
     }
     g.textBaseline = "alphabetic";
+  }
+
+  /** Ảnh giữ tỉ lệ trong khung (viền sáng); chưa tải / lỗi thì khung chữ báo. */
+  private drawImageIn(g: CanvasRenderingContext2D, url: string | null, area: { x: number; y: number; w: number; h: number }) {
+    const img = url ? this.images.get(url) : undefined;
+    if (img?.state === "ok" && img.img.naturalWidth > 0) {
+      const iw = img.img.naturalWidth, ih = img.img.naturalHeight;
+      const k = Math.min(area.w / iw, area.h / ih);
+      const w = iw * k, h = ih * k, x = area.x + (area.w - w) / 2, y = area.y + (area.h - h) / 2;
+      g.save();
+      g.shadowColor = "rgba(90,200,255,0.75)"; g.shadowBlur = 24;
+      g.fillStyle = "#000"; g.fillRect(x - 4, y - 4, w + 8, h + 8);
+      g.restore();
+      g.drawImage(img.img, x, y, w, h);
+      return;
+    }
+    g.save();
+    g.strokeStyle = "rgba(160,190,255,0.35)"; g.lineWidth = 3; g.setLineDash([14, 10]);
+    g.strokeRect(area.x + 8, area.y + 8, area.w - 16, area.h - 16);
+    g.fillStyle = "rgba(160,190,255,0.55)"; g.font = "600 28px 'Be Vietnam Pro', system-ui, sans-serif";
+    g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(!url ? "ĐẤU GIÁ" : img?.state === "error" ? "Không tải được ảnh" : "Đang tải ảnh…", area.x + area.w / 2, area.y + area.h / 2);
+    g.restore();
+  }
+
+  /**
+   * Bố cục đấu giá. Đang đấu: ảnh bên trái, tên + giá + đồng hồ bên phải, dải dưới "Người vừa trả + số tiền" và hai lượt trước.
+   * Kết quả: người thắng thật lớn + món tiếp theo. Sắp mở: ảnh + tên + đếm ngược.
+   */
+  private drawAuction(g: CanvasRenderingContext2D, f: ScreenFrame, a: AuctionScreen) {
+    const W = SCREEN_W, H = SCREEN_H;
+    const font = (w: number, px: number) => `${w} ${px}px 'Be Vietnam Pro', system-ui, sans-serif`;
+    const bottomBar = (y: number, h: number) => {
+      const bar = g.createLinearGradient(0, y, W, y);
+      bar.addColorStop(0, "rgba(255,60,80,0.92)"); bar.addColorStop(1, "rgba(255,150,40,0.92)");
+      g.fillStyle = bar;
+      roundRect(g, 28, y, W - 56, h, 18); g.fill();
+    };
+    g.textBaseline = "alphabetic";
+
+    if (a.mode === "result") {
+      g.save();
+      g.textAlign = "center";
+      g.shadowColor = "rgba(255,200,60,0.9)"; g.shadowBlur = 30;
+      g.fillStyle = "#ffd75e"; g.font = font(800, 76);
+      fitText(g, a.headline, W / 2, 200, W - 100, 76);
+      g.restore();
+      g.textAlign = "center"; g.fillStyle = "#fff"; g.font = font(600, 40);
+      fitText(g, a.detail, W / 2, 272, W - 120, 40);
+      bottomBar(390, 150);
+      g.fillStyle = "#fff"; g.textAlign = "center"; g.font = font(700, 30);
+      g.fillText(a.next ? "TIẾP THEO" : "", W / 2, 438);
+      g.font = font(800, 44);
+      fitText(g, a.next || "Cảm ơn mọi người đã tham gia!", W / 2, a.next ? 500 : 478, W - 120, 44);
+      return;
+    }
+
+    // Đang đấu / sắp mở: ảnh bên trái, chữ bên phải.
+    const imgArea = { x: 36, y: 62, w: 440, h: 330 };
+    this.drawImageIn(g, f.imageUrl, imgArea);
+    const x0 = 506, tw = W - x0 - 40;
+    g.textAlign = "left"; g.fillStyle = "#fff"; g.font = font(800, 44);
+    fitText(g, f.title, x0, 110, tw, 44);
+
+    if (a.mode === "soon") {
+      g.fillStyle = "rgba(255,255,255,0.75)"; g.font = font(600, 30);
+      g.fillText("Bắt đầu sau", x0, 190);
+      g.fillStyle = "#ffd75e"; g.font = font(800, 96);
+      fitText(g, a.clock, x0, 290, tw, 96);
+      g.fillStyle = "rgba(255,255,255,0.85)"; g.font = font(600, 30);
+      fitText(g, a.startPrice, x0, 352, tw, 30);
+      bottomBar(420, 120);
+      g.fillStyle = "#fff"; g.textAlign = "center"; g.font = font(800, 44);
+      fitText(g, "Lại gần sân khấu hoặc bấm bảng Đấu giá để tham gia!", W / 2, 494, W - 120, 44);
+      return;
+    }
+
+    g.fillStyle = "rgba(255,255,255,0.75)"; g.font = font(600, 26);
+    g.fillText(a.priceLabel, x0, 162);
+    g.save();
+    g.shadowColor = "rgba(255,215,94,0.8)"; g.shadowBlur = 22;
+    g.fillStyle = "#ffd75e"; g.font = font(800, 72);
+    fitText(g, a.price, x0, 236, tw, 72);
+    g.restore();
+    if (!a.blinkOff) {
+      g.fillStyle = a.hot ? "#ff4d4f" : "#ffffff"; g.font = font(800, 64);
+      g.fillText(a.clock, x0, 318);
+    }
+    if (a.reserve) {
+      g.fillStyle = "rgba(255,255,255,0.75)"; g.font = font(600, 24);
+      fitText(g, a.reserve, x0, 366, tw, 24);
+    }
+    bottomBar(414, 136);
+    g.fillStyle = "#fff"; g.textAlign = "left";
+    if (a.lastBid) {
+      g.font = font(800, 46);
+      fitText(g, `${a.lastBid.name} vừa trả ${a.lastBid.amount}`, 56, 472, W - 112, 46);
+      g.globalAlpha = 0.8; g.font = font(500, 26);
+      fitText(g, a.prevBids.join("   ·   "), 56, 524, W - 112, 26);
+      g.globalAlpha = 1;
+    } else {
+      g.font = font(800, 44);
+      fitText(g, "Chưa có ai trả giá — bạn sẽ là người đầu tiên?", 56, 494, W - 112, 44);
+    }
   }
 
   /** Chép frameCanvas lên canvas màn hình (mờ dần khi chuyển cảnh) + lưới điểm LED, rồi upload texture. */

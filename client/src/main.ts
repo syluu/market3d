@@ -43,6 +43,12 @@ import { cartCount, clearCart, onCartChange } from "./cart.ts";
 import { buyButton } from "./buyButton.ts";
 import { openCheckout } from "./checkout.ts";
 import { openMyOrders } from "./myOrders.ts";
+import { applyAuctionMessage, auctionState, loadAuction, loadWon, onAuctionEvent, onWonChange, unpaidWonCount, vnd } from "./auction/store.ts";
+import { configureAuctionUi } from "./auction/lotModal.ts";
+import { mountAuctionBoard, mountQuickBid, resultLine } from "./auction/board.ts";
+import { openWinModal } from "./auction/payment.ts";
+import { AuctionScreenContent } from "./auction/screenContent.ts";
+import type { AuctionMessage } from "../../shared/auction.ts";
 
 /** Chép Look từ schema (đối tượng có getter) sang object thường. */
 function toLook(src: any): Look {
@@ -141,7 +147,9 @@ function avatarStyleFor(s: PublicSettings): AvatarStyle {
 }
 const slideshowFor = (s: PublicSettings) => new SlideshowContent(s.stageSlides, s.stageSlideSeconds, appConfig.imageBaseUrl, s.gateTitle);
 /** Màn hình LED: vẽ slide hiện tại vào canvas; chỉ khi ở gần sân khấu (stageScreen.ts). */
-const stageScreen = new StageScreen(slideshowFor(catalog.settings), Math.min(4, renderer.capabilities.getMaxAnisotropy()));
+/** Có món đấu giá (đang đấu / vừa chốt / sắp mở) thì màn hình sang chế độ đấu giá, còn lại là slide (auction/screenContent.ts). */
+const screenContent = new AuctionScreenContent(slideshowFor(catalog.settings), auctionState, appConfig.imageBaseUrl);
+const stageScreen = new StageScreen(screenContent, Math.min(4, renderer.capabilities.getMaxAnisotropy()));
 stageScreen.setTarget((t) => stage?.setScreenTexture(t));
 const MUTE_KEY = "cho3d-stage-mute";
 let stageMuted = (() => { try { return localStorage.getItem(MUTE_KEY) === "1"; } catch { return false; } })();
@@ -241,7 +249,8 @@ async function reloadCatalog() {
       gateJson = gateKey(next.settings);
     }
     if (slidesKey(next.settings) !== slidesJson) {
-      stageScreen.setContent(slideshowFor(next.settings));
+      screenContent.setSlides(slideshowFor(next.settings));
+      stageScreen.setContent(screenContent);
       slidesJson = slidesKey(next.settings);
     }
     applyMusic(next.settings);
@@ -448,6 +457,7 @@ function renderUserBox() {
   $("sellerLink").classList.toggle("hidden", meInfo?.stallId == null);
   $("adminLink").classList.toggle("hidden", meInfo?.role !== "admin");
   dashboardMeChanged(meInfo); // ngăn kéo đang mở: theo quyền mới (mất quyền thì tự đóng)
+  syncWon(); // món đấu giá đã thắng (giỏ hàng) theo tài khoản
 }
 
 /** Quản trị / quản lý sạp mở ở ngăn kéo bên phải, không rời chợ (dashboard.ts). Trang /admin/, /seller/ vẫn còn. */
@@ -498,12 +508,43 @@ $("userName").addEventListener("click", async () => {
 
 // ---------- Mua hàng ----------
 const renderCartBtn = () => {
-  const n = cartCount();
+  const n = cartCount() + unpaidWonCount(); // món đấu giá đã thắng, chưa thanh toán cũng nằm trong giỏ
   $("cartBtn").textContent = `Giỏ (${n})`;
   $("cartBtn").classList.toggle("hidden", n === 0);
 };
 onCartChange(renderCartBtn);
+onWonChange(renderCartBtn);
 renderCartBtn();
+
+// ---------- Đấu giá ----------
+// Bảng góc phải (mọi nơi trong chợ), popup món, thanh trả nhanh + thông báo chat khi đứng gần sân khấu (auction/*).
+configureAuctionUi({ imageBase: appConfig.imageBaseUrl, meId: () => meInfo?.id ?? null, signIn: () => { void signInWithGoogle(); } });
+mountAuctionBoard($("perf"));
+const quickBid = mountQuickBid();
+/** Đứng ở sân trước / trên sân khấu: thấy thanh trả nhanh và thông báo đấu giá trong khung chat. */
+let nearStage = false;
+void loadAuction();
+onAuctionEvent((e, s) => {
+  const meId = meInfo?.id ?? null;
+  if (e.type === "end" || e.type === "cancel") {
+    const l = s.lastResult;
+    if (l && l.id === e.lotId) {
+      if (nearStage) note(resultLine(l, meId));
+      if (l.result === "sold" && meId && l.winner?.id === meId) { void loadWon(true); openWinModal(l); }
+    }
+  }
+  if (!nearStage) return;
+  if (e.type === "bid") note(`🔨 ${e.name} trả ${vnd(e.amount)}${e.extended ? " · ⏱ cộng thêm giờ" : ""}`);
+  else if (e.type === "start") note(`🔨 Bắt đầu đấu giá: ${e.title}`);
+});
+/** Món đã thắng của mình: tải khi đăng nhập / đổi tài khoản. */
+let wonFor: string | null = null;
+function syncWon() {
+  const id = meInfo?.id ?? null;
+  if (id === wonFor) return;
+  wonFor = id;
+  void loadWon(id !== null);
+}
 $("cartBtn").addEventListener("click", () => openCheckout());
 $("ordersBtn").addEventListener("click", () => { void openMyOrders(); });
 // Chân popup sản phẩm: "Còn N" + Thêm vào giỏ + Mua ngay (thay nút "Mua – Sắp có" của bước 4).
@@ -698,6 +739,9 @@ async function join() {
   room.onMessage("sitDenied", (reason: string) => note(reason));
   room.onMessage("pong", onPong);
   room.onMessage("catalog", () => scheduleCatalogReload());
+  // Đấu giá: server gửi trạng thái mỗi khi đổi; vào (lại) phòng thì tải lại một lần cho chắc (có thể đã lỡ tin lúc mất kết nối).
+  room.onMessage("auction", (m: AuctionMessage) => applyAuctionMessage(m));
+  void loadAuction();
   room.onMessage("emote", (m: EmoteMsg) => {
     const r = remotes.get(m.from);
     if (!r) return;
@@ -1411,6 +1455,8 @@ function frame(now: number) {
     stage.update(now / 1000, camera.position, beat);
     if (stageHiddenForTest) stage.group.visible = false;
     const sd = Math.hypot(my.x - stage.layout.center.x, my.z - stage.layout.center.z);
+    nearStage = my.z >= stage.layout.z0; // sân trước + bậc + sàn sân khấu
+    quickBid.setNear(nearStage);
     stageScreen.update(sNow, sd);
     stageAudio.update(sd);
   }

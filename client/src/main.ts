@@ -144,6 +144,7 @@ let stageMuted = (() => { try { return localStorage.getItem(MUTE_KEY) === "1"; }
 /** Nhạc sân khấu (stageMusic.ts): phát khi admin bật, to/nhỏ theo khoảng cách, đồng bộ theo giờ server. */
 const stageAudio = new StageAudio({
   now: () => serverNow(),
+  imageBase: appConfig.imageBaseUrl, // bài trong thư viện nhạc (stage-audio/…) nằm trong bucket public-images
   onBlocked: (b) => $("musicHint").classList.toggle("hidden", !b),
   onFailed: (_url, reason) => note(`Không phát được nhạc sân khấu: ${reason}.`),
   // Link YouTube: trình phát chính thức hiện trong bảng nhỏ ở góc (điều khoản YouTube: phải nhìn thấy được, ≥ 200×200).
@@ -1174,7 +1175,7 @@ const perf = { fps: 0, frameP95: 0, drawCalls: 0, triangles: 0, ping: NaN, playe
   stand: () => requestSeat("stand"),
   /** Sân khấu: số mesh / tam giác, màn hình (đã vẽ lại mấy lần, ảnh đang giữ), nhạc (đang phát, CORS, bị chặn). */
   get stage() {
-    return stage && { ...stage.stats, layout: stage.layout, screen: { ...stageScreen.stats }, audio: { ...stageAudio.stats, playing: stageAudio.playing } };
+    return stage && { ...stage.stats, layout: stage.layout, screen: { ...stageScreen.stats }, audio: { ...stageAudio.stats, playing: stageAudio.playing, level: stageAudio.level() } };
   },
   /** Chỉ để đo: ẩn hẳn sân khấu (so draw call / tam giác có và không có sân khấu). */
   set stageHidden(v: boolean) { stageHiddenForTest = v; },

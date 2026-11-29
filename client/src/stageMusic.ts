@@ -7,7 +7,8 @@ import { YouTubeBackend } from "./stageYouTube.ts";
  * Nhạc sân khấu phía client. StageAudio chọn một trong hai cách phát theo link admin dán, cùng một giao diện
  * (MusicBackend), cùng vị trí với mọi người ((giờ server − startedAt) mod độ dài bài, tua lại nếu lệch > 1.5 s),
  * âm lượng giảm theo khoảng cách tới sân khấu:
- *  - link file âm thanh → HtmlAudioBackend (HTMLAudioElement, lặp lại);
+ *  - link file âm thanh, hoặc bài trong thư viện nhạc đã upload (`stage-audio/…`, URL = imageBaseUrl + đường dẫn) →
+ *    HtmlAudioBackend (HTMLAudioElement, lặp lại; không có bảng video);
  *  - link YouTube → YouTubeBackend (stageYouTube.ts: trình phát nhúng chính thức, hiện trong bảng nhỏ ở góc màn hình).
  *
  *  - Chỉ tải/phát khi người chơi cách sân khấu ≤ AUDIO_NEAR m (giữ tới AUDIO_FAR m); xa hơn, tắt nhạc hoặc bấm 🔇 thì
@@ -19,6 +20,8 @@ import { YouTubeBackend } from "./stageYouTube.ts";
  *  - CORS (chỉ <audio>): link MP3 bất kỳ thường không có CORS nên hiệu ứng KHÔNG dựa vào phân tích âm thanh mà dùng nhịp
  *    tổng hợp (stageSync.beatAt). Thử tải với crossOrigin="anonymous"; được thì nối qua WebAudio (AnalyserNode) để
  *    `level()` có mức bass thật; lỗi thì tải lại không crossOrigin (vẫn nghe được, level() = null). YouTube: luôn null.
+ *    Bài trong thư viện nằm ở bucket public của Supabase Storage — trả `Access-Control-Allow-Origin: *` nên đi được đường
+ *    WebAudio (bass thật cho đèn); vẫn giữ đường dự phòng nếu CDN đổi.
  */
 
 /** Trong bán kính này (m) mới tải nhạc… */
@@ -32,6 +35,8 @@ export interface StageAudioOptions {
   onBlocked(blocked: boolean): void;
   /** Giờ server (ms). */
   now(): number;
+  /** URL gốc bucket public (appConfig.imageBaseUrl) để phát bài trong thư viện (`stage-audio/…`). */
+  imageBase?: string;
   /** Link không phát được: lý do tiếng Việt (vd. không phải file nhạc, video tắt nhúng). */
   onFailed?(url: string, reason: string): void;
   /**
@@ -47,6 +52,8 @@ export interface AudioStats {
   /** Cách phát đang dùng. */
   kind: "" | "audio" | "youtube";
   cors: boolean;
+  /** Đang phát bài trong thư viện nhạc đã upload. */
+  track: boolean;
   blocked: boolean;
   /** Link <audio> / mã video YouTube. */
   src: string;
@@ -98,7 +105,7 @@ export function reopenChipVisible(shown: boolean, s: { youtube: boolean; muted: 
 }
 
 const emptyStats = (): AudioStats => ({
-  active: false, kind: "", cors: false, blocked: false, src: "", resyncs: 0, drift: 0, position: 0, duration: 0, volume: 0, state: -1,
+  active: false, kind: "", cors: false, track: false, blocked: false, src: "", resyncs: 0, drift: 0, position: 0, duration: 0, volume: 0, state: -1,
 });
 
 export class StageAudio {
@@ -173,8 +180,10 @@ export class StageAudio {
   }
 
   private create(m: StageMusic) {
-    const src = musicSource(m.url!);
-    Object.assign(this.stats, emptyStats(), { active: true, kind: src.kind, src: src.kind === "youtube" ? src.id : src.url });
+    const src = musicSource(m.url!, this.opts.imageBase ?? "");
+    Object.assign(this.stats, emptyStats(), {
+      active: true, kind: src.kind, src: src.kind === "youtube" ? src.id : src.url, track: src.kind === "audio" && !!src.track,
+    });
     const startedAtMs = Date.parse(m.startedAt!);
     if (src.kind === "youtube") {
       if (!this.opts.youtube) { this.fail("Trang này không có chỗ hiện trình phát YouTube"); return; }

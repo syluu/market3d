@@ -3,6 +3,7 @@ import { clearCart, getCart, onCartChange, setQty } from "./cart.ts";
 import { buyerApi, stallStock } from "./orders/api.ts";
 import { accessToken, signInWithGoogle } from "./auth.ts";
 import { openPayment } from "./payment.ts";
+import { playCashRegister } from "./sfx.ts";
 import { invalidateStock } from "./stockCache.ts";
 import { formatVnd, MAX_QTY, NOTE_MAX } from "../../shared/orders.ts";
 import { onWonChange, wonLots } from "./auction/store.ts";
@@ -66,6 +67,7 @@ export function openCheckout() {
       const order = await buyerApi.create(c.stallId, c.items.map((i) => ({ productId: i.productId, qty: i.qty })), note.value);
       invalidateStock(c.stallId);
       clearCart();      // giỏ rỗng → modal giỏ tự đóng
+      playCashRegister(); // người mua nghe ngay; người đứng gần sạp nghe qua room ("purchase")
       openPayment(order);
     } catch (e) {
       err.textContent = errMsg(e);

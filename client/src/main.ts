@@ -1,13 +1,14 @@
 import * as THREE from "three";
 import {
   INTERP_DELAY_MS, JOIN_AUTH_REJECTED, JOIN_REPLACED, LOOK_KEYS, MSG_REPLACED, NAME_MAX_LEN, NO_STALL, POSE_DANCE, POSE_SIT, POSE_STAND,
-  POS_SCALE, ROOM_NAME, SEND_HZ, SERVER_PORT, WALK_SPEED,
-  boundsForRows, clamp, type ChatMsg, type CorrectMsg, type DanceMsg, type EmoteMsg, type Look, type PongMsg,
+  POS_SCALE, PURCHASE_SOUND_RADIUS, ROOM_NAME, SEND_HZ, SERVER_PORT, WALK_SPEED,
+  boundsForRows, clamp, type ChatMsg, type CorrectMsg, type DanceMsg, type EmoteMsg, type Look, type PongMsg, type PurchaseMsg,
 } from "../../shared/config.ts";
 import {
   EMOTES, EMOTE_COOLDOWN_MS, EMOTE_DANCE, EMOTE_KEYS, EMOTE_LAUGH, REACTIONS, REACT_COOLDOWN_MS, emoteById, emoteFromCommand, isRestPose,
 } from "../../shared/emotes.ts";
 import { ReactionFloats } from "./reactions.ts";
+import { playCashRegister } from "./sfx.ts";
 import { labelDrop } from "./emotePose.ts";
 import { buildMarket, disposeMarket, nearestStall } from "./scene.ts";
 import { Ambience } from "./ambience.ts";
@@ -310,6 +311,7 @@ let myKey = "";
 let myName = "";
 let me: Avatar | null = null;
 const my = { x: 0, z: 0 };
+const _sfxRight = new THREE.Vector3();
 let lastSent = { x: NaN, z: NaN, t: 0 };
 let pingMs = NaN;
 /**
@@ -756,6 +758,17 @@ async function join() {
   });
   room.onMessage("react", (m: EmoteMsg) => {
     if (remotes.has(m.from)) reactions.spawn(m.from, m.id, performance.now());
+  });
+  // Có người vừa đặt mua ở sạp gần mình: tiếng thanh toán, nhỏ dần theo khoảng cách, lệch trái / phải theo hướng camera.
+  room.onMessage("purchase", (m: PurchaseMsg) => {
+    const s = catalogStall(m.stall);
+    if (!s) return;
+    const at = counterFrontMid(s.slot);
+    const dx = at.x - my.x, dz = at.z - my.z, d = Math.hypot(dx, dz);
+    const near = Math.max(0, 1 - d / PURCHASE_SOUND_RADIUS);
+    const right = _sfxRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+    const pan = d > 0.5 ? ((dx * right.x + dz * right.z) / d) * 0.7 : 0;
+    playCashRegister(0.15 + 0.85 * near * near, pan);
   });
   room.onMessage("chat", (m: ChatMsg) => {
     const who = m.from === myKey ? myName : remotes.get(m.from)?.name ?? "?";

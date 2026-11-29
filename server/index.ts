@@ -17,7 +17,7 @@ import { expireOrders } from "./orders/orders.ts";
 import { SupabaseImageStore } from "./imageStore.ts";
 import { sellerApiRoutes } from "./api/seller.ts";
 import { startOrphanCleanup } from "./seller/cleanup.ts";
-import { catalogChanged, setRows, setStallOwners, world } from "./world.ts";
+import { catalogChanged, purchased, setRows, setStallOwners, setStallSlots, world } from "./world.ts";
 import type { StallOwner } from "./world.ts";
 import { AuctionHub } from "./auctions/hub.ts";
 import { auctionApiRoutes } from "./api/auctions.ts";
@@ -58,6 +58,7 @@ let lastEtag = catalog.current.etag;
 // Chủ sạp đổi mà catalog công khai không đổi (vd. người bán mới trùng tên và trang phục) vẫn phải báo.
 catalog.onChange((c) => {
   setRows(c.rows);
+  setStallSlots(c.stalls);
   const ownersChanged = setStallOwners(loadedOwners);
   if (catalog.current.etag !== lastEtag || ownersChanged) { lastEtag = catalog.current.etag; catalogChanged(); }
 });
@@ -122,7 +123,7 @@ const server = defineServer({
         stats: async () => ({ online: await ccu(), visibleAvg: roomStats.aoiVisibleAvg }),
       });
       const seller = sellerApiRoutes(app, { auth, sql, catalog, images });
-      orderApiRoutes(app, { auth, sql, seller });
+      orderApiRoutes(app, { auth, sql, seller, onOrder: purchased });
       auctionApiRoutes(app, { auth, sql, hub: auctionHub! });
     } else {
       // Không có DB / đăng nhập: chợ vẫn chạy, không có đấu giá.

@@ -1,0 +1,63 @@
+/**
+ * Hiệu ứng âm thanh ngắn tổng hợp bằng WebAudio (không cần file âm thanh).
+ * Trình duyệt chỉ cho phát tiếng sau khi người dùng đã chạm / bấm phím trên trang: AudioContext được tạo (hoặc
+ * đánh thức) ở lần tương tác đầu tiên; trước đó mọi lệnh phát đều bị bỏ qua lặng lẽ.
+ */
+
+let ctx: AudioContext | null = null;
+
+function unlock() {
+  try {
+    ctx ??= new AudioContext();
+    if (ctx.state === "suspended") void ctx.resume();
+  } catch { /* trình duyệt không có WebAudio */ }
+}
+for (const ev of ["pointerdown", "keydown", "touchstart"] as const) addEventListener(ev, unlock, { passive: true });
+
+/** Một tiếng chuông: vài họa âm sin tắt dần (kiểu chuông máy tính tiền). */
+function bell(c: AudioContext, out: AudioNode, t: number, freq: number, gain: number, decay: number) {
+  for (const [mul, g] of [[1, 1], [2.76, 0.45], [5.4, 0.2]] as const) {
+    const o = c.createOscillator(), a = c.createGain();
+    o.type = "sine";
+    o.frequency.value = freq * mul;
+    a.gain.setValueAtTime(0, t);
+    a.gain.linearRampToValueAtTime(gain * g, t + 0.004);
+    a.gain.exponentialRampToValueAtTime(0.0001, t + decay / mul ** 0.3);
+    o.connect(a).connect(out);
+    o.start(t);
+    o.stop(t + decay + 0.05);
+  }
+}
+
+/** Tiếng "cạch" của ngăn kéo tiền: một nhát nhiễu ngắn lọc dải cao. */
+function click(c: AudioContext, out: AudioNode, t: number, gain: number) {
+  const len = Math.floor(c.sampleRate * 0.05);
+  const buf = c.createBuffer(1, len, c.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3;
+  const src = c.createBufferSource(), f = c.createBiquadFilter(), a = c.createGain();
+  src.buffer = buf;
+  f.type = "bandpass"; f.frequency.value = 2600; f.Q.value = 1.2;
+  a.gain.value = gain;
+  src.connect(f).connect(a).connect(out);
+  src.start(t);
+}
+
+/**
+ * Tiếng thanh toán "cạch – ting ting – xủng xẻng": ngăn kéo bật ra, hai tiếng chuông, vài đồng xu leng keng.
+ * @param volume 0..1 (giảm theo khoảng cách tới sạp); @param pan −1 (trái) .. 1 (phải).
+ */
+export function playCashRegister(volume = 1, pan = 0) {
+  if (!ctx || ctx.state !== "running" || volume <= 0.01) return;
+  const c = ctx, t = c.currentTime + 0.02;
+  const out = c.createGain();
+  out.gain.value = Math.min(1, volume) * 0.5;
+  const p = c.createStereoPanner();
+  p.pan.value = Math.max(-1, Math.min(1, pan));
+  out.connect(p).connect(c.destination);
+  click(c, out, t, 0.9);
+  bell(c, out, t + 0.07, 1568, 0.5, 0.9); // G6
+  bell(c, out, t + 0.2, 2093, 0.55, 1.1); // C7
+  for (let i = 0; i < 6; i++) bell(c, out, t + 0.3 + i * 0.045 + Math.random() * 0.03, 3800 + Math.random() * 2600, 0.12, 0.18);
+  setTimeout(() => { out.disconnect(); p.disconnect(); }, 1800);
+}

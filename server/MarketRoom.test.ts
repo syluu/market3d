@@ -6,7 +6,7 @@ import { EMOTE_BECKON, EMOTE_COOLDOWN_MS, EMOTE_DANCE, EMOTE_GROUND, EMOTE_KNEEL
 import { SIT_NOT_OWNER, SIT_NO_STALL, SIT_TOO_FAR, SellerHeartbeats } from "./presence.ts";
 import { startRoomServer } from "./test/roomServer.ts";
 import { clampWalk, stageLayout, STAGE_RAIL_GAP, walkRects } from "../shared/stage.ts";
-import { catalogChanged, sellerPing, setRows, setStallOwners, world, type StallOwner } from "./world.ts";
+import { catalogChanged, purchased, sellerPing, setRows, setStallOwners, setStallSlots, world, type StallOwner } from "./world.ts";
 import { REST_GRACE_MS } from "./MarketRoom.ts";
 
 const PORT = 25681;
@@ -31,7 +31,7 @@ afterAll(async () => { await srv.stop(); });
 async function join(opts: Record<string, unknown> = {}) {
   const room: any = await new Client(srv.url).joinOrCreate(ROOM_NAME, { name: "T", ...opts });
   const msgs: { type: string; data: any }[] = [];
-  for (const type of ["correct", "sitDenied", "catalog", "pong", "chat", "emote", "react"]) room.onMessage(type, (data: any) => msgs.push({ type, data }));
+  for (const type of ["correct", "sitDenied", "catalog", "pong", "chat", "emote", "react", "purchase"]) room.onMessage(type, (data: any) => msgs.push({ type, data }));
   let leftCode: number | null = null;
   room.onLeave((code: number) => { leftCode = code; });
   open.push(room);
@@ -378,4 +378,22 @@ describe("MarketRoom: dãy dài ra / ngắn lại theo số hàng", () => {
     await until(() => last(a.msgs, "correct"));
     expect(last(a.msgs, "correct").z).toBeCloseTo(L.frontZ - STAGE_RAIL_GAP);
   }, 15_000);
+});
+
+describe("MarketRoom: tiếng thanh toán", () => {
+  it("có người đặt mua: người đứng gần sạp nghe, người ở xa và chính người mua thì không", async () => {
+    setStallSlots([{ id: 1, slot: 1 }, { id: 2, slot: 20 }]); // sạp 1 ở B01 (x = 8.6, z = 0)
+    const near = await join({ x: 5, z: 1 });
+    const far = await join({ x: 0, z: 40 });
+    const buyer = await join({ token: "tok3", x: 5, z: -1 });
+    await until(() => near.me() && far.me() && buyer.me());
+    purchased({ stallId: 1, buyerId: "u3" });
+    await until(() => last(near.msgs, "purchase"));
+    expect(last(near.msgs, "purchase")).toEqual({ stall: 1 });
+    purchased({ stallId: 99, buyerId: "u3" }); // sạp không có trong catalog: bỏ qua
+    await sleep(150);
+    expect(near.msgs.filter((m) => m.type === "purchase")).toHaveLength(1);
+    expect(last(far.msgs, "purchase")).toBeUndefined();
+    expect(last(buyer.msgs, "purchase")).toBeUndefined();
+  });
 });

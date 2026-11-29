@@ -3,14 +3,14 @@ import { StateView } from "@colyseus/schema";
 import { Look, MarketState, Player } from "./schema.ts";
 import {
   AOI_HZ, CHAT_MAX_LEN, CHAT_RADIUS, JOIN_AUTH_REJECTED, JOIN_AUTH_UNAVAILABLE, JOIN_REPLACED, MAX_CLIENTS, MAX_SPEED,
-  NAME_MAX_LEN, NO_STALL, POSE_DANCE, POSE_SIT, POSE_STAND, POS_SCALE, RECONNECT_SECONDS, TICK_HZ, clamp, randomLook, randomSpawn,
-  sanitizeLook, type CorrectMsg, type DanceMsg, type EmoteMsg, type MoveMsg, type PongMsg,
+  NAME_MAX_LEN, NO_STALL, PURCHASE_SOUND_RADIUS, POSE_DANCE, POSE_SIT, POSE_STAND, POS_SCALE, RECONNECT_SECONDS, TICK_HZ, clamp, randomLook, randomSpawn,
+  sanitizeLook, type CorrectMsg, type DanceMsg, type EmoteMsg, type MoveMsg, type PongMsg, type PurchaseMsg,
 } from "../shared/config.ts";
 import { EMOTE_COOLDOWN_MS, REACT_COOLDOWN_MS, emoteById, isRestPose, reactionById } from "../shared/emotes.ts";
-import { standPosition } from "../shared/seat.ts";
+import { counterFrontMid, standPosition } from "../shared/seat.ts";
 import { clampWalk, walkSegment } from "../shared/stage.ts";
 import { AOI_HYSTERESIS, aoiSettings } from "./aoiSettings.ts";
-import { onAuctionChanged, onCatalogChanged, onSellerOnline, world } from "./world.ts";
+import { onAuctionChanged, onCatalogChanged, onPurchase, onSellerOnline, stallSlots, world, type Purchase } from "./world.ts";
 import { authorizeJoin, JoinRejectedError, type JoinIdentity } from "./joinAuth.ts";
 import { applyPresence, checkSit, computePresence, ownedStall } from "./presence.ts";
 
@@ -55,6 +55,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
   private offCatalog: (() => void) | null = null;
   private offSellerOnline: (() => void) | null = null;
   private offAuction: (() => void) | null = null;
+  private offPurchase: (() => void) | null = null;
   /** Phiên bị thay bởi tab mới của cùng tài khoản: không giữ chỗ kết nối lại. */
   private replaced = new Set<string>();
   /** Phiên đang chờ kết nối lại (để hủy khi bị tab mới thay). */
@@ -73,6 +74,8 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     this.offSellerOnline = onSellerOnline(() => this.refreshPresence());
     // Đấu giá đổi (trả giá, mở, chốt, admin sửa): gửi trạng thái công khai cho mọi người (chỉ khi có đổi, ~1–2 KB).
     this.offAuction = onAuctionChanged((msg) => this.broadcast("auction", msg));
+    // Có người đặt mua ở một sạp: người đứng gần sạp nghe tiếng thanh toán (người mua tự phát ở máy mình).
+    this.offPurchase = onPurchase((p) => this.purchaseSound(p));
     this.clock.setInterval(() => this.refreshPresence(), 1000);
 
     this.onMessage("move", (client, msg: MoveMsg) => {
@@ -289,6 +292,23 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     this.offCatalog?.();
     this.offSellerOnline?.();
     this.offAuction?.();
+    this.offPurchase?.();
+  }
+
+  /**
+   * Tiếng thanh toán: gửi "purchase" cho người cách mép trước quầy sạp ≤ PURCHASE_SOUND_RADIUS, trừ chính người mua
+   * (máy người mua tự phát khi đặt hàng thành công). Sạp không có trong catalog thì bỏ qua.
+   */
+  private purchaseSound(p: Purchase) {
+    const slot = stallSlots.get(p.stallId);
+    if (slot === undefined) return;
+    const at = counterFrontMid(slot);
+    const msg: PurchaseMsg = { stall: p.stallId };
+    for (const c of this.clients) {
+      const tr = this.tracks.get(c.sessionId);
+      if (!tr || tr.userId === p.buyerId) continue;
+      if (Math.hypot(tr.x - at.x, tr.z - at.z) <= PURCHASE_SOUND_RADIUS) c.send("purchase", msg);
+    }
   }
 
   /** Gửi cho những người đang nhìn thấy `sessionId` (theo AOI), không gửi lại cho chính họ. */

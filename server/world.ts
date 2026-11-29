@@ -73,3 +73,23 @@ export function onAuctionChanged(fn: (msg: AuctionMessage) => void): () => void 
 export function auctionChanged(msg: AuctionMessage) {
   for (const fn of auctionListeners) fn(msg);
 }
+
+/** Ô (slot) của từng sạp theo catalog hiện tại (mọi sạp, kể cả chưa có người bán): để biết sạp ở đâu khi có đơn. */
+export const stallSlots = new Map<number, number>();
+export function setStallSlots(stalls: readonly { id: number; slot: number }[]) {
+  stallSlots.clear();
+  for (const s of stalls) stallSlots.set(s.id, s.slot);
+}
+
+export interface Purchase { stallId: number; buyerId: string }
+const purchaseListeners = new Set<(p: Purchase) => void>();
+
+/** Room đăng ký để được báo khi có người đặt mua ở một sạp (phát tiếng thanh toán cho người đứng gần). */
+export function onPurchase(fn: (p: Purchase) => void): () => void {
+  purchaseListeners.add(fn);
+  return () => { purchaseListeners.delete(fn); };
+}
+
+export function purchased(p: Purchase) {
+  for (const fn of purchaseListeners) fn(p);
+}

@@ -17,6 +17,8 @@ export interface OrderDeps {
   /** Router /api/seller của sellerApiRoutes (đã có auth.required + requireStall + giới hạn ghi + express.json).
    *  Không truyền (test) → tự tạo router riêng. */
   seller?: Router;
+  /** Vừa có đơn mới (người mua bấm đặt hàng): room phát tiếng thanh toán cho người đứng gần sạp. */
+  onOrder?: (p: { stallId: number; buyerId: string }) => void;
 }
 
 const userOf = (req: Request) => (req as AuthedRequest).user;
@@ -46,7 +48,10 @@ export function orderApiRoutes(app: Application, d: OrderDeps) {
   buyer.use(d.auth.required, express.json({ limit: "16kb" }));
   const mine = (req: Request): Scope => ({ buyerId: userOf(req).id });
   buyer.post("/", handle(async (req, res) => {
-    res.status(201).json(await createOrder(d.sql, userOf(req).id, parseOrderInput(req.body)));
+    const buyerId = userOf(req).id;
+    const order = await createOrder(d.sql, buyerId, parseOrderInput(req.body));
+    d.onOrder?.({ stallId: order.stall.id, buyerId });
+    res.status(201).json(order);
   }));
   buyer.get("/", handle(async (req, res) => { res.json({ orders: await listBuyerOrders(d.sql, userOf(req).id) }); }));
   buyer.get("/:id", handle(async (req, res) => { res.json(await getOrder(d.sql, mine(req), idOf(req))); }));

@@ -264,5 +264,9 @@ export interface EmoteMsg { from: string; id: number }
 export interface PongMsg { t: number; s: number }
 /** Xin nhảy cùng người `with` (sessionId đang nhảy, mình đang nhìn thấy): lấy mốc nhịp của họ. */
 export interface DanceMsg { with: string }
+/** Có người vừa đặt mua ở sạp `stall` (id): người đứng gần sạp nghe tiếng thanh toán. */
+export interface PurchaseMsg { stall: number }
+/** Chỉ người cách mép trước quầy sạp trong chừng này (m) mới nghe tiếng thanh toán (server lọc, client giảm âm lượng theo khoảng cách). */
+export const PURCHASE_SOUND_RADIUS = 18;
 /** pose có mặt khi server đặt chỗ vì ngồi/đứng; client đổi tư thế cùng lúc với vị trí. */
 export interface CorrectMsg { x: number; z: number; pose?: number }

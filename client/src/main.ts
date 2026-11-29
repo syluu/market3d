@@ -211,7 +211,8 @@ $("seatBtn").addEventListener("click", () => requestSeat(sitting ? "stand" : "si
  */
 let lastSeatTick = 0;
 function seatTick(now: number) {
-  const st = room?.state.players.get(myKey);
+  // Ngay sau khi vào phòng, state có thể chưa có players (chưa nhận bản state đầu tiên): lỗi ở đây sẽ làm dừng cả vòng lặp vẽ.
+  const st = room?.state.players?.get(myKey);
   if (st) {
     if (st.stall !== myStall) {
       myStall = st.stall;
@@ -225,7 +226,7 @@ function seatTick(now: number) {
   const seatedInView = new Set<number>();
   for (const r of remotes.values()) if (r.state.pose === POSE_SIT && r.state.stall >= 0) seatedInView.add(r.state.stall);
   if (sitting && myStall >= 0) seatedInView.add(myStall);
-  const presence = room?.state.presence;
+  const presence = room?.state?.presence;
   sellerSeats.sync(seatPlan({ stalls: catalog.stalls, presence: (id) => presence?.get(String(id)) ?? 0, seatedInView }));
   renderSeatBtn();
 }

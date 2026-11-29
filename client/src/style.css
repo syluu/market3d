@@ -461,3 +461,24 @@ body.customizing .ph-bar, body.customizing .ph-tip { display: none; }
 .an-article-img { display: block; margin: 0 0 14px; }
 .an-article-img img { display: block; width: 100%; max-height: 70vh; object-fit: contain; border-radius: 10px; background: rgba(255, 255, 255, 0.04); }
 .an-article-text { margin: 0; white-space: pre-line; font-size: 16px; line-height: 1.65; }
+
+/* Thuê sạp (rent.ts): nút bám dưới biển tên ô trống; popup đăng ký */
+.rent-btn { position: fixed; z-index: 4; transform: translate(-50%, 0); padding: 8px 16px; border: 2px solid #fff; border-radius: 999px;
+  background: #f2a33d; color: #2a1a05; font: 700 14px "Be Vietnam Pro", system-ui, sans-serif; white-space: nowrap; cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .25); }
+.rent-btn:hover { background: #ffb85a; }
+body.customizing .rent-btn, body.photo-mode .rent-btn { display: none; }
+.rent-form { display: flex; flex-direction: column; gap: 10px; }
+.rent-form label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-size: 13px; }
+.rent-form input, .rent-form textarea { font: inherit; font-weight: 400; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--panel-line);
+  background: rgba(255, 255, 255, 0.06); color: var(--text); }
+.rent-form input:disabled { opacity: .7; }
+.rent-count { color: var(--warn); }
+.rent-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.rent-actions button { font: inherit; font-weight: 600; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--panel-line); cursor: pointer;
+  background: rgba(255, 255, 255, 0.08); color: var(--text); }
+.rent-actions button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.rent-actions button.danger { background: rgba(255, 77, 79, 0.15); border-color: rgba(255, 77, 79, 0.6); color: #ff8a8c; }
+.rent-summary { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 8px 0; }
+.rent-summary dt { color: var(--muted); }
+.rent-summary dd { margin: 0; white-space: pre-line; }

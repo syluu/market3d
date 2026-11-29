@@ -8,7 +8,7 @@ import { Auth } from "../auth.ts";
 import { CatalogStore, loadCatalog } from "../catalog.ts";
 import { PUBLIC_BUCKET } from "../imageStore.ts";
 import { RateLimiter } from "../rateLimit.ts";
-import { thumbPath } from "../../shared/seller.ts";
+import { COUNTER_MAX, thumbPath } from "../../shared/seller.ts";
 import { createTestDb, type TestDb } from "../test/db.ts";
 import { createTestSigner, TEST_ISSUER } from "../test/jwt.ts";
 import { MemoryImageStore } from "../test/imageStore.ts";
@@ -108,17 +108,17 @@ describe("sản phẩm", () => {
     expect((await json("seller", "GET", "/api/seller/stall")).products).toEqual([]);
   });
 
-  it("400 dữ liệu sai, 404 sản phẩm sạp khác, 409 quá 5 món trên quầy", async () => {
+  it("400 dữ liệu sai, 404 sản phẩm sạp khác, 409 quá COUNTER_MAX (10) món bày", async () => {
     expect((await call("seller", "POST", "/api/seller/products", { name: "A", price: -1, category: "food" })).status).toBe(400);
     expect((await call("seller", "POST", "/api/seller/products", { name: "A", price: 1, category: "xe" })).status).toBe(400);
     const other = await json("seller2", "POST", "/api/seller/products", { name: "B", price: 1, category: "food" });
     expect((await call("seller", "PATCH", `/api/seller/products/${other.id}`, { price: 2 })).status).toBe(404);
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < COUNTER_MAX; i++) {
       await json("seller", "POST", "/api/seller/products", { name: "Q" + i, price: 1, category: "toy", onCounter: true });
     }
-    const r = await call("seller", "POST", "/api/seller/products", { name: "Q5", price: 1, category: "toy", onCounter: true });
+    const r = await call("seller", "POST", "/api/seller/products", { name: "Qx", price: 1, category: "toy", onCounter: true });
     expect(r.status).toBe(409);
-    expect((await r.json()).error).toMatch(/5 món/);
+    expect((await r.json()).error).toMatch(/10 món/);
   });
 
   it("sắp xếp: 204; danh sách thiếu id → 400", async () => {

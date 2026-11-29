@@ -1,4 +1,5 @@
 import "./loadEnv.ts"; // phải đứng đầu: nạp .env.local trước khi module khác đọc process.env
+import { rentRoutes } from "./api/rent.ts";
 import { defineServer, defineRoom, matchMaker } from "colyseus";
 import express from "express";
 import { existsSync } from "node:fs";
@@ -126,10 +127,11 @@ const server = defineServer({
       const seller = sellerApiRoutes(app, { auth, sql, catalog, images });
       orderApiRoutes(app, { auth, sql, seller, onOrder: purchased });
       auctionApiRoutes(app, { auth, sql, hub: auctionHub! });
+      rentRoutes(app, { auth, sql, catalog });
     } else {
       // Không có DB / đăng nhập: chợ vẫn chạy, không có đấu giá.
       app.get("/api/auctions", (_req, res) => { res.json(EMPTY_AUCTION); });
-      app.use(["/api/admin", "/api/seller", "/api/uploads", "/api/orders", "/api/auctions"], (_req, res) => {
+      app.use(["/api/admin", "/api/seller", "/api/uploads", "/api/orders", "/api/auctions", "/api/rent"], (_req, res) => {
         res.status(503).json({ error: "Cần DATABASE_URL và SUPABASE_URL" });
       });
     }

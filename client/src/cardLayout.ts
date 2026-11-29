@@ -26,7 +26,7 @@ export const MODEL_HEIGHT: Record<CategoryId, number> = {
 export const CARD_CHOOSE: ChooseOptions = { radius: 15, keepRadius: 18, max: 6, bonus: 2 };
 
 export interface CardPlacement {
-  /** Vị trí món trên quầy (0…4) và ô trong atlas (0…cells−1). */
+  /** Vị trí món (0…COUNTER_MAX−1: quầy trước rồi kệ sau) và ô trong atlas (0…cells−1). */
   index: number;
   cell: number;
   productId: number;
@@ -60,7 +60,8 @@ export function cardPlacements(s: SlotLike, counter: readonly CounterItem[], ima
     if (!image) continue;
     out.push({
       index: p.index, cell: out.length, productId: p.productId, url: thumbPath(imageBase + image),
-      x: p.p[0], y: COUNTER_TOP_Y + MODEL_HEIGHT[p.category] * MODEL_SCALE + CARD_GAP + CARD_SIZE / 2, z: p.p[2],
+      // Trên đỉnh mô hình, dù món ở quầy trước hay kệ sau (p.p[1] = mặt quầy / mặt kệ).
+      x: p.p[0], y: p.p[1] + MODEL_HEIGHT[p.category] * MODEL_SCALE + CARD_GAP + CARD_SIZE / 2, z: p.p[2],
       rotY: faceAisle(s),
     });
   }

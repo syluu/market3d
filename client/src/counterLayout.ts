@@ -1,5 +1,5 @@
 import type { CategoryId } from "../../shared/catalog.ts";
-import { COUNTER_MAX } from "../../shared/seller.ts";
+import { COUNTER_FRONT, COUNTER_MAX } from "../../shared/seller.ts";
 import { STALL_DEPTH, STALL_WIDTH } from "../../shared/seat.ts";
 
 /**
@@ -19,6 +19,12 @@ export const STALL_D = STALL_DEPTH;
 export const COUNTER_TOP_Y = 1.065;
 /** Khoảng cách giữa hai vị trí bày hàng. 5 vị trí chiếm 3.8 m trên quầy dài 5.2 m. */
 export const COUNTER_GAP = 0.95;
+/**
+ * Kệ sau lưng người bán (tủ gỗ scene.ts: tâm cách mép sau sạp 0.35 m, cao 1.6 m, sâu 0.5 m): món thứ COUNTER_FRONT + 1
+ * trở đi bày trên mặt tủ, cùng khoảng cách COUNTER_GAP, căn giữa, quay ra lối đi (nhìn qua vai người bán).
+ */
+export const SHELF_TOP_Y = 1.6;
+export const SHELF_INSET = 0.35;
 /** Mô hình trong counterModels.ts dựng theo cỡ thật; phóng to để nhìn rõ từ camera (~7 m sau lưng). */
 export const MODEL_SCALE = 1.5;
 
@@ -26,26 +32,32 @@ export const MODEL_SCALE = 1.5;
 export const stallFront = (s: SlotLike) => s.x - s.side * (STALL_D / 2);
 /** Đường giữa quầy theo trục x. */
 export const counterX = (s: SlotLike) => stallFront(s) + s.side * 0.5;
+/** Đường giữa kệ sau theo trục x. */
+export const shelfX = (s: SlotLike) => s.x + s.side * (STALL_D / 2 - SHELF_INSET);
 /** Góc xoay quanh trục Y để mặt trước (+z) của mô hình hoặc bảng quay ra lối đi. */
 export const faceAisle = (s: SlotLike) => (-s.side * Math.PI) / 2;
 
 /**
- * Vị trí các món trên quầy, theo đúng thứ tự `counter` (sort_order), tối đa COUNTER_MAX món.
- * Các vị trí cách đều COUNTER_GAP, cả nhóm căn vào giữa quầy.
+ * Vị trí các món bày, theo đúng thứ tự `counter` (sort_order), tối đa COUNTER_MAX món: COUNTER_FRONT món đầu trên quầy
+ * trước, phần còn lại trên kệ sau lưng người bán. Mỗi hàng cách đều COUNTER_GAP, căn giữa theo số món của hàng đó.
  */
 export function counterPlacements(
   s: SlotLike, counter: readonly { productId: number; category: CategoryId }[],
 ): CounterPlacement[] {
   const list = counter.slice(0, COUNTER_MAX);
-  const cx = counterX(s);
-  return list.map((c, i) => ({
-    productId: c.productId,
-    category: c.category,
-    index: i,
-    p: [cx, COUNTER_TOP_Y, s.z + (i - (list.length - 1) / 2) * COUNTER_GAP],
-    r: [0, faceAisle(s), 0],
-    s: [MODEL_SCALE, MODEL_SCALE, MODEL_SCALE],
-  }));
+  const nFront = Math.min(list.length, COUNTER_FRONT), nBack = list.length - nFront;
+  return list.map((c, i) => {
+    const back = i >= COUNTER_FRONT;
+    const k = back ? i - COUNTER_FRONT : i, n = back ? nBack : nFront;
+    return {
+      productId: c.productId,
+      category: c.category,
+      index: i,
+      p: [back ? shelfX(s) : counterX(s), back ? SHELF_TOP_Y : COUNTER_TOP_Y, s.z + (k - (n - 1) / 2) * COUNTER_GAP],
+      r: [0, faceAisle(s), 0],
+      s: [MODEL_SCALE, MODEL_SCALE, MODEL_SCALE],
+    };
+  });
 }
 
 /**

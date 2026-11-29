@@ -37,7 +37,7 @@ export function ProductsTab(p: { data: SellerView; imageBase: string; reload: ()
 
   return html`
     <div class="bar">
-      <span><b>${list.length}</b> sản phẩm · ${onCounter}/${COUNTER_MAX} món bày trên quầy</span>
+      <span><b>${list.length}</b> sản phẩm · ${onCounter}/${COUNTER_MAX} món bày (quầy trước + kệ sau)</span>
       <span class="grow"></span>
       <button class="primary" disabled=${editId === "new"} onClick=${() => setEditId("new")}>+ Thêm sản phẩm</button>
     </div>
@@ -57,7 +57,7 @@ export function ProductsTab(p: { data: SellerView; imageBase: string; reload: ()
                 ? html`<button type="button" class="zoom" title="Xem ảnh lớn" aria-label=${`Xem ảnh ${x.name}`} onClick=${() => setZoom(x)}>
                     <img src=${p.imageBase + thumbPath(x.imagePaths[0])} alt="" loading="lazy" /></button>`
                 : html`<span class="noimg"></span>`}</td>
-              <td>${x.name} ${x.onCounter && html`<span class="tag">Trên quầy</span>`}<br />
+              <td>${x.name} ${x.onCounter && html`<span class="tag">Đang bày</span>`}<br />
                 <small class="muted">${x.imagePaths.length} ảnh</small></td>
               <td>${formatVnd(x.price)}</td>
               <td>${x.stock === 0 ? html`<span class="err">Hết</span>` : x.stock}</td>

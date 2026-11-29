@@ -91,22 +91,31 @@ async function setSeller(tx: Tx, stallId: number, email: string | null) {
   if (cur.seller_id && cur.seller_id !== newId) await demote(tx, cur.seller_id);
 }
 
+/**
+ * Tạo sạp trong transaction có sẵn (admin tạo sạp, duyệt đăng ký thuê sạp). Không có slot → ô trống nhỏ nhất.
+ * Lỗi unique (ô đã có sạp, email đã là người bán) để nguyên cho người gọi (mapStallConflict).
+ */
+export async function insertStallTx(tx: Tx, input: StallInput & { name: string }): Promise<number> {
+  let slot = input.slot;
+  if (slot === undefined) {
+    const used = new Set((await tx<{ slot: number }[]>`select slot from stalls where deleted_at is null`).map((r) => r.slot));
+    slot = 0;
+    while (used.has(slot)) slot++;
+    if (slot > MAX_SLOT) throw new ConflictError("Chợ đã hết ô trống (tối đa 128 ô)");
+  }
+  const [{ id }] = await tx<{ id: number }[]>`
+    insert into stalls (slot, name, awning_color) values (${slot}, ${input.name}, ${input.awningColor ?? 0})
+    returning id`;
+  if (input.sellerEmail) await setSeller(tx, id, input.sellerEmail);
+  return id;
+}
+
+/** Lỗi unique khi tạo / sửa sạp → ConflictError dễ hiểu (lỗi khác ném lại nguyên). */
+export const mapStallConflict = mapUnique;
+
 export async function createStall(sql: Sql, input: StallInput & { name: string }): Promise<AdminStall> {
   try {
-    const id = await sql.begin(async (tx) => {
-      let slot = input.slot;
-      if (slot === undefined) {
-        const used = new Set((await tx<{ slot: number }[]>`select slot from stalls where deleted_at is null`).map((r) => r.slot));
-        slot = 0;
-        while (used.has(slot)) slot++;
-        if (slot > MAX_SLOT) throw new ConflictError("Chợ đã hết ô trống (tối đa 128 ô)");
-      }
-      const [{ id }] = await tx<{ id: number }[]>`
-        insert into stalls (slot, name, awning_color) values (${slot}, ${input.name}, ${input.awningColor ?? 0})
-        returning id`;
-      if (input.sellerEmail) await setSeller(tx, id, input.sellerEmail);
-      return id;
-    });
+    const id = await sql.begin((tx) => insertStallTx(tx, input));
     return (await getStall(sql, id))!;
   } catch (e) { return mapUnique(e); }
 }

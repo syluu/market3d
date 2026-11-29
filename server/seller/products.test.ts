@@ -3,7 +3,7 @@ import { createProduct, deleteProduct, reorderProducts, updateProduct } from "./
 import { getSellerView, setMenu } from "./stall.ts";
 import { ConflictError, NotFoundError } from "../admin/errors.ts";
 import { ValidationError } from "../validate.ts";
-import { PRODUCTS_MAX } from "../../shared/seller.ts";
+import { COUNTER_MAX, PRODUCTS_MAX } from "../../shared/seller.ts";
 import { createTestDb, type TestDb } from "../test/db.ts";
 import { seedSellers } from "../test/seller.ts";
 
@@ -36,12 +36,12 @@ describe("sản phẩm", () => {
     expect((await updateProduct(db.sql, stall, b.id, { name: "B2" })).product.stock).toBe(3);
   });
 
-  it("tối đa 5 món trên quầy, khi tạo và khi sửa", async () => {
+  it("tối đa COUNTER_MAX (10) món bày (quầy trước + kệ sau), khi tạo và khi sửa", async () => {
     const first = await createProduct(db.sql, stall, item("Q0", true));
-    for (let i = 1; i < 5; i++) await createProduct(db.sql, stall, item("Q" + i, true));
-    await expect(createProduct(db.sql, stall, item("Q5", true))).rejects.toBeInstanceOf(ConflictError);
+    for (let i = 1; i < COUNTER_MAX; i++) await createProduct(db.sql, stall, item("Q" + i, true));
+    await expect(createProduct(db.sql, stall, item("Qx", true))).rejects.toBeInstanceOf(ConflictError);
     const x = await createProduct(db.sql, stall, item("X"));
-    await expect(updateProduct(db.sql, stall, x.id, { onCounter: true })).rejects.toThrow(/5 món/);
+    await expect(updateProduct(db.sql, stall, x.id, { onCounter: true })).rejects.toThrow(/10 món/);
     // Món đang trên quầy vẫn sửa được (kể cả gửi lại onCounter: true).
     await updateProduct(db.sql, stall, first.id, { onCounter: true, name: "Q0b" });
     // Sạp khác không bị ảnh hưởng.

@@ -7,7 +7,7 @@ export function StallTab(p: { data: SellerView }) {
   return html`
     <div class="card wide">
       <h3>${stall.name}</h3>
-      <p>Ô <b>${stall.code}</b> · ${products.length} sản phẩm · ${onCounter}/${COUNTER_MAX} món bày trên quầy · ${stall.menuPaths.length} ảnh menu</p>
+      <p>Ô <b>${stall.code}</b> · ${products.length} sản phẩm · ${onCounter}/${COUNTER_MAX} món bày (quầy trước + kệ sau) · ${stall.menuPaths.length} ảnh menu</p>
       <p class="muted"><small>
         Tên sạp, ô và màu mái do admin đặt. Tên hiển thị và trang phục của bạn đổi ngay trong chợ
         (bấm vào tên trên thanh trên cùng, nút Trang phục).

@@ -55,6 +55,7 @@ import { openWinModal } from "./auction/payment.ts";
 import { AuctionScreenContent } from "./auction/screenContent.ts";
 import type { AuctionMessage } from "../../shared/auction.ts";
 import { mountPhoto } from "./photo/photo.ts";
+import { RentButton } from "./rent.ts";
 import { selfieCamera, selfieZoomForAspect, shotPixelRatio, turnToward } from "./photo/shot.ts";
 
 /** Chép Look từ schema (đối tượng có getter) sang object thường. */
@@ -320,6 +321,7 @@ async function reloadCatalog() {
   }
   banners.setSlots(market.slots); // banner đổi ảnh / bị gỡ → gỡ ngay; banner không đổi → giữ nguyên
   cards.setSlots(market.slots, appConfig.imageBaseUrl);
+  rentBtn.reset(); // ô vừa có sạp / thêm hàng: hỏi lại số người đăng ký
   disposeMarket(scene, old);
   catalog = next;
   catalogJson = json;
@@ -568,6 +570,14 @@ renderCartBtn();
 // ---------- Đấu giá ----------
 // Bảng góc phải (mọi nơi trong chợ), popup món, thanh trả nhanh + thông báo chat khi đứng gần sân khấu (auction/*).
 configureAuctionUi({ imageBase: appConfig.imageBaseUrl, meId: () => meInfo?.id ?? null, signIn: () => { void signInWithGoogle(); } });
+
+// ---------- Thuê sạp: nút "Thuê sạp" dưới biển tên ô trống khi đứng gần (rent.ts) ----------
+const rentBtn = new RentButton({
+  me: () => meInfo,
+  login: () => { void signInWithGoogle(); },
+  blocked: () => !me || customizing || uiLocked() || document.body.classList.contains("photo-mode"),
+});
+const vacantSlots = () => market.slots.filter((s) => !s.stall);
 mountAuctionBoard($("rightCol"));
 const quickBid = mountQuickBid();
 /** Đứng ở sân trước / trên sân khấu: thấy thanh trả nhanh và thông báo đấu giá trong khung chat. */
@@ -1621,6 +1631,7 @@ function frame(now: number) {
     stageAudio.update(sd);
   }
   updateHover();
+  rentBtn.update(camera, vacantSlots(), my.x, my.z);
   ambience.update(dt, now / 1000, my.x, my.z);
   if (shotWaiters.length) takeShot();
   else ambience.render();

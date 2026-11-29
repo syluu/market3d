@@ -19,6 +19,7 @@ import { confirmStageUpload, createStageUpload } from "../admin/stageImages.ts";
 import { confirmStageAudioUpload, createStageAudioUpload } from "../admin/stageAudio.ts";
 import { RateLimiter, rateLimit } from "../rateLimit.ts";
 import { adminAuctionRoutes } from "./auctions.ts";
+import { adminRentRoutes } from "./rent.ts";
 import type { AuctionHub } from "../auctions/hub.ts";
 
 export interface AdminDeps {
@@ -169,6 +170,7 @@ export function adminApiRoutes(app: Application, d: AdminDeps) {
 
   adminBannerRoutes(r, { sql: d.sql, catalog: d.catalog, images: d.images ?? null, imageBase: d.imageBase ?? "" });
   adminOrderRoutes(r, d.sql);
+  adminRentRoutes(r, { sql: d.sql, changed });
   if (d.auctionHub) adminAuctionRoutes(r, { sql: d.sql, hub: d.auctionHub, images: d.images ?? null, uploads: d.limits?.auctionUploads });
   app.use("/api/admin", r);
 }

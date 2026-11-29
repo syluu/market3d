@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  COUNTER_GAP, COUNTER_TOP_Y, MODEL_SCALE, counterPlacements, counterX, menuBoardPlacement, pickAnchor, skipLegacyItemRand,
+  COUNTER_GAP, COUNTER_TOP_Y, MODEL_SCALE, SHELF_TOP_Y, counterPlacements, shelfX, counterX, menuBoardPlacement, pickAnchor, skipLegacyItemRand,
 } from "./counterLayout.ts";
 
 const A = { x: -8.6, z: 13, side: -1 as const }; // ô bên trái (A)
@@ -28,12 +28,22 @@ describe("counterPlacements", () => {
     expect(counterX(A)).toBeCloseTo(-7.5);
   });
 
-  it("ít món thì căn giữa; quá 5 món thì chỉ lấy 5 món đầu", () => {
+  it("món thứ 6 trở đi lên kệ sau lưng (mặt tủ y 1.6, x = 9.85 bên phải), căn giữa theo số món trên kệ; tối đa 10 món", () => {
+    const pl = counterPlacements(B, goods(7));
+    expect(pl.map((p) => p.productId)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    for (const p of pl.slice(0, 5)) { expect(p.p[0]).toBeCloseTo(7.5); expect(p.p[1]).toBeCloseTo(COUNTER_TOP_Y); }
+    const back = pl.slice(5);
+    for (const p of back) { expect(p.p[0]).toBeCloseTo(9.85); expect(p.p[1]).toBeCloseTo(SHELF_TOP_Y); expect(p.r[1]).toBeCloseTo(-Math.PI / 2); }
+    expect(back.map((p) => p.p[2])).toEqual([expect.closeTo(13 - COUNTER_GAP / 2), expect.closeTo(13 + COUNTER_GAP / 2)]);
+    expect(shelfX(A)).toBeCloseTo(-9.85);
+    expect(counterPlacements(B, goods(12)).map((p) => p.productId)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  });
+
+  it("ít món thì căn giữa", () => {
     expect(counterPlacements(B, goods(1))[0].p[2]).toBeCloseTo(13);
     expect(counterPlacements(B, goods(2)).map((p) => p.p[2])).toEqual([
       expect.closeTo(13 - COUNTER_GAP / 2), expect.closeTo(13 + COUNTER_GAP / 2),
     ]);
-    expect(counterPlacements(B, goods(7)).map((p) => p.productId)).toEqual([1, 2, 3, 4, 5]);
     expect(counterPlacements(B, [])).toEqual([]);
   });
 });

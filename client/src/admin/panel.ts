@@ -9,12 +9,13 @@ import { StageTab } from "./stage.ts";
 import { AuctionsTab } from "./auctions.ts";
 import { AnnouncementsTab } from "./announcements.ts";
 import { CollabsTab } from "./collabs.ts";
+import { RentalsTab } from "./rentals.ts";
 import type { Staff } from "../../../shared/catalog.ts";
 
 /** Các tab quản trị — dùng chung cho trang /admin/ và ngăn kéo trong chợ (dashboard.ts). */
-export type AdminTab = "stalls" | "orders" | "revenue" | "users" | "banners" | "stage" | "auctions" | "announcements" | "settings" | "collabs";
+export type AdminTab = "stalls" | "rentals" | "orders" | "revenue" | "users" | "banners" | "stage" | "auctions" | "announcements" | "settings" | "collabs";
 export const ADMIN_TABS: [AdminTab, string][] = [
-  ["stalls", "Sạp"], ["orders", "Đơn hàng"], ["revenue", "Doanh thu"], ["users", "Người dùng"],
+  ["stalls", "Sạp"], ["rentals", "Thuê sạp"], ["orders", "Đơn hàng"], ["revenue", "Doanh thu"], ["users", "Người dùng"],
   ["banners", "Duyệt banner"], ["stage", "Sân khấu"], ["auctions", "Đấu giá"], ["announcements", "Thông báo"], ["settings", "Cài đặt"],
   ["collabs", "Cộng tác viên"],
 ];
@@ -27,6 +28,7 @@ export function AdminTabView(p: { tab: AdminTab; meId: string; imageBase: string
   if (p.staff !== "admin" && ADMIN_ONLY.includes(p.tab)) return html`<p class="err">Chỉ admin mới vào được mục này.</p>`;
   switch (p.tab) {
     case "stalls": return html`<${StallsTab} />`;
+    case "rentals": return html`<${RentalsTab} />`;
     case "orders": return html`<${OrdersTab} />`;
     case "revenue": return html`<${RevenueTab} />`;
     case "users": return html`<${UsersTab} meId=${p.meId} staff=${p.staff} />`;

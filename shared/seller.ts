@@ -8,8 +8,10 @@ export const PRICE_MAX = 1_000_000_000;
 export const PRODUCTS_MAX = 100;
 export const PRODUCT_IMAGES_MAX = 10;
 export const MENU_IMAGES_MAX = 5;
-/** Số món tối đa bày trên quầy mỗi sạp. */
-export const COUNTER_MAX = 5;
+/** Số món bày được mỗi sạp: COUNTER_FRONT món đầu (theo thứ tự sắp) trên quầy trước mặt người bán, phần còn lại trên kệ sau lưng. */
+export const COUNTER_MAX = 10;
+/** Số món trên quầy trước; từ món thứ COUNTER_FRONT + 1 lên kệ sau lưng người bán (client/src/counterLayout.ts). */
+export const COUNTER_FRONT = 5;
 /** Giới hạn mỗi file (khớp file_size_limit của bucket). */
 export const IMAGE_MAX_BYTES = 2 * 1024 * 1024;
 export const IMAGE_FULL_PX = 1600;

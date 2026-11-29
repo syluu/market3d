@@ -19,7 +19,7 @@ export const toSellerProduct = (r: ProductRow): SellerProduct => ({
 
 /**
  * Khóa dòng sạp đến hết transaction. Các thao tác ghi của cùng một sạp nhờ vậy chạy lần lượt,
- * nên phép đếm giới hạn (5 món trên quầy, 10 ảnh…) không bị vượt khi bấm nhanh liên tục.
+ * nên phép đếm giới hạn (10 món bày, 10 ảnh…) không bị vượt khi bấm nhanh liên tục.
  */
 export async function lockStall(tx: Tx, stallId: number): Promise<void> {
   const [s] = await tx`select id from stalls where id = ${stallId} and deleted_at is null for update`;
@@ -53,7 +53,7 @@ async function assertCounterRoom(tx: Tx, stallId: number, exceptId: number) {
   const [{ n }] = await tx<{ n: number }[]>`
     select count(*)::int as n from products
     where stall_id = ${stallId} and deleted_at is null and on_counter and id <> ${exceptId}`;
-  if (n >= COUNTER_MAX) throw new ConflictError(`Đã có ${COUNTER_MAX} món bày trên quầy. Bỏ bớt một món trước.`);
+  if (n >= COUNTER_MAX) throw new ConflictError(`Đã bày đủ ${COUNTER_MAX} món (quầy trước + kệ sau). Bỏ bớt một món trước.`);
 }
 
 async function findProduct(tx: Tx, stallId: number, id: number): Promise<ProductRow> {

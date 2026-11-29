@@ -3,7 +3,7 @@ import { errMsg, html, val } from "../admin/html.ts";
 import { api } from "../api.ts";
 import { CATEGORIES, type CategoryId } from "../../../shared/catalog.ts";
 import {
-  COUNTER_MAX, PRICE_MAX, PRODUCT_DESC_MAX, PRODUCT_IMAGES_MAX, PRODUCT_NAME_MAX, type SellerProduct,
+  COUNTER_FRONT, COUNTER_MAX, PRICE_MAX, PRODUCT_DESC_MAX, PRODUCT_IMAGES_MAX, PRODUCT_NAME_MAX, type SellerProduct,
 } from "../../../shared/seller.ts";
 import { MAX_STOCK } from "../../../shared/orders.ts";
 import { ImageManager } from "./images.ts";
@@ -18,7 +18,7 @@ export function ProductForm(p: {
   product: SellerProduct | null;
   imageBase: string;
   uploadsEnabled: boolean;
-  /** Sạp đã đủ 5 món trên quầy */
+  /** Sạp đã đủ COUNTER_MAX món bày (quầy trước + kệ sau) */
   counterFull: boolean;
   onSaved: (x: SellerProduct) => Promise<void>;
   onImagesChanged: () => Promise<void>;
@@ -98,7 +98,7 @@ export function ProductForm(p: {
       <label class="check">
         <input type="checkbox" checked=${d.onCounter} disabled=${lockCounter}
           onChange=${(e: Event) => set({ onCounter: (e.currentTarget as HTMLInputElement).checked })} />
-        Bày trên quầy
+        Bày trong sạp <small class="muted">(${COUNTER_FRONT} món đầu theo thứ tự trên quầy trước, các món sau lên kệ sau lưng)</small>
         ${lockCounter && html`<small class="muted">(đã đủ ${COUNTER_MAX} món, bỏ bớt một món trước)</small>`}
       </label>
       <div class="field">Ảnh <small class="muted">(tối đa ${PRODUCT_IMAGES_MAX}, ảnh đầu tiên là ảnh chính)</small>

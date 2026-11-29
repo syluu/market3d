@@ -56,6 +56,7 @@ import { AuctionScreenContent } from "./auction/screenContent.ts";
 import type { AuctionMessage } from "../../shared/auction.ts";
 import { mountPhoto } from "./photo/photo.ts";
 import { RentButton } from "./rent.ts";
+import { PICK_FAR, approachPoint, atStall } from "./stallApproach.ts";
 import { StageOverlay } from "./stageOverlay.ts";
 import { isGifUrl } from "./stageOverlayMath.ts";
 import { selfieCamera, selfieZoomForAspect, shotPixelRatio, turnToward } from "./photo/shot.ts";
@@ -342,6 +343,7 @@ async function reloadCatalog() {
   catalogJson = json;
   stallCache.prune(next.stalls); // sạp đổi version hoặc bị gỡ → lần bấm sau tải lại
   forgetHover();
+  approach = null; // vật đang đi tới thuộc cảnh cũ
   walk = walkRects(next.rows);
   applyDonation(catalog.settings, next.rows);
   applyQuality();
@@ -1286,7 +1288,7 @@ canvas.addEventListener("pointerup", (e) => {
   if (drag && drag.moved <= 6 && !customizing && !uiLocked()) {
     // Bấm/chạm (không kéo) vào bảng menu hoặc món trên quầy: mở popup, không đi tới đó.
     const pick = pickAt(e.clientX, e.clientY);
-    if (pick) openPick(pick);
+    if (pick) openOrApproach(pick);
     else if (donationAt(e.clientX, e.clientY)) openDonationPopup(catalog.settings.donation, appConfig.imageBaseUrl);
     else {
       const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
@@ -1317,7 +1319,7 @@ function pickAt(clientX: number, clientY: number): Pickable | null {
   if (!me || customizing || uiLocked()) return null;
   pickNdc.set((clientX / innerWidth) * 2 - 1, -(clientY / innerHeight) * 2 + 1);
   raycaster.setFromCamera(pickNdc, camera);
-  return pickNearest(raycaster.ray, market.pickables, my.x, my.z);
+  return pickNearest(raycaster.ray, market.pickables, my.x, my.z, PICK_FAR);
 }
 
 /** Tia dưới điểm (clientX, clientY) trúng hòm công đức (ở xa mấy cũng bấm được: hòm to, dễ thấy). */
@@ -1360,6 +1362,32 @@ function openPick(p: Pickable) {
     title: catalogStall(p.stallId)?.name,
     load: (id) => stallCache.get(id, catalogStall(id)?.version ?? 0),
   });
+}
+
+/**
+ * Chỉ xem / mua hàng của sạp mình đang đứng trước (stallApproach.ts). Bấm bảng menu / món của sạp khác → tự đi tới trước
+ * quầy sạp đó (đối diện món vừa bấm), tới nơi mới mở popup. Bấm phím đi, chạm chỗ khác… (đổi đích đến) thì thôi.
+ */
+let approach: { pick: Pickable; target: { x: number; z: number } } | null = null;
+/** Đích đến vừa tới nơi (moveTarget lúc đi xong). */
+let arrivedAt: { x: number; z: number } | null = null;
+function openOrApproach(p: Pickable) {
+  const slot = market.slots.find((s) => s.stall?.id === p.stallId);
+  if (!slot || atStall(slot, my.x, my.z)) { approach = null; openPick(p); return; }
+  const a = approachPoint(slot, p.box.getCenter(new THREE.Vector3()).z);
+  moveTarget = clampWalk(walk, a.x, a.z);
+  approach = { pick: p, target: moveTarget };
+  setHovered(null);
+}
+/** Mỗi khung hình, sau khi di chuyển: tới nơi thì mở popup; đích đến đã đổi thì bỏ. */
+function updateApproach() {
+  if (!approach) return;
+  if (arrivedAt === approach.target) {
+    const p = approach.pick;
+    approach = null;
+    arrivedAt = null;
+    if (!uiLocked() && !customizing) openPick(p);
+  } else if (moveTarget !== approach.target) approach = null;
 }
 
 $("perfToggle").addEventListener("click", () => $("perf").classList.toggle("collapsed"));
@@ -1533,7 +1561,7 @@ function frame(now: number) {
       const w = nextWaypoint(catalog.rows, my.x, my.z, moveTarget.x, moveTarget.z);
       const dx = w.x - my.x, dz = w.z - my.z;
       const d = Math.hypot(dx, dz);
-      if (d < 0.1 && w.x === moveTarget.x && w.z === moveTarget.z) moveTarget = null;
+      if (d < 0.1 && w.x === moveTarget.x && w.z === moveTarget.z) { arrivedAt = moveTarget; moveTarget = null; }
       else if (d > 1e-4) { const sp = Math.min(WALK_SPEED, d / dt); vx = (dx / d) * sp; vz = (dz / d) * sp; }
     }
     if (vx || vz) {
@@ -1669,6 +1697,7 @@ function frame(now: number) {
     stageAudio.update(sd);
   }
   updateStageOverlay();
+  updateApproach();
   updateHover();
   rentBtn.update(camera, vacantSlots(), my.x, my.z);
   ambience.update(dt, now / 1000, my.x, my.z);

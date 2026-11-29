@@ -100,6 +100,15 @@ Repo có sẵn `render.yaml`. Chỉ cần **một** web service: server Node v�
 
 **Không bao giờ đặt `ALLOW_GUESTS` trên Render** — biến này cho người không đăng nhập vào chợ, chỉ dùng khi chạy bot load test trên máy mình.
 
+### Quản trị và quản lý sạp ngay trong chợ (ngăn kéo bên phải)
+
+Không cần rời chợ: trên thanh trên cùng, nút **Admin** (tài khoản admin) và **Quản lý sạp** (tài khoản có sạp) mở một **ngăn kéo bên phải** với đúng các tab của trang `/admin/` / `/seller/` bên dưới. Bấm lại nút đó, nút **×** hoặc **Esc** để đóng (Esc không đóng khi đang gõ trong ô nhập, hoặc khi đang xem ảnh phóng to). Tài khoản vừa là admin vừa có sạp thì chuyển qua lại bằng nút ở chân ngăn kéo; **Mở trang riêng ↗** mở trang `/admin/` / `/seller/` ở tab mới.
+
+- Cảnh chợ vẫn chạy phía sau: sửa sạp, cổng chào, sân khấu… thì thấy chợ đổi sau khoảng 1 giây. Khi ngăn kéo mở, phím di chuyển / chat / E bị khóa và chạm vào chợ không đi, không mở popup; vẫn kéo để xoay camera được. Điện thoại: ngăn kéo chiếm cả màn hình.
+- Mất quyền khi đang mở (admin gỡ sạp của mình, bị bỏ quyền admin) thì ngăn kéo tự đóng; đổi sạp thì tải lại dữ liệu sạp mới.
+- Ngăn kéo không gửi ping "đang mở trang quản lý": người bán đang ở trong chợ nên đã được tính là có mặt.
+- Code: `client/src/dashboard.ts` (nạp động `dashboard/drawer.ts` lần đầu bấm, nên người mua không tải Preact và code quản trị), các tab dùng chung ở `src/admin/panel.ts` và `src/seller/panel.ts`. CSS quản trị nằm trong `src/admin/panel.css`, mọi bộ chọn bắt đầu bằng `.dash` (trang riêng: `<body class="dash">`) để không lẫn với giao diện chợ — thêm style cho tab mới thì cũng viết dưới `.dash`.
+
 ### Trang quản trị `/admin/`
 
 Đăng nhập Google bằng email có quyền admin (email trong `ADMIN_EMAILS`, hoặc được admin khác cấp quyền). Gồm các tab:
@@ -262,7 +271,7 @@ Sân khấu lớn trong `stageZone`, quay mặt về phía cổng (`client/src/s
 
 ### Trang quản lý sạp `/seller/`
 
-Người bán đăng nhập Google bằng đúng email mà admin đã gán cho sạp. Thanh trên cùng của chợ có nút **Quản lý sạp**, chỉ hiện với tài khoản đang có sạp. Trang gồm:
+Người bán đăng nhập Google bằng đúng email mà admin đã gán cho sạp. Thanh trên cùng của chợ có nút **Quản lý sạp**, chỉ hiện với tài khoản đang có sạp; nút này mở các tab dưới đây ở ngăn kéo bên phải, ngay trong chợ (xem [trên](#quản-trị-và-quản-lý-sạp-ngay-trong-chợ-ngăn-kéo-bên-phải)). Trang gồm:
 
 - **Đơn hàng:** đơn của sạp, tự làm mới mỗi 15 giây; tiêu đề tab trình duyệt hiện số đơn đang mở. Có nút **Đã nhận tiền**, **Đã giao**, **Huỷ**.
 - **Sạp của tôi:** tên sạp, mã ô, số sản phẩm, nút Vào chợ. Tên sạp, ô và màu mái do admin đặt.
@@ -414,7 +423,8 @@ client/
   src/api.ts           gọi /api kèm token, tải catalog (dự phòng localStorage)
   src/auth.ts          supabase-js: đăng nhập/đăng xuất Google
   src/ui/              nén ảnh và upload (dùng cho trang người bán)
-client/admin/ + src/admin/  trang /admin (Preact + htm): tab Sạp, Đơn hàng, Doanh thu, Người dùng, Duyệt banner, Sân khấu (slide, nhạc, thư viện nhạc), Cài đặt (cổng chào, AOI)
+client/src/dashboard.ts  ngăn kéo quản trị / quản lý sạp trong chợ (nạp động src/dashboard/drawer.ts, dùng src/admin/panel.ts + src/seller/panel.ts)
+client/admin/ + src/admin/  trang /admin (Preact + htm; tab trong panel.ts, CSS gói trong .dash ở panel.css): tab Sạp, Đơn hàng, Doanh thu, Người dùng, Duyệt banner, Sân khấu (slide, nhạc, thư viện nhạc), Cài đặt (cổng chào, AOI)
 client/seller/ + src/seller/  trang /seller (Preact + htm); src/seller/presence.ts gửi ping "đang mở trang"
 bots/loadtest.ts       N bot + đo RTT / độ đều patch / băng thông
 docs/                  report stack & lưu ý

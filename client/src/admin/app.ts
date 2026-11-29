@@ -3,24 +3,13 @@ import { html } from "./html.ts";
 import { getMe } from "../api.ts";
 import { authEnabled, onAuthChange, signInWithGoogle, signOut } from "../auth.ts";
 import type { MeView } from "../../../shared/catalog.ts";
-import { StallsTab } from "./stalls.ts";
-import { UsersTab } from "./users.ts";
-import { SettingsTab } from "./settings.ts";
-import { OrdersTab } from "./orders.ts";
-import { RevenueTab } from "./revenue.ts";
-import { BannersTab } from "./banners.ts";
-import { StageTab } from "./stage.ts";
+import { ADMIN_TABS, AdminTabView, type AdminTab } from "./panel.ts";
 
-type Tab = "stalls" | "orders" | "revenue" | "users" | "banners" | "stage" | "settings";
-const TABS: [Tab, string][] = [
-  ["stalls", "Sạp"], ["orders", "Đơn hàng"], ["revenue", "Doanh thu"], ["users", "Người dùng"],
-  ["banners", "Duyệt banner"], ["stage", "Sân khấu"], ["settings", "Cài đặt"],
-];
-
+/** Trang riêng /admin/. Trong chợ, admin mở cùng các tab này ở ngăn kéo bên phải (dashboard.ts). */
 export function App({ imageBase = "" }: { imageBase?: string }) {
   // undefined = đang tải, null = chưa đăng nhập
   const [me, setMe] = useState<MeView | null | undefined>(undefined);
-  const [tab, setTab] = useState<Tab>("stalls");
+  const [tab, setTab] = useState<AdminTab>("stalls");
 
   useEffect(() => {
     const refresh = () => { void getMe().then(setMe); };
@@ -51,23 +40,11 @@ export function App({ imageBase = "" }: { imageBase?: string }) {
   return html`
     <header class="top">
       <b class="brand">Quản trị chợ 3D</b>
-      <nav>${TABS.map(([id, label]) => html`<button class=${tab === id ? "on" : ""} onClick=${() => setTab(id)}>${label}</button>`)}</nav>
+      <nav>${ADMIN_TABS.map(([id, label]) => html`<button class=${tab === id ? "on" : ""} onClick=${() => setTab(id)}>${label}</button>`)}</nav>
       <span class="grow"></span>
       <span class="muted">${me.email}</span>
       <a href="/">Về chợ</a>
       <button onClick=${logout}>Đăng xuất</button>
     </header>
-    <main>${view(tab, me.id, imageBase)}</main>`;
-}
-
-function view(tab: Tab, meId: string, imageBase: string) {
-  switch (tab) {
-    case "stalls": return html`<${StallsTab} />`;
-    case "orders": return html`<${OrdersTab} />`;
-    case "revenue": return html`<${RevenueTab} />`;
-    case "users": return html`<${UsersTab} meId=${meId} />`;
-    case "banners": return html`<${BannersTab} />`;
-    case "stage": return html`<${StageTab} imageBase=${imageBase} />`;
-    case "settings": return html`<${SettingsTab} />`;
-  }
+    <main><${AdminTabView} tab=${tab} meId=${me.id} imageBase=${imageBase} /></main>`;
 }

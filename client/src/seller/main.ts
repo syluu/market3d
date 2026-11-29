@@ -5,7 +5,6 @@ import { getConfig } from "../api.ts";
 import { initAuth } from "../auth.ts";
 import { configureUploads } from "../ui/upload.ts";
 import "../admin/admin.css";
-import "./seller.css";
 
 const cfg = await getConfig();
 try { await initAuth(cfg); } catch (e) { console.warn("[seller] Khởi tạo đăng nhập lỗi:", e); }

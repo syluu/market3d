@@ -1,0 +1,134 @@
+/*
+ * Giao diện admin / người bán, gói trong class .dash để dùng được ở cả hai nơi:
+ *  - trang riêng /admin/, /seller/ (body có class "dash", xem admin.css);
+ *  - ngăn kéo bên phải trong chợ (dashboard.ts), không làm hỏng giao diện chợ.
+ * Không thêm bộ chọn toàn cục (body, button, table…) vào đây: luôn bắt đầu bằng .dash.
+ */
+.dash { --bg: #f6f5f2; --panel: #fff; --line: #dcdcd6; --text: #222; --muted: #6b6b66; --accent: #2f7de1; --danger: #c0392b;
+  background: var(--bg); color: var(--text); font: 15px/1.5 "Be Vietnam Pro", system-ui, sans-serif; }
+.dash, .dash * { box-sizing: border-box; }
+.dash a { color: var(--accent); }
+.dash button, .dash input, .dash select { font: inherit; }
+.dash button { padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--text); cursor: pointer; }
+.dash button:hover:not(:disabled) { border-color: var(--accent); }
+.dash button:disabled { opacity: .5; cursor: default; }
+.dash button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.dash button.danger { color: var(--danger); }
+.dash input, .dash select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--text); width: 100%; }
+.dash input[type=checkbox] { width: auto; }
+.dash .top { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.dash .top nav { display: flex; gap: 4px; }
+.dash .top nav button.on { background: var(--text); color: #fff; border-color: var(--text); }
+.dash .brand { font-weight: 700; }
+.dash .grow { flex: 1; }
+.dash main { max-width: 960px; margin: 0 auto; padding: 16px; }
+.dash main.center { max-width: 420px; margin-top: 12vh; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.dash .bar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+.dash .bar input { max-width: 320px; }
+.dash .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; max-width: 520px; }
+.dash .card h3 { margin: 0 0 8px; }
+.dash label, .dash .field { display: block; margin: 8px 0; }
+.dash label.check { display: flex; gap: 8px; align-items: center; }
+.dash .row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.dash .colors { display: flex; gap: 6px; margin-top: 4px; }
+.dash .sw { display: inline-block; width: 26px; height: 26px; padding: 0; border-radius: 6px; border: 2px solid transparent; vertical-align: middle; }
+.dash .sw.on { border-color: var(--text); }
+.dash table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.dash th, .dash td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.dash th { font-size: 13px; color: var(--muted); font-weight: 600; }
+.dash tr.vacant td { background: #fafaf7; }
+.dash td.act { white-space: nowrap; text-align: right; }
+.dash td.act button + button { margin-left: 6px; }
+.dash .muted { color: var(--muted); }
+.dash .err { color: var(--danger); }
+.dash .ok { color: #1b7d3a; }
+@media (max-width: 640px) {
+  .dash th:nth-child(3), .dash td:nth-child(3) { display: none; }
+  .dash td.act { white-space: normal; }
+  .dash td.act button { margin: 2px 0; }
+}
+
+.dash .bar.wrap { flex-wrap: wrap; }
+.dash .bar select, .dash .bar input[type=date] { width: auto; }
+.dash tr.claimed td { background: #fff7e0; }
+.dash tr.claimed.stale td { background: #fde8e6; }
+.dash .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 12px 0; }
+.dash .cards > div { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; }
+.dash .cards b { display: block; font-size: 20px; }
+.dash .bars { display: flex; align-items: flex-end; gap: 2px; height: 120px; padding: 8px; margin-bottom: 16px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.dash .bars span { flex: 1; min-width: 2px; background: var(--accent); border-radius: 2px 2px 0 0; }
+.dash .bars span.zero { background: var(--line); }
+.dash input.stock { width: 90px; }
+
+/* Banner (bước 6): tab Banner của người bán và tab Duyệt banner của admin */
+.dash .banner-figs { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; margin: 8px 0; }
+.dash .banner-fig { margin: 0; }
+.dash .banner-fig.big { flex: 1 1 320px; max-width: 520px; }
+.dash .banner-fig.small { flex: 0 0 200px; }
+.dash .banner-fig img, .dash .banner-empty { display: block; width: 100%; aspect-ratio: 2 / 1; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); background: #f1f1ee; }
+.dash .banner-empty { display: grid; place-items: center; color: var(--muted); font-size: 13px; }
+.dash .banner-fig figcaption { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; font-size: 13px; color: var(--muted); }
+.dash .banner-card form.row input { flex: 1; min-width: 0; }
+
+/* Tab Sân khấu */
+.dash .stage-card { max-width: 720px; }
+.dash .slides { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 8px; counter-reset: slide; }
+.dash .slides li { display: flex; gap: 10px; align-items: flex-start; padding: 8px; border: 1px solid var(--line); border-radius: 10px; }
+.dash .slide-thumb { flex: none; width: 112px; aspect-ratio: 16 / 9; border-radius: 6px; background: #1b1d2e; display: flex; align-items: center; justify-content: center; overflow: hidden; color: #fff; font-size: 13px; }
+.dash .slide-thumb img { width: 100%; height: 100%; object-fit: contain; }
+.dash .slide-thumb img.broken { opacity: .2; visibility: visible; }
+.dash .slide-fields { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.dash .slide-fields .link { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash .slide-act { flex: none; display: flex; gap: 4px; }
+.dash .row.wrap { flex-wrap: wrap; }
+.dash audio.preview { width: 100%; margin: 4px 0; }
+/* Thư viện nhạc sân khấu */
+.dash .tracks { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
+.dash .tracks li { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid var(--line); border-radius: 10px; }
+.dash .tracks li.on { border-color: #2e9e5b; background: #f1faf4; }
+.dash .track-fields { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dash .track-act { flex: none; display: flex; gap: 4px; }
+.dash .upload-progress { width: 100%; margin-top: 6px; }
+@media (max-width: 560px) { .dash .tracks li { flex-wrap: wrap; } }
+/* Xem trước link YouTube bằng trình phát nhúng chính thức (≥ 200×200 theo điều khoản YouTube). */
+.dash .yt-preview { width: 356px; max-width: 100%; min-width: 200px; height: 200px; margin: 4px 0; border-radius: 8px; overflow: hidden; background: #000; }
+.dash .yt-preview iframe { display: block; width: 100%; height: 100%; border: 0; }
+@media (max-width: 560px) { .dash .slides li { flex-wrap: wrap; } .dash .slide-thumb { width: 96px; } }
+
+/* Người bán */
+.dash a.btn { display: inline-block; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--text); text-decoration: none; }
+.dash a.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.dash .card.wide { max-width: 760px; }
+.dash textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--text); width: 100%; resize: vertical; }
+.dash .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.dash .tag { display: inline-block; font-size: 12px; padding: 1px 6px; border-radius: 6px; background: #e8f1fd; color: var(--accent); }
+.dash td.pic { width: 56px; }
+.dash td.pic img, .dash .noimg { display: block; width: 48px; height: 48px; border-radius: 6px; object-fit: contain; background: #eee; }
+.dash td.pic button.zoom { padding: 0; border: 0; background: none; cursor: zoom-in; }
+.dash tr.editing td { background: #f3f8ff; }
+.dash .images { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+.dash .thumb { position: relative; margin: 0; width: 112px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: #fff; display: flex; flex-direction: column; gap: 4px; }
+.dash .thumb img { width: 100%; height: 96px; object-fit: contain; border-radius: 6px; background: #f1f1ee; cursor: zoom-in; }
+.dash .lightbox { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 48px 56px; background: rgba(0, 0, 0, 0.88); }
+.dash .lightbox img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; }
+.dash .lightbox button { position: absolute; border: 0; border-radius: 50%; width: 40px; height: 40px; padding: 0; background: rgba(255, 255, 255, 0.15); color: #fff; font-size: 24px; line-height: 1; }
+.dash .lightbox button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.3); }
+.dash .lb-close { top: 12px; right: 12px; }
+.dash .lb-prev, .dash .lb-next { top: 50%; transform: translateY(-50%); }
+.dash .lb-prev { left: 8px; }
+.dash .lb-next { right: 8px; }
+.dash .lb-count { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); color: #ddd; font-size: 13px; }
+.dash .thumb .tag { position: absolute; top: 8px; left: 8px; }
+.dash .thumb-act { display: flex; gap: 4px; }
+.dash .thumb-act button { flex: 1; padding: 2px 0; }
+.dash .thumb.job { justify-content: center; min-height: 140px; font-size: 12px; }
+.dash .job-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash .thumb progress { width: 100%; }
+.dash label.pick { display: inline-block; padding: 6px 12px; border: 1px dashed var(--accent); border-radius: 8px; color: var(--accent); cursor: pointer; }
+/* Màn hẹp: bảng người bán có cột 3 là Giá nên ẩn cột Loại (5) thay vào đó. */
+@media (max-width: 640px) {
+  .dash.seller th:nth-child(3), .dash.seller td:nth-child(3) { display: table-cell; }
+  .dash.seller th:nth-child(5), .dash.seller td:nth-child(5) { display: none; }
+  .dash .row2 { grid-template-columns: 1fr; }
+}

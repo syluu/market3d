@@ -36,6 +36,7 @@ import {
   pitchedCam, wheelZoom, zoomStep,
 } from "./cameraZoom.ts";
 import { onUiLockChange, uiLocked } from "./uiLock.ts";
+import { dashboardMeChanged, toggleDashboard, type DashMode } from "./dashboard.ts";
 import { SIT_RANGE, counterFrontMid, seatYawForX } from "../../shared/seat.ts";
 import { SellerSeats, seatPlan, sellerLabel } from "./sellerSeats.ts";
 import { cartCount, clearCart, onCartChange } from "./cart.ts";
@@ -446,7 +447,17 @@ function renderUserBox() {
   $("userName").textContent = meInfo?.displayName ?? "";
   $("sellerLink").classList.toggle("hidden", meInfo?.stallId == null);
   $("adminLink").classList.toggle("hidden", meInfo?.role !== "admin");
+  dashboardMeChanged(meInfo); // ngăn kéo đang mở: theo quyền mới (mất quyền thì tự đóng)
 }
+
+/** Quản trị / quản lý sạp mở ở ngăn kéo bên phải, không rời chợ (dashboard.ts). Trang /admin/, /seller/ vẫn còn. */
+function openDash(mode: DashMode) {
+  if (!meInfo) return;
+  toggleDashboard(mode, meInfo, appConfig.imageBaseUrl, appConfig.supabaseAnonKey)
+    .catch((e) => { console.warn("[dashboard] Không tải được:", e); location.href = mode === "admin" ? "/admin/" : "/seller/"; });
+}
+$("sellerLink").addEventListener("click", () => openDash("seller"));
+$("adminLink").addEventListener("click", () => openDash("admin"));
 
 /** Trang phục theo tài khoản: lưu nền, lỗi thì chỉ cảnh báo (localStorage vẫn giữ bản sao). */
 function saveLookToAccount(look: Look) {
@@ -1063,7 +1074,8 @@ canvas.addEventListener("pointermove", (e) => {
 canvas.addEventListener("pointerup", (e) => {
   endTouch(e);
   if (touches.size > 0) return; // còn ngón khác đang nhấn (vừa chụm): chưa kết thúc
-  if (drag && drag.moved <= 6 && !customizing) {
+  // Ngăn kéo quản trị đang mở (uiLock, không có nền che): vẫn kéo xoay camera được, nhưng chạm không đi / không mở popup.
+  if (drag && drag.moved <= 6 && !customizing && !uiLocked()) {
     // Bấm/chạm (không kéo) vào bảng menu hoặc món trên quầy: mở popup, không đi tới đó.
     const pick = pickAt(e.clientX, e.clientY);
     if (pick) openPick(pick);

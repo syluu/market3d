@@ -1,0 +1,17 @@
+/* Ngăn kéo quản trị / quản lý sạp trong chợ (drawer.ts). Phần bên trong dùng panel.css (.dash). */
+.dash-drawer {
+  position: fixed; top: 0; right: 0; bottom: 0; width: min(640px, 100vw); z-index: 15; /* trên thanh trên cùng & popup sạp, dưới modal (20) */
+  display: flex; flex-direction: column;
+  border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgba(0, 0, 0, 0.25);
+  animation: dash-in 0.18s ease-out; /* không giữ transform sau khi chạy xong: ảnh phóng to (position: fixed) vẫn phủ cả màn hình */
+}
+@keyframes dash-in { from { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .dash-drawer { animation: none; } }
+.dash-drawer .dash-head { flex: none; gap: 8px; padding: 10px 12px 8px; }
+.dash-drawer .dash-head b { font-size: 16px; }
+.dash-drawer .dash-head nav { flex-basis: 100%; flex-wrap: wrap; }
+.dash-drawer .dash-x { border: 0; background: none; font-size: 26px; line-height: 1; padding: 0 6px; color: var(--muted); }
+.dash-drawer .dash-x:hover:not(:disabled) { color: var(--text); }
+.dash-drawer .dash-main { flex: 1; min-height: 0; overflow-y: auto; max-width: none; margin: 0; padding: 12px; overscroll-behavior: contain; }
+.dash-drawer .dash-main .card { max-width: none; }
+.dash-drawer .dash-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--panel); font-size: 14px; }

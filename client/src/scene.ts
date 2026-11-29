@@ -152,7 +152,7 @@ export interface MarketScene {
   root: THREE.Group;
   /** Hộp va chạm (bảng menu + món trên quầy) của từng sạp có người thuê, để chọn bằng chuột/chạm. */
   pickables: StallPicks[];
-  /** Đèn chung của cảnh (applyShowLight làm tối khi sân khấu có nhạc). */
+  /** Đèn chung của cảnh (ambience.ts đổi màu / cường độ theo giờ). */
   lights: { hemi: THREE.HemisphereLight; sun: THREE.DirectionalLight };
   /** Dây đèn và lồng đèn (ambience.ts cho sáng lên buổi chiều / tối). */
   lamps: { bulbs: THREE.InstancedMesh; lanterns: THREE.InstancedMesh };
@@ -364,21 +364,6 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
 }
 
 export const SKY_DAY = 0xdfe7ee;
-export const SKY_SHOW = 0x0f1026;
-const _sky = new THREE.Color();
-const _skyDay = new THREE.Color(SKY_DAY);
-const _skyShow = new THREE.Color(SKY_SHOW);
-/**
- * "Đêm nhạc": khi sân khấu đang bật nhạc và người chơi ở gần, trời và ánh sáng chung tối dần (k: 0 = ban ngày, 1 = tối
- * nhất) để chùm đèn, laze, màn hình nổi lên. Chỉ đổi màu nền / sương mù và cường độ 2 đèn — không tốn thêm draw call.
- */
-export function applyShowLight(scene: THREE.Scene, m: MarketScene, k: number): void {
-  _sky.copy(_skyDay).lerp(_skyShow, 0.9 * k);
-  if (scene.background instanceof THREE.Color) scene.background.copy(_sky);
-  if (scene.fog) scene.fog.color.copy(_sky);
-  m.lights.hemi.intensity = 2.2 * (1 - 0.68 * k);
-  m.lights.sun.intensity = 1.6 * (1 - 0.82 * k);
-}
 
 /** Gỡ cảnh chợ cũ khỏi scene và giải phóng GPU (geometry, material, texture). */
 export function disposeMarket(scene: THREE.Scene, m: MarketScene): void {

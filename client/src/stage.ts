@@ -447,7 +447,7 @@ export function buildStage(rows: number, quality: "high" | "low"): Stage {
         // Đèn sàn: chùm thẳng lên trời, lắc theo nhịp.
         tilt = 0.25 + 0.2 * Math.sin(s * 0.9 + h.i * 1.7);
         pan = Math.PI + h.side * (0.6 + 0.35 * Math.sin(s * 0.6 + h.i));
-        inten = (0.45 + 0.55 * k) * e;
+        inten = (0.6 + 0.2 * k) * e; // sáng đều, nhịp chỉ làm sáng nhẹ (không chớp)
         placeHead(i, aim(dir, tilt, pan, true), _c2, inten, 0.045);
         continue;
       }
@@ -472,9 +472,8 @@ export function buildStage(rows: number, quality: "high" | "low"): Stage {
       // Giàn giữa chiếu ngược vào sàn / màn hình (khán giả thấy chùm sáng trên nền tối), giàn trước quét ra khán giả.
       if (h.row === 1) { tilt *= 0.6; pan += Math.PI; }
       tilts[i] = tilt; pans[i] = pan;
-      // Đoạn drop: nháy theo từng nhịp xen kẽ; còn lại sáng nền + bùng lên ở kick.
-      const strobe = e >= 1 && ((b.beat + h.i) % 2 === 1) ? 0.35 : 1;
-      inten = (0.55 + 0.45 * k) * strobe * (0.8 + 0.2 * e);
+      // Không chớp (strobe) — chớp sáng gây khó chịu: sáng đều, nhịp trống chỉ làm sáng thêm nhẹ.
+      inten = (0.7 + 0.15 * k) * (0.85 + 0.15 * e);
       placeHead(i, aim(dir, tilt, pan, false), _c2, inten, spread);
     }
     headMesh.instanceMatrix.needsUpdate = true;
@@ -505,13 +504,12 @@ export function buildStage(rows: number, quality: "high" | "low"): Stage {
           default: pitch = -0.25 + 0.15 * Math.cos(s * 1.6 + u * 3); // nón xoay
         }
         const yaw = yaw0 + u * spread * 1.6;
-        // Tia trên mặt đất dừng ở mặt đất; đoạn không phải drop thì nháy xen kẽ theo nhịp.
-        const on = b.energy >= 1 || (b.beat + k) % 3 !== 0;
+        // Tia trên mặt đất dừng ở mặt đất. Tia luôn sáng (không tắt/bật theo nhịp → không chớp).
         _d.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
         const len = Math.min(48, (src.y - 0.3) / Math.max(0.02, -_d.y));
         _q.setFromUnitVectors(FWD, _d);
         lasers.setMatrixAt(i, _m.compose(src, _q, _s.set(1, 1, len)));
-        lasers.setColorAt(i, _c.setHex(col).multiplyScalar(on ? 0.75 + 0.35 * b.kick : 0));
+        lasers.setColorAt(i, _c.setHex(col).multiplyScalar(0.8 + 0.1 * b.kick));
       }
     }
     lasers.instanceMatrix.needsUpdate = true;
@@ -533,11 +531,11 @@ export function buildStage(rows: number, quality: "high" | "low"): Stage {
         case "edge": case "fascia": {
           const dirn = l.kind === "edge" ? 1 : -1;
           const w = 0.5 + 0.5 * Math.sin((l.t * 9 - s * 3.2 * dirn) * Math.PI);
-          _c.setHex(pal!.beams[(l.k >> 2) % 3]).multiplyScalar(0.25 + 0.75 * w * (0.6 + 0.4 * k));
+          _c.setHex(pal!.beams[(l.k >> 2) % 3]).multiplyScalar(0.3 + 0.6 * w * (0.85 + 0.15 * k));
           break;
         }
-        case "nose": _c.setHex(pal!.beams[2]).multiplyScalar(0.35 + 0.9 * k); break;
-        case "foot": _c.setHex(pal!.beams[l.k % 2]).multiplyScalar(0.3 + 0.9 * (l.k % 2 === b.beat % 2 ? k : b.hat * 0.6)); break;
+        case "nose": _c.setHex(pal!.beams[2]).multiplyScalar(0.6 + 0.25 * k); break;
+        case "foot": _c.setHex(pal!.beams[l.k % 2]).multiplyScalar(0.55 + 0.25 * (l.k % 2 === b.beat % 2 ? k : b.hat * 0.6)); break;
         case "col": {
           // Cột VU: số ô sáng theo kick, đỉnh đỏ.
           const level = 0.15 + 0.85 * k * b.energy;
@@ -618,7 +616,7 @@ export function buildStage(rows: number, quality: "high" | "low"): Stage {
       wasMusic = music;
       if (screenMat.map) {
         // Màn hình hơi "đập" theo nhịp khi có nhạc.
-        const v = beat ? 0.9 + 0.1 * beat.kick : 1;
+        const v = beat ? 0.95 + 0.05 * beat.kick : 1;
         screenMat.color.setScalar(v);
       }
     },

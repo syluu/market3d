@@ -253,7 +253,6 @@ async function reloadCatalog() {
   banners.setSlots(market.slots); // banner đổi ảnh / bị gỡ → gỡ ngay; banner không đổi → giữ nguyên
   cards.setSlots(market.slots, appConfig.imageBaseUrl);
   disposeMarket(scene, old);
-  showDirty = true;
   catalog = next;
   catalogJson = json;
   stallCache.prune(next.stalls); // sạp đổi version hoặc bị gỡ → lần bấm sau tải lại
@@ -1228,7 +1227,6 @@ const seatedY = new Map<string, number>();
 /** Độ cao mặt đất dưới chân mình (đã làm mượt): camera nâng theo khi lên sân khấu. */
 let camLift = 0;
 /** Mức "đêm nhạc" hiện tại (0 = ban ngày) và cờ áp lại sau khi dựng lại chợ (đèn mới). */
-let showK = 0, showDirty = false;
 let stageHiddenForTest = false;
 
 function frame(now: number) {
@@ -1383,10 +1381,6 @@ function frame(now: number) {
     stage.update(now / 1000, camera.position, beat);
     if (stageHiddenForTest) stage.group.visible = false;
     const sd = Math.hypot(my.x - stage.layout.center.x, my.z - stage.layout.center.z);
-    // "Đêm nhạc": có nhạc và đứng gần sân khấu (≤ 40 m tối nhất, ≥ 70 m ban ngày) → trời tối dần trong ~1 s.
-    const showTarget = beat ? Math.min(1, Math.max(0, (70 - Math.hypot(camera.position.x, camera.position.z - stage.layout.center.z)) / 30)) : 0;
-    const nextShow = showK + (showTarget - showK) * (1 - Math.exp(-2.5 * dt));
-    if (Math.abs(nextShow - showK) > 1e-4 || showDirty) { showK = nextShow; showDirty = false; ambience.setShow(showK); }
     stageScreen.update(sNow, sd);
     stageAudio.update(sd);
   }

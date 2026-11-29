@@ -6,7 +6,7 @@ import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { VignetteShader } from "three/addons/shaders/VignetteShader.js";
 import { DEFAULT_EFFECTS, type Effects } from "../../shared/settings.ts";
-import { SKY_DAY, SKY_SHOW, type MarketScene } from "./scene.ts";
+import { SKY_DAY, type MarketScene } from "./scene.ts";
 import { periodAt, type DayPeriod } from "./timeOfDay.ts";
 import { FallingLeaves } from "./leaves.ts";
 
@@ -14,7 +14,7 @@ import { FallingLeaves } from "./leaves.ts";
  * Không khí của chợ: ánh sáng theo giờ máy người xem (trưa / chiều / tối, timeOfDay.ts), trời gradient, bóng đổ mềm
  * quanh người chơi, đèn / lồng đèn sáng lên và glow, bụi nắng / đom đóm, lá rơi buổi chiều, viền tối.
  * Admin bật/tắt từng hiệu ứng (settings.effects); máy chất lượng "Thấp" tự bỏ bóng đổ và hậu kỳ (glow, viền tối).
- * "Đêm nhạc" ở sân khấu (setShow) làm tối dần trên nền ánh sáng hiện tại.
+ * Bật nhạc sân khấu không đổi ánh sáng môi trường (không làm tối trời).
  */
 
 interface Preset {
@@ -56,7 +56,6 @@ export class Ambience {
   private quality: "high" | "low" = "high";
   private period: DayPeriod = periodAt(new Date());
   private lastPeriodCheck = 0;
-  private show = 0;
   private sunDir = new THREE.Vector3();
   private lampBase: { mesh: THREE.InstancedMesh; color: THREE.Color }[] = [];
   private lanternPos: THREE.Vector3[] = [];
@@ -75,7 +74,6 @@ export class Ambience {
   private vignette: ShaderPass;
 
   private bg = new THREE.Color();
-  private showColor = new THREE.Color(SKY_SHOW);
 
   constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera) {
     renderer.shadowMap.enabled = true;
@@ -163,8 +161,6 @@ export class Ambience {
 
   setEffects(e: Effects) { this.effects = e; }
   setQuality(q: "high" | "low") { this.quality = q; }
-  /** "Đêm nhạc": 0 = bình thường, 1 = tối nhất (sân khấu đang có nhạc, đứng gần). */
-  setShow(k: number) { this.show = k; }
   /** Khung giờ đang hiển thị (null = admin tắt ánh sáng theo giờ). */
   get currentPeriod(): DayPeriod | null { return this.effects.dayCycle ? this.period : null; }
 
@@ -182,7 +178,6 @@ export class Ambience {
     const e = this.effects;
     const cycle = e.dayCycle;
     const high = this.quality === "high";
-    const k = this.show;
     const { hemi, sun } = m.lights;
     const fog = this.scene.fog as THREE.Fog | null;
 
@@ -190,10 +185,10 @@ export class Ambience {
       // Như trước đây: ban ngày cố định, không tone mapping.
       this.renderer.toneMapping = THREE.NoToneMapping;
       hemi.color.setHex(CLASSIC.hemiSky); hemi.groundColor.setHex(CLASSIC.hemiGround);
-      hemi.intensity = CLASSIC.hemiI * (1 - 0.68 * k);
-      sun.color.setHex(CLASSIC.sunC); sun.intensity = CLASSIC.sunI * (1 - 0.82 * k);
+      hemi.intensity = CLASSIC.hemiI;
+      sun.color.setHex(CLASSIC.sunC); sun.intensity = CLASSIC.sunI;
       this.sunDir.set(...CLASSIC.sunDir).normalize();
-      this.bg.setHex(SKY_DAY).lerp(this.showColor, 0.9 * k);
+      this.bg.setHex(SKY_DAY);
       if (this.scene.background instanceof THREE.Color) this.scene.background.copy(this.bg);
       else this.scene.background = this.bg.clone();
       if (fog) { fog.color.copy(this.bg); fog.near = CLASSIC.fogNear; fog.far = CLASSIC.fogFar; }
@@ -205,15 +200,15 @@ export class Ambience {
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = p.exposure;
       hemi.color.setHex(p.hemiSky); hemi.groundColor.setHex(p.hemiGround);
-      hemi.intensity = p.hemiI * (1 - 0.68 * k);
-      sun.color.setHex(p.sunC); sun.intensity = p.sunI * (1 - 0.82 * k);
+      hemi.intensity = p.hemiI;
+      sun.color.setHex(p.sunC); sun.intensity = p.sunI;
       this.sunDir.set(...p.sunDir).normalize();
       this.scene.background = null;
       this.sky.visible = true;
-      this.sky.material.uniforms.top.value.setHex(p.top).lerp(this.showColor, 0.9 * k);
-      this.sky.material.uniforms.horizon.value.setHex(p.horizon).lerp(this.showColor, 0.85 * k);
-      if (fog) { fog.color.setHex(p.fog).lerp(this.showColor, 0.9 * k); fog.near = p.fogNear; fog.far = p.fogFar; }
-      for (const l of this.lampBase) (l.mesh.material as THREE.MeshBasicMaterial).color.copy(l.color).multiplyScalar(Math.max(p.lamp, 1 + 2 * k));
+      this.sky.material.uniforms.top.value.setHex(p.top);
+      this.sky.material.uniforms.horizon.value.setHex(p.horizon);
+      if (fog) { fog.color.setHex(p.fog); fog.near = p.fogNear; fog.far = p.fogFar; }
+      for (const l of this.lampBase) (l.mesh.material as THREE.MeshBasicMaterial).color.copy(l.color).multiplyScalar(p.lamp);
       for (const l of this.lanternLights) l.intensity = p.lanternI;
       this.bloom.strength = p.bloom;
       this.bloom.threshold = p.bloomThreshold;

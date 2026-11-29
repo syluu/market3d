@@ -131,3 +131,44 @@ export function groundHeight(L: StageLayout, x: number, z: number): number {
   if (ax > STAGE_STEPS_HALF_W + 0.05) return 0;
   return (L.deckY * (z - L.stepsZ)) / STAGE_STEPS_DEPTH;
 }
+
+type Level = "ground" | "steps" | "deck";
+function levelAt(rects: readonly Bounds[], L: StageLayout, x: number, z: number): Level {
+  if (inside(rects[5], x, z) && z >= L.frontZ) return "deck";
+  if (inside(rects[4], x, z) && z > L.stepsZ + 0.01) return "steps";
+  return "ground";
+}
+
+/**
+ * Đi bằng chạm/nhấp: đích ở trên sân khấu mà mình đang ở mặt đất (hoặc ngược lại) thì đi thẳng sẽ kẹt ở lan can.
+ * Trả về điểm nên đi tới ngay bây giờ: chân bậc → lên bậc → mép sàn → đích (và ngược lại). Cùng tầng thì là đích luôn.
+ * Client gọi mỗi khung hình với đích cuối (moveTarget); rows là số hàng hiện tại.
+ */
+export function nextWaypoint(rows: number, fx: number, fz: number, tx: number, tz: number): { x: number; z: number } {
+  const rects = walkRects(rows), L = stageLayout(rows);
+  const from = levelAt(rects, L, fx, fz), to = levelAt(rects, L, tx, tz);
+  const sx = (x: number) => clamp(x, -STAGE_STEPS_HALF_W + 0.5, STAGE_STEPS_HALF_W - 0.5);
+  if (from === to && from !== "steps") return { x: tx, z: tz };
+  if (from === "ground") {
+    const foot = { x: sx(tx), z: L.stepsZ - 0.2 };
+    return Math.hypot(fx - foot.x, fz - foot.z) < 0.3 ? { x: foot.x, z: L.stepsZ + 0.4 } : foot;
+  }
+  if (from === "steps") {
+    if (to === "deck") return fz >= L.frontZ - 0.05 ? { x: tx, z: tz } : { x: sx(fx), z: L.frontZ + 0.3 };
+    if (to === "ground") return fz <= L.stepsZ + 0.05 ? { x: tx, z: tz } : { x: sx(fx), z: L.stepsZ - 0.3 };
+    return { x: tx, z: tz };
+  }
+  // Trên sàn → xuống: tới đầu bậc rồi bước xuống bậc.
+  const top = { x: sx(fx), z: L.frontZ + 0.15 };
+  return Math.hypot(fx - top.x, fz - top.z) < 0.3 ? { x: top.x, z: L.frontZ - 0.4 } : top;
+}
+
+/**
+ * Camera đi theo người đứng trên sân khấu, quay mặt ra khán giả: camera lùi ra sau sẽ chui qua màn hình / vách sau
+ * (chỉ thấy mặt sau tối đen). Trả về hệ số t ∈ (0, 1] để kéo camera lại gần: vị trí = tâm + (camera − tâm) · t.
+ */
+export function stageCameraClip(L: StageLayout, px: number, pz: number, cx: number, cz: number): number {
+  const limit = L.screenZ - 0.5;
+  if (cz <= limit || pz >= limit || Math.abs(cx) > STAGE_DECK_HALF_W + 2) return 1;
+  return Math.max(0.05, (limit - pz) / (cz - pz));
+}

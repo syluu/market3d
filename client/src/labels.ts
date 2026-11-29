@@ -38,6 +38,8 @@ export interface LabelEntry {
   y?: number;
   /** Hạ nhãn mặc định xuống chừng này (m): người ngồi bệt / nằm. Vẫn có depth test như người đứng. */
   drop?: number;
+  /** Nâng cả nhãn lên chừng này (m): người đứng trên sân khấu. */
+  lift?: number;
   style?: LabelStyle;
 }
 
@@ -77,7 +79,7 @@ export class NameLabels {
       // Nhãn người ngồi và bảng "đang dạo" ở trong sạp, sau quầy, diềm mái và dây đèn: vẽ đè lên (bỏ depth test)
       // nên luôn thấy. Độ cao của chúng (seatedLabelY trong stallLayout.ts) tránh che chữ trên biển tên.
       sl.s.sprite.material.depthTest = p.y === undefined;
-      sl.s.sprite.position.set(p.x, p.y ?? LABEL_Y - (p.drop ?? 0), p.z);
+      sl.s.sprite.position.set(p.x, (p.y ?? LABEL_Y - (p.drop ?? 0)) + (p.lift ?? 0), p.z);
     }
   }
 

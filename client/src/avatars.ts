@@ -147,6 +147,8 @@ export class AvatarSystem {
   private thighs: Part; private shins: Part; private shoes: Part;
   private bag: Part; private shadow: Part;
   readonly all: Avatar[] = [];
+  /** Độ cao mặt đất ở (x, z) — sàn / bậc sân khấu (shared/stage.ts groundHeight); null = mặt đất phẳng. */
+  groundAt: ((x: number, z: number) => number) | null = null;
 
   constructor(scene: THREE.Scene) {
     const flat = (color: number) => new THREE.MeshLambertMaterial({ color, flatShading: true });
@@ -324,7 +326,8 @@ export class AvatarSystem {
     // Gốc: vị trí + hướng (+ "mọc lên" khi mới vào tầm nhìn); nằm thì xoay ngửa quanh giữa người.
     _root.makeRotationY(a.yaw);
     if (a.grow < 1) { const g = 1 - (1 - a.grow) ** 3; _root.scale(_scale.set(g, g, g)); }
-    _root.setPosition(a.x, o.y, a.z);
+    const gy = this.groundAt ? this.groundAt(a.x, a.z) : 0;
+    _root.setPosition(a.x, o.y + gy, a.z);
     if (o.lie) _root.multiply(_rot.makeRotationX(-Math.PI / 2)).multiply(_rot.makeTranslation(0, -LIE_CENTER, 0));
     // Thân trên cúi quanh hông, đầu cúi quanh cổ.
     _body.copy(_root);
@@ -338,7 +341,7 @@ export class AvatarSystem {
     this.skirt.mesh.setMatrixAt(a.slot, dress ? _root : ZERO);
 
     // Bóng: nằm thì kéo dài theo thân, nhảy thì thu nhỏ.
-    _m.makeRotationY(a.yaw).scale(_scale.set(o.shadow, 1, o.shadow * (o.lie ? 2.2 : 1))).setPosition(a.x, 0, a.z);
+    _m.makeRotationY(a.yaw).scale(_scale.set(o.shadow, 1, o.shadow * (o.lie ? 2.2 : 1))).setPosition(a.x, gy, a.z);
     this.shadow.mesh.setMatrixAt(a.slot, _m);
 
     for (let k = 0; k < 2; k++) {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MIN_ROWS, boundsForRows, marketEndZ, stageZone } from "./config.ts";
 import {
   STAGE_DECK_HALF_W, STAGE_DECK_Y, STAGE_PLAZA_HALF_W, STAGE_RAIL_GAP, STAGE_STEPS_HALF_W,
-  clampWalk, groundHeight, stageLayout, walkExtent, walkRects, walkSegment,
+  clampWalk, groundHeight, nextWaypoint, stageCameraClip, stageLayout, walkExtent, walkRects, walkSegment,
 } from "./stage.ts";
 
 describe("bố cục sân khấu", () => {
@@ -67,5 +67,43 @@ describe("groundHeight", () => {
     expect(mid).toBeCloseTo(STAGE_DECK_Y / 2);
     expect(groundHeight(L, 8, (L.stepsZ + L.frontZ) / 2)).toBe(0); // cạnh bậc là mặt đất
     expect(groundHeight(L, 0, L.backZ + 1)).toBe(0);
+  });
+});
+
+describe("nextWaypoint (chạm để đi lên / xuống sân khấu)", () => {
+  const L = stageLayout(MIN_ROWS);
+  /** Đi theo waypoint từng bước nhỏ, kẹp như client; trả về điểm cuối. */
+  function walk(fx: number, fz: number, tx: number, tz: number) {
+    const rects = walkRects(MIN_ROWS);
+    let x = fx, z = fz;
+    for (let i = 0; i < 2000; i++) {
+      const w = nextWaypoint(MIN_ROWS, x, z, tx, tz);
+      const d = Math.hypot(w.x - x, w.z - z);
+      if (d < 0.01 && w.x === tx && w.z === tz) break;
+      const k = Math.min(1, 0.07 / Math.max(d, 1e-6));
+      ({ x, z } = clampWalk(rects, x + (w.x - x) * k, z + (w.z - z) * k));
+    }
+    return { x, z };
+  }
+  it("cùng tầng → đi thẳng tới đích", () => {
+    expect(nextWaypoint(MIN_ROWS, 0, 10, 12, L.z0 + 4)).toEqual({ x: 12, z: L.z0 + 4 });
+    expect(nextWaypoint(MIN_ROWS, -8, L.frontZ + 2, 8, L.frontZ + 6)).toEqual({ x: 8, z: L.frontZ + 6 });
+  });
+  it("từ sân trước lên sàn (kể cả đứng lệch sang bên) và từ sàn xuống sân trước: tới được đích qua bậc", () => {
+    const up = walk(10, L.z0 + 3, 8, L.frontZ + 4);
+    expect(up.x).toBeCloseTo(8, 1); expect(up.z).toBeCloseTo(L.frontZ + 4, 1);
+    const down = walk(-9, L.frontZ + 5, -12, L.z0 + 2);
+    expect(down.x).toBeCloseTo(-12, 1); expect(down.z).toBeCloseTo(L.z0 + 2, 1);
+  });
+});
+
+describe("stageCameraClip", () => {
+  const L = stageLayout(MIN_ROWS);
+  it("camera sau lưng người đứng trên sàn không chui qua màn hình; ở nơi khác không đổi", () => {
+    const pz = L.screenZ - 3, cz = pz + 7.5;
+    const t = stageCameraClip(L, 0, pz, 0, cz);
+    expect(pz + (cz - pz) * t).toBeCloseTo(L.screenZ - 0.5);
+    expect(stageCameraClip(L, 0, L.z0 + 2, 0, L.z0 - 5)).toBe(1); // khán giả, camera phía sau (z nhỏ hơn)
+    expect(stageCameraClip(L, 0, 10, 0, 17)).toBe(1); // giữa chợ
   });
 });

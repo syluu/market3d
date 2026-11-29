@@ -184,6 +184,9 @@ img.broken { visibility: hidden; }
 /* Nút ngồi vào / đứng dậy khỏi sạp (chỉ người bán, khi đứng gần quầy sạp mình hoặc đang ngồi) */
 .seat-btn { position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 6; padding: 10px 18px; border: 0; border-radius: 999px; background: #3aa0ff; color: #fff; font: 600 15px "Be Vietnam Pro", system-ui, sans-serif; box-shadow: 0 4px 14px rgba(0, 0, 0, .18); cursor: pointer; }
 body.customizing .seat-btn { display: none; }
+.music-hint { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); z-index: 6; padding: 8px 16px; border: 1px solid rgba(255, 95, 210, 0.6); border-radius: 999px; background: rgba(22, 24, 28, 0.88); color: #fff; font: 500 14px "Be Vietnam Pro", system-ui, sans-serif; cursor: pointer; animation: pulse-hint 2s ease-in-out infinite; }
+@keyframes pulse-hint { 50% { box-shadow: 0 0 0 6px rgba(255, 95, 210, 0.18); } }
+@media (prefers-reduced-motion: reduce) { .music-hint { animation: none; } }
 
 /* ---- Modal mua hàng ---- */
 .modal-back { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.45); display: flex; align-items: center; justify-content: center; padding: 16px; }

@@ -34,6 +34,7 @@
 
   <div class="where"><small>Bạn đang ở</small><b id="where">Đầu dãy</b></div>
   <button type="button" class="seat-btn hidden" id="seatBtn">Ngồi vào sạp (E)</button>
+  <button type="button" class="music-hint hidden" id="musicHint">🎵 Bấm để nghe nhạc sân khấu</button>
 
   <aside class="perf" id="perf">
     <div class="perf-head">Độ mượt <button id="perfToggle" type="button" aria-label="Thu gọn">–</button></div>
@@ -51,6 +52,7 @@
 
   <form class="chat" id="chatForm" autocomplete="off">
     <input id="chatInput" maxlength="120" placeholder="Nói với người đứng gần (Enter)" />
+    <button type="button" class="emote-btn hidden" id="muteBtn" aria-pressed="false" title="Tắt tiếng nhạc sân khấu">🔊</button>
     <button type="button" class="emote-btn" id="emoteBtn" aria-label="Động tác" aria-expanded="false" aria-controls="emoteMenu" title="Động tác (phím 1–8)">😀</button>
     <div class="emote-menu hidden" id="emoteMenu" role="menu" aria-label="Động tác"></div>
   </form>

@@ -152,6 +152,8 @@ export interface MarketScene {
   root: THREE.Group;
   /** Hộp va chạm (bảng menu + món trên quầy) của từng sạp có người thuê, để chọn bằng chuột/chạm. */
   pickables: StallPicks[];
+  /** Đèn chung của cảnh (applyShowLight làm tối khi sân khấu có nhạc). */
+  lights: { hemi: THREE.HemisphereLight; sun: THREE.DirectionalLight };
 }
 
 export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise<MarketScene> {
@@ -344,18 +346,36 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
   add(instanced(new THREE.IcosahedronGeometry(1, 0), lambert(0x58b56d), crowns), true);
 
   // Cổng chào ở lối vào: client/src/gate.ts (dựng riêng theo catalog.settings, không nằm trong root).
-  // Cuối chợ (sau marketEndZ) để trống cho sân khấu: shared/config.ts stageZone().
+  // Cuối chợ (sau marketEndZ) là sân khấu: client/src/stage.ts (dựng riêng theo số hàng, không nằm trong root).
 
   // ---- Ánh sáng (không bóng đổ realtime) ----
-  root.add(new THREE.HemisphereLight(0xffffff, 0xb7c0c8, 2.2));
+  const hemi = new THREE.HemisphereLight(0xffffff, 0xb7c0c8, 2.2);
+  root.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff3e0, 1.6);
   sun.position.set(-20, 30, -10);
   root.add(sun);
 
-  scene.background = new THREE.Color(0xdfe7ee);
-  scene.fog = new THREE.Fog(0xdfe7ee, 45, 115);
+  scene.background = new THREE.Color(SKY_DAY);
+  scene.fog = new THREE.Fog(SKY_DAY, 45, 115);
 
-  return { decor, slots, root, pickables: [...picks.values()] };
+  return { decor, slots, root, pickables: [...picks.values()], lights: { hemi, sun } };
+}
+
+export const SKY_DAY = 0xdfe7ee;
+const SKY_SHOW = 0x0f1026;
+const _sky = new THREE.Color();
+const _skyDay = new THREE.Color(SKY_DAY);
+const _skyShow = new THREE.Color(SKY_SHOW);
+/**
+ * "Đêm nhạc": khi sân khấu đang bật nhạc và người chơi ở gần, trời và ánh sáng chung tối dần (k: 0 = ban ngày, 1 = tối
+ * nhất) để chùm đèn, laze, màn hình nổi lên. Chỉ đổi màu nền / sương mù và cường độ 2 đèn — không tốn thêm draw call.
+ */
+export function applyShowLight(scene: THREE.Scene, m: MarketScene, k: number): void {
+  _sky.copy(_skyDay).lerp(_skyShow, 0.9 * k);
+  if (scene.background instanceof THREE.Color) scene.background.copy(_sky);
+  if (scene.fog) scene.fog.color.copy(_sky);
+  m.lights.hemi.intensity = 2.2 * (1 - 0.68 * k);
+  m.lights.sun.intensity = 1.6 * (1 - 0.82 * k);
 }
 
 /** Gỡ cảnh chợ cũ khỏi scene và giải phóng GPU (geometry, material, texture). */

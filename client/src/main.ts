@@ -2,13 +2,19 @@ import * as THREE from "three";
 import {
   INTERP_DELAY_MS, JOIN_AUTH_REJECTED, JOIN_REPLACED, LOOK_KEYS, MSG_REPLACED, NAME_MAX_LEN, NO_STALL, POSE_SIT, POSE_STAND,
   POS_SCALE, ROOM_NAME, SEND_HZ, SERVER_PORT, WALK_SPEED,
-  boundsForRows, clamp, type ChatMsg, type CorrectMsg, type EmoteMsg, type Look,
+  type ChatMsg, type CorrectMsg, type EmoteMsg, type Look,
 } from "../../shared/config.ts";
 import { EMOTES, EMOTE_COOLDOWN_MS, emoteById, emoteFromCommand, isRestPose } from "../../shared/emotes.ts";
 import { labelDrop } from "./emotePose.ts";
-import { buildMarket, disposeMarket, nearestStall } from "./scene.ts";
+import { applyShowLight, buildMarket, disposeMarket, nearestStall } from "./scene.ts";
 import { buildGate, type Gate } from "./gate.ts";
-import { api, ApiError, getConfig, loadCatalog } from "./api.ts";
+import { api, ApiError, getConfig, loadCatalog, serverNow } from "./api.ts";
+import { clampWalk, groundHeight, nextWaypoint, stageCameraClip, walkRects } from "../../shared/stage.ts";
+import type { PublicSettings } from "../../shared/settings.ts";
+import { buildStage, type Stage } from "./stage.ts";
+import { SlideshowContent, StageScreen } from "./stageScreen.ts";
+import { StageAudio } from "./stageMusic.ts";
+import { beatAt, newBeatState } from "./stageSync.ts";
 import { accessToken, authEnabled, initAuth, onAuthChange, signInWithGoogle, signOut } from "./auth.ts";
 import type { Catalog, MeView, StallDetail } from "../../shared/catalog.ts";
 import { AvatarSystem, type Avatar } from "./avatars.ts";
@@ -75,6 +81,7 @@ const applyQuality = () => {
   renderer.setPixelRatio(Math.min(devicePixelRatio, quality === "high" ? 1.5 : 0.85));
   for (const o of market.decor) o.visible = quality === "high";
   gate?.setQuality(quality);
+  stage?.setQuality(quality);
   $("qBtn").textContent = quality === "high" ? "Cao" : "Thấp";
 };
 renderer.setSize(innerWidth, innerHeight);
@@ -87,13 +94,53 @@ let catalog = await loadCatalog();
 /** Phần catalog dựng chợ (sạp, số hàng) và phần cài đặt (cổng…) so riêng: đổi chủ đề cổng không dựng lại chợ. */
 const marketKey = (c: Catalog) => JSON.stringify({ rows: c.rows, stalls: c.stalls });
 let catalogJson = marketKey(catalog);
-let settingsJson = JSON.stringify(catalog.settings);
-let bounds = boundsForRows(catalog.rows);
+/** Cổng chỉ dựng lại khi chủ đề / chữ cổng đổi (bật nhạc, đổi slide không đụng tới cổng). */
+const gateKey = (s: PublicSettings) => JSON.stringify([s.gateTheme, s.gateTitle]);
+const slidesKey = (s: PublicSettings) => JSON.stringify([s.stageSlides, s.stageSlideSeconds, s.gateTitle]);
+let gateJson = gateKey(catalog.settings);
+let slidesJson = slidesKey(catalog.settings);
+/** Vùng đi = lối đi chợ + sân trước + bậc + sàn sân khấu (shared/stage.ts), như server. */
+let walk = walkRects(catalog.rows);
 let market = await buildMarket(scene, catalog);
 /** Cổng chào ở lối vào (gate.ts): dựng lại riêng khi admin đổi chủ đề / tên cổng. buildMarket đã chờ font. */
 let gate: Gate | null = buildGate(catalog.settings, quality);
 scene.add(gate.group);
+/** Sân khấu cuối chợ (stage.ts): dựng lại khi số hàng đổi (sân khấu lùi theo cuối chợ). */
+let stage: Stage | null = buildStage(catalog.rows, quality);
+scene.add(stage.group);
+const slideshowFor = (s: PublicSettings) => new SlideshowContent(s.stageSlides, s.stageSlideSeconds, appConfig.imageBaseUrl, s.gateTitle);
+/** Màn hình LED: vẽ slide hiện tại vào canvas; chỉ khi ở gần sân khấu (stageScreen.ts). */
+const stageScreen = new StageScreen(slideshowFor(catalog.settings), Math.min(4, renderer.capabilities.getMaxAnisotropy()));
+stageScreen.setTarget((t) => stage?.setScreenTexture(t));
+const MUTE_KEY = "cho3d-stage-mute";
+let stageMuted = (() => { try { return localStorage.getItem(MUTE_KEY) === "1"; } catch { return false; } })();
+/** Nhạc sân khấu (stageMusic.ts): phát khi admin bật, to/nhỏ theo khoảng cách, đồng bộ theo giờ server. */
+const stageAudio = new StageAudio({ now: serverNow, onBlocked: (b) => $("musicHint").classList.toggle("hidden", !b) });
+stageAudio.setMuted(stageMuted);
+let musicStartMs = NaN;
+function applyMusic(s: PublicSettings) {
+  stageAudio.setMusic(s.stageMusic);
+  musicStartMs = s.stageMusic.playing && s.stageMusic.startedAt ? Date.parse(s.stageMusic.startedAt) : NaN;
+  $("muteBtn").classList.toggle("hidden", !Number.isFinite(musicStartMs));
+  renderMuteBtn();
+}
+function renderMuteBtn() {
+  $("muteBtn").textContent = stageMuted ? "🔇" : "🔊";
+  $("muteBtn").title = stageMuted ? "Bật tiếng nhạc sân khấu" : "Tắt tiếng nhạc sân khấu";
+  $("muteBtn").setAttribute("aria-pressed", String(stageMuted));
+}
+$("muteBtn").addEventListener("click", () => {
+  stageMuted = !stageMuted;
+  try { localStorage.setItem(MUTE_KEY, stageMuted ? "1" : "0"); } catch { /* chế độ riêng tư */ }
+  stageAudio.setMuted(stageMuted);
+  renderMuteBtn();
+});
+$("musicHint").addEventListener("click", () => stageAudio.resume());
+applyMusic(catalog.settings);
+const beatState = newBeatState();
 const avatars = new AvatarSystem(scene);
+avatars.groundAt = (x, z) => (stage ? groundHeight(stage.layout, x, z) : 0);
+const groundAt = (x: number, z: number) => (stage ? groundHeight(stage.layout, x, z) : 0);
 const labels = new NameLabels(scene);
 const bubbles = new ChatBubbles(scene);
 const sellerSeats = new SellerSeats(avatars);
@@ -133,27 +180,41 @@ function scheduleCatalogReload() {
 let catalogChain: Promise<void> = Promise.resolve();
 async function reloadCatalog() {
   const next = await loadCatalog();
-  const sjson = JSON.stringify(next.settings);
-  if (sjson !== settingsJson) {
-    // Chỉ dựng lại cổng; chợ giữ nguyên.
-    gate?.dispose();
-    gate = buildGate(next.settings, quality);
-    scene.add(gate.group);
-    settingsJson = sjson;
+  if (JSON.stringify(next.settings) !== JSON.stringify(catalog.settings)) {
+    // Đổi cài đặt: chỉ dựng lại phần liên quan (cổng / nội dung màn hình / nhạc); chợ giữ nguyên.
+    if (gateKey(next.settings) !== gateJson) {
+      gate?.dispose();
+      gate = buildGate(next.settings, quality);
+      scene.add(gate.group);
+      gateJson = gateKey(next.settings);
+    }
+    if (slidesKey(next.settings) !== slidesJson) {
+      stageScreen.setContent(slideshowFor(next.settings));
+      slidesJson = slidesKey(next.settings);
+    }
+    applyMusic(next.settings);
     catalog = { ...catalog, settings: next.settings };
   }
   const json = marketKey(next);
   if (json === catalogJson) return;
   const old = market;
   market = await buildMarket(scene, next);
+  if (!stage || stage.rows !== next.rows) {
+    // Chợ dài ra / ngắn lại: sân khấu lùi theo cuối chợ.
+    stage?.dispose();
+    stage = buildStage(next.rows, quality);
+    scene.add(stage.group);
+    stageScreen.setTarget((t) => stage?.setScreenTexture(t));
+  }
   banners.setSlots(market.slots); // banner đổi ảnh / bị gỡ → gỡ ngay; banner không đổi → giữ nguyên
   cards.setSlots(market.slots, appConfig.imageBaseUrl);
   disposeMarket(scene, old);
+  showDirty = true;
   catalog = next;
   catalogJson = json;
   stallCache.prune(next.stalls); // sạp đổi version hoặc bị gỡ → lần bấm sau tải lại
   forgetHover();
-  bounds = boundsForRows(next.rows);
+  walk = walkRects(next.rows);
   applyQuality();
   lastWhere = "";
 }
@@ -756,6 +817,7 @@ let moveTarget: { x: number; z: number } | null = null;
 let drag: { x: number; y: number; moved: number } | null = null;
 const raycaster = new THREE.Raycaster();
 const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const deckPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const canvas = renderer.domElement;
 
 /** Zoom đích (cuộn / chụm đặt) và zoom đang dùng (tiến dần tới đích mỗi khung hình). Nhớ qua các lần vào chợ. */
@@ -825,8 +887,11 @@ canvas.addEventListener("pointerup", (e) => {
     else {
       const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
       raycaster.setFromCamera(ndc, camera);
-      const hit = raycaster.ray.intersectPlane(groundPlane, new THREE.Vector3());
-      if (hit) moveTarget = { x: clamp(hit.x, bounds.minX, bounds.maxX), z: clamp(hit.z, bounds.minZ, bounds.maxZ) };
+      let hit = raycaster.ray.intersectPlane(groundPlane, new THREE.Vector3());
+      // Chạm lên sàn sân khấu: tính lại giao điểm ở độ cao mặt sàn.
+      const h = hit ? groundAt(hit.x, hit.z) : 0;
+      if (hit && h > 0) hit = raycaster.ray.intersectPlane(deckPlane.set(deckPlane.normal, -h), new THREE.Vector3()) ?? hit;
+      if (hit) moveTarget = clampWalk(walk, hit.x, hit.z);
     }
   }
   drag = null;
@@ -907,7 +972,7 @@ const perf = { fps: 0, frameP95: 0, drawCalls: 0, triangles: 0, ping: NaN, playe
   stallIdAt: (code: string) => market.slots.find((s) => s.code === code)?.stall?.id ?? null,
   /** Đi tới điểm (x, z) như khi chạm mặt đất. */
   goTo: (x: number, z: number) => {
-    moveTarget = { x: clamp(x, bounds.minX, bounds.maxX), z: clamp(z, bounds.minZ, bounds.maxZ) };
+    moveTarget = clampWalk(walk, x, z);
   },
   /** Quay camera nhìn về điểm (x, z). */
   faceTo: (x: number, z: number) => { camYaw = Math.atan2(x - my.x, z - my.z); },
@@ -934,6 +999,12 @@ const perf = { fps: 0, frameP95: 0, drawCalls: 0, triangles: 0, ping: NaN, playe
   get seatButton() { return seatBtnState; },
   sit: () => requestSeat("sit"),
   stand: () => requestSeat("stand"),
+  /** Sân khấu: số mesh / tam giác, màn hình (đã vẽ lại mấy lần, ảnh đang giữ), nhạc (đang phát, CORS, bị chặn). */
+  get stage() {
+    return stage && { ...stage.stats, layout: stage.layout, screen: { ...stageScreen.stats }, audio: { ...stageAudio.stats, playing: stageAudio.playing } };
+  },
+  /** Chỉ để đo: ẩn hẳn sân khấu (so draw call / tam giác có và không có sân khấu). */
+  set stageHidden(v: boolean) { stageHiddenForTest = v; },
   /** Cổng chào: chủ đề, số mesh / tam giác / hạt. */
   get gate() { return gate && { theme: gate.theme, title: gate.title, ...gate.stats }; },
   /** Camera tự do cho chụp màn hình: { pos: [x, y, z], look: [x, y, z] }; null = camera đi theo như thường. */
@@ -987,6 +1058,11 @@ let last = performance.now();
 let lastWhere = "";
 /** Tâm nhãn của người đang ngồi trong sạp ở khung hình này (key → y), để đặt bong bóng chat ngay trên. */
 const seatedY = new Map<string, number>();
+/** Độ cao mặt đất dưới chân mình (đã làm mượt): camera nâng theo khi lên sân khấu. */
+let camLift = 0;
+/** Mức "đêm nhạc" hiện tại (0 = ban ngày) và cờ áp lại sau khi dựng lại chợ (đèn mới). */
+let showK = 0, showDirty = false;
+let stageHiddenForTest = false;
 
 function frame(now: number) {
   const dt = Math.min((now - last) / 1000, 0.1);
@@ -1019,13 +1095,17 @@ function frame(now: number) {
       vx = ((fx * iz + fz * ix) / len) * WALK_SPEED;
       vz = ((fz * iz - fx * ix) / len) * WALK_SPEED;
     } else if (moveTarget) {
-      const dx = moveTarget.x - my.x, dz = moveTarget.z - my.z;
+      // Đích trên sân khấu mà đang ở dưới (hoặc ngược lại): đi qua bậc (nextWaypoint).
+      const w = nextWaypoint(catalog.rows, my.x, my.z, moveTarget.x, moveTarget.z);
+      const dx = w.x - my.x, dz = w.z - my.z;
       const d = Math.hypot(dx, dz);
-      if (d < 0.1) moveTarget = null;
-      else { const sp = Math.min(WALK_SPEED, d / dt); vx = (dx / d) * sp; vz = (dz / d) * sp; }
+      if (d < 0.1 && w.x === moveTarget.x && w.z === moveTarget.z) moveTarget = null;
+      else if (d > 1e-4) { const sp = Math.min(WALK_SPEED, d / dt); vx = (dx / d) * sp; vz = (dz / d) * sp; }
     }
-    my.x = clamp(my.x + vx * dt, bounds.minX, bounds.maxX);
-    my.z = clamp(my.z + vz * dt, bounds.minZ, bounds.maxZ);
+    if (vx || vz) {
+      const c = clampWalk(walk, my.x + vx * dt, my.z + vz * dt);
+      my.x = c.x; my.z = c.z;
+    }
     avatars.moveTo(me, my.x, my.z, dt);
 
     if (room && now - lastSent.t >= 1000 / SEND_HZ && (my.x !== lastSent.x || my.z !== lastSent.z)) {
@@ -1051,7 +1131,8 @@ function frame(now: number) {
     else avatars.moveTo(r.avatar, x, z, dt);
   }
 
-  // 3) Camera đi theo phía sau
+  // 3) Camera đi theo phía sau (nâng theo sàn / bậc sân khấu, mượt)
+  camLift += (groundAt(my.x, my.z) - camLift) * (1 - Math.exp(-10 * dt));
   if (freeCam) {
     camera.position.set(...freeCam.pos);
     camera.lookAt(lookAt.set(...freeCam.look));
@@ -1062,9 +1143,9 @@ function frame(now: number) {
     const d = narrow ? 4.4 : 3.6;
     const side = narrow ? 0 : 0.9; // dịch điểm nhìn sang phải → nhân vật lệch trái màn hình
     const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
-    camPos.set(my.x - fx * d, 1.7, my.z - fz * d);
+    camPos.set(my.x - fx * d, 1.7 + camLift, my.z - fz * d);
     camera.position.lerp(camPos, 1 - Math.exp(-6 * dt));
-    lookAt.set(my.x - fz * side, narrow ? 0.35 : 1.0, my.z + fx * side);
+    lookAt.set(my.x - fz * side, (narrow ? 0.35 : 1.0) + camLift, my.z + fx * side);
     camera.lookAt(lookAt);
   } else {
     // Đứng hay ngồi trong sạp đều dùng camera đi theo này: kéo để xoay quanh nhân vật, cuộn để zoom.
@@ -1073,9 +1154,11 @@ function frame(now: number) {
     const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
     // Không để camera xuyên lên trên mái sạp (ngồi trong sạp xoay ngang, hoặc đứng sát mép quay chéo ra ngoài).
     const c = clipCameraToRoofs(my.x, CAM_PIVOT_Y, my.z, my.x - fx * cam.back, cam.height, my.z - fz * cam.back);
-    const target = camPos.set(c.x, c.y, c.z);
+    // Đứng trên sân khấu quay ra khán giả: không để camera chui ra sau màn hình.
+    const k = stage ? stageCameraClip(stage.layout, my.x, my.z, c.x, c.z) : 1;
+    const target = camPos.set(my.x + (c.x - my.x) * k, CAM_PIVOT_Y + (c.y - CAM_PIVOT_Y) * k + camLift, my.z + (c.z - my.z) * k);
     camera.position.lerp(target, 1 - Math.exp(-8 * dt));
-    lookAt.set(my.x + fx * 3, 1.3, my.z + fz * 3);
+    lookAt.set(my.x + fx * 3, 1.3 + camLift, my.z + fz * 3);
     camera.lookAt(lookAt);
   }
 
@@ -1085,12 +1168,12 @@ function frame(now: number) {
   if (now - lastSeatTick > 250) { lastSeatTick = now; seatTick(now); }
   const people: LabelEntry[] = [];
   if (me && !customizing) {
-    people.push({ key: myKey, name: sellerLabel(myName, myStall >= 0, sitting), x: me.x, z: me.z, dist: 0, self: true, y: sitting ? SEATED_LABEL_Y : undefined, drop: labelDrop(me.pose) });
+    people.push({ key: myKey, name: sellerLabel(myName, myStall >= 0, sitting), x: me.x, z: me.z, dist: 0, self: true, y: sitting ? SEATED_LABEL_Y : undefined, drop: labelDrop(me.pose), lift: groundAt(me.x, me.z) });
   }
   for (const r of remotes.values()) {
     people.push({
       key: r.key, name: sellerLabel(r.name, (r.state.stall ?? NO_STALL) >= 0, r.avatar.pose === POSE_SIT), x: r.avatar.x, z: r.avatar.z, dist: r.avatar.dist,
-      y: r.avatar.pose === POSE_SIT ? SEATED_LABEL_Y : undefined, drop: labelDrop(r.avatar.pose),
+      y: r.avatar.pose === POSE_SIT ? SEATED_LABEL_Y : undefined, drop: labelDrop(r.avatar.pose), lift: groundAt(r.avatar.x, r.avatar.z),
     });
   }
   people.push(...sellerSeats.labelEntries(my.x, my.z));
@@ -1106,16 +1189,37 @@ function frame(now: number) {
   // Bong bóng chat ngay trên nhãn tên (người ngồi: trên nhãn đã đặt tránh biển), vẽ đè lên sạp.
   bubbles.update(now, (key) => {
     const a = key === myKey ? me : remotes.get(key)?.avatar;
-    return a ? { x: a.x, z: a.z, labelY: seatedY.get(key) ?? LABEL_Y - labelDrop(a.pose) } : null;
+    return a ? { x: a.x, z: a.z, labelY: seatedY.get(key) ?? LABEL_Y - labelDrop(a.pose) + groundAt(a.x, a.z) } : null;
   });
 
   const st = nearestStall(market.slots, my.x, my.z);
-  const where = `Gần ${st.name.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase())} (${st.code})`;
+  const where = stage && my.z > stage.layout.z0
+    ? (groundAt(my.x, my.z) > 0 ? "Trên sân khấu" : "Trước sân khấu")
+    : `Gần ${st.name.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase())} (${st.code})`;
   if (where !== lastWhere) { $("where").textContent = where; lastWhere = where; }
 
   banners.update(my.x, my.z);
   cards.update(my.x, my.z);
   gate?.update(now / 1000);
+  // Sân khấu: nhịp hiệu ứng theo giờ server (mọi người cùng nhịp); có WebAudio (link có CORS) thì bass thật làm kick.
+  if (stage) {
+    const sNow = serverNow();
+    let beat = null;
+    if (Number.isFinite(musicStartMs)) {
+      beat = beatAt(sNow - musicStartMs, beatState);
+      const lvl = stageAudio.level();
+      if (lvl !== null) beat.kick = Math.max(beat.kick * 0.4, Math.min(1, lvl * 1.3));
+    }
+    stage.update(now / 1000, camera.position, beat);
+    if (stageHiddenForTest) stage.group.visible = false;
+    const sd = Math.hypot(my.x - stage.layout.center.x, my.z - stage.layout.center.z);
+    // "Đêm nhạc": có nhạc và đứng gần sân khấu (≤ 40 m tối nhất, ≥ 70 m ban ngày) → trời tối dần trong ~1 s.
+    const showTarget = beat ? Math.min(1, Math.max(0, (70 - Math.hypot(camera.position.x, camera.position.z - stage.layout.center.z)) / 30)) : 0;
+    const nextShow = showK + (showTarget - showK) * (1 - Math.exp(-2.5 * dt));
+    if (Math.abs(nextShow - showK) > 1e-4 || showDirty) { showK = nextShow; showDirty = false; applyShowLight(scene, market, showK); }
+    stageScreen.update(sNow, sd);
+    stageAudio.update(sd);
+  }
   updateHover();
   renderer.render(scene, camera);
   updateHud(now);

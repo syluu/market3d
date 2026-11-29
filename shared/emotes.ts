@@ -77,8 +77,8 @@ export const emoteById = (id: unknown): Emote | undefined =>
 export const isRestPose = (pose: number) => pose === POSE_GROUND || pose === POSE_LIE || pose === POSE_DANCE;
 
 /**
- * Nhịp nhảy chung: mọi người tính bài nhảy theo giờ server (không theo lúc bấm), nên ai đang nhảy
- * cũng cùng phách và đổi động tác cùng lúc. Bài nhảy dài DANCE_BAR_BEATS nhịp rồi lặp lại.
+ * Nhịp nhảy: mỗi người nhảy tính từ mốc riêng (Player.dance, giờ server). Chọn "nhảy cùng" ai đó thì lấy
+ * mốc của họ nên cùng phách, cùng đổi động tác. Bài nhảy dài DANCE_BAR_BEATS nhịp rồi lặp lại.
  */
 export const DANCE_BPM = 120;
 export const DANCE_BAR_BEATS = 8;

@@ -3,7 +3,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
   CLOTH_COLORS, HAIR_COLORS, HAIR_STYLES, POSE_SIT, POSE_STAND, SHOE_COLORS, SKIN_COLORS, WALK_SPEED, type Look,
 } from "../../shared/config.ts";
-import { emoteById } from "../../shared/emotes.ts";
+import { DANCE_BPM, emoteById } from "../../shared/emotes.ts";
 import { bodyPose, newBodyPose } from "./emotePose.ts";
 
 /**
@@ -61,6 +61,8 @@ export interface Avatar {
   /** Động tác ngắn đang diễn (0 = không) và số giây đã diễn. */
   emote: number;
   emoteT: number;
+  /** Mốc nhịp nhảy (giờ server, ms) = Player.dance; cùng mốc thì nhảy cùng phách. */
+  danceAt: number;
 }
 
 const _m = new THREE.Matrix4();
@@ -147,8 +149,8 @@ export class AvatarSystem {
   private thighs: Part; private shins: Part; private shoes: Part;
   private bag: Part; private shadow: Part;
   readonly all: Avatar[] = [];
-  /** Nhịp nhảy chung (số phách theo giờ server), main.ts đặt mỗi khung hình qua update(). */
-  private beat = 0;
+  /** Giờ server ước lượng (ms), main.ts đặt mỗi khung hình qua update(); nhịp nhảy tính từ đây. */
+  private serverNow = 0;
 
   constructor(scene: THREE.Scene) {
     const flat = (color: number) => new THREE.MeshLambertMaterial({ color, flatShading: true });
@@ -224,7 +226,7 @@ export class AvatarSystem {
   add(x: number, z: number, look: Look): Avatar {
     const slot = this.free.length ? this.free.pop()! : this.used++;
     if (slot >= CAPACITY) throw new Error("Vượt quá số nhân vật tối đa");
-    const a: Avatar = { slot, x, z, yaw: 0, speed: 0, phase: Math.random() * 6, look: { ...look }, grow: 0, dist: 0, initialized: false, pose: POSE_STAND, emote: 0, emoteT: 0 };
+    const a: Avatar = { slot, x, z, yaw: 0, speed: 0, phase: Math.random() * 6, look: { ...look }, grow: 0, dist: 0, initialized: false, pose: POSE_STAND, emote: 0, emoteT: 0, danceAt: 0 };
     for (const p of this.parts) p.mesh.count = this.used * p.perAvatar;
     this.applyLook(a);
     this.all.push(a);
@@ -268,8 +270,8 @@ export class AvatarSystem {
     a.x = x; a.z = z;
   }
 
-  update(dt: number, cx: number, cz: number, beat = 0) {
-    this.beat = beat;
+  update(dt: number, cx: number, cz: number, serverNow = 0) {
+    this.serverNow = serverNow;
     this.frame++;
     for (const a of this.all) {
       a.dist = Math.hypot(a.x - cx, a.z - cz);
@@ -322,7 +324,8 @@ export class AvatarSystem {
 
   private writeAvatar(a: Avatar, far: boolean) {
     const walk = far ? 0 : Math.min(a.speed / WALK_SPEED, 1);
-    const o = bodyPose(_pose, a.pose, a.emote, a.emoteT, walk, a.phase, this.beat);
+    const beat = (Math.max(0, this.serverNow - a.danceAt) / 60000) * DANCE_BPM;
+    const o = bodyPose(_pose, a.pose, a.emote, a.emoteT, walk, a.phase, beat);
     const dress = a.look.topType === 1;
 
     // Gốc: vị trí + hướng (+ "mọc lên" khi mới vào tầm nhìn); nằm thì xoay ngửa quanh giữa người.

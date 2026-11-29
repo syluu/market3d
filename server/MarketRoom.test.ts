@@ -226,6 +226,35 @@ describe("MarketRoom: động tác", () => {
     await until(() => a.me().pose === POSE_STAND);
   });
 
+  it("nhảy một mình: mốc nhịp riêng lúc bấm; nhảy cùng: chép mốc của người kia", async () => {
+    const a = await join({ x: 0, z: 0 });
+    const b = await join({ x: 1, z: 0 });
+    const c = await join({ x: 2, z: 0 });
+    await until(() => a.me() && b.me() && c.me());
+    a.room.send("emote", EMOTE_DANCE);
+    await until(() => a.me().pose === POSE_DANCE && a.me().dance > 0);
+    await sleep(50);
+    b.room.send("emote", EMOTE_DANCE); // một mình: mốc khác a
+    await until(() => b.me().pose === POSE_DANCE);
+    expect(b.me().dance).not.toBe(a.me().dance);
+
+    await until(() => c.room.state.players.get(a.room.sessionId)?.pose === POSE_DANCE);
+    c.room.send("dance", { with: a.room.sessionId });
+    await until(() => c.me().pose === POSE_DANCE);
+    expect(c.me().dance).toBe(a.me().dance);
+  });
+
+  it("nhảy cùng người không nhảy / không tồn tại: bỏ qua", async () => {
+    const a = await join({ x: 0, z: 0 });
+    const b = await join({ x: 1, z: 0 });
+    await until(() => a.me() && b.me() && b.room.state.players.get(a.room.sessionId));
+    b.room.send("dance", { with: a.room.sessionId });
+    b.room.send("dance", { with: "không-có" });
+    b.room.send("dance", null);
+    await sleep(200);
+    expect(b.me().pose).toBe(POSE_STAND);
+  });
+
   it("pong kèm giờ server để client đồng bộ nhịp nhảy", async () => {
     const a = await join();
     await until(() => a.me());

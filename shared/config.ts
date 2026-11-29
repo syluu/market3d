@@ -148,7 +148,7 @@ export const POSE_SIT = 1;
 /** Ngồi bệt xuống đất / nằm: tư thế do động tác (shared/emotes.ts), ở đâu cũng được, đi tiếp là đứng dậy. */
 export const POSE_GROUND = 2;
 export const POSE_LIE = 3;
-/** Nhảy múa liên tục theo nhịp chung của cả chợ (emotePose.ts), đi tiếp là dừng. */
+/** Nhảy múa liên tục (emotePose.ts), nhịp tính từ Player.dance; đi tiếp là dừng. */
 export const POSE_DANCE = 4;
 /**
  * Giá trị trong MarketState.presence (không có khóa = vắng): 1 = trong chợ, đang dạo; 2 = đang ngồi ở sạp;
@@ -172,5 +172,7 @@ export interface ChatMsg { from: string; text: string }
 export interface EmoteMsg { from: string; id: number }
 /** Trả lời ping: t = mốc client gửi (performance.now), s = giờ server (Date.now) để đồng bộ nhịp nhảy. */
 export interface PongMsg { t: number; s: number }
+/** Xin nhảy cùng người `with` (sessionId đang nhảy, mình đang nhìn thấy): lấy mốc nhịp của họ. */
+export interface DanceMsg { with: string }
 /** pose có mặt khi server đặt chỗ vì ngồi/đứng; client đổi tư thế cùng lúc với vị trí. */
 export interface CorrectMsg { x: number; z: number; pose?: number }

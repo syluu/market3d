@@ -48,10 +48,13 @@ function plain(s: string): string {
   return s.replace(/[*_~`<>|]/g, " ").replace(/\s+/g, " ").trim();
 }
 
-export function orderClaimedText(o: OrderView, origin: string): string {
+/** Tên chợ admin đặt (Cài đặt → Cổng chào → Chữ trên cổng) đứng đầu mọi tin. */
+const head = (market: string) => `*${plain(market) || "Chợ 3D"}*`;
+
+export function orderClaimedText(o: OrderView, origin: string, market: string): string {
   const items = o.items.map((i) => `• ${plain(i.name)} × ${i.qty}`).join("\n");
   return [
-    `🧾 *Đơn ${o.code} cần kiểm tra chuyển khoản* — sạp ${plain(o.stall.code)} ${plain(o.stall.name)}`,
+    `🧾 ${head(market)} · *Đơn ${o.code} cần kiểm tra chuyển khoản* — sạp ${plain(o.stall.code)} ${plain(o.stall.name)}`,
     `Người mua *${plain(o.buyer.name) || o.buyer.email}* báo đã chuyển *${formatVnd(o.total)}* (nội dung: ${o.code}).`,
     items,
     o.note ? `Ghi chú: ${plain(o.note)}` : "",
@@ -61,21 +64,21 @@ export function orderClaimedText(o: OrderView, origin: string): string {
 
 export interface LotClaim { id: number; title: string; code: string; amount: number; winner: string; email: string }
 
-export function lotClaimedText(l: LotClaim, origin: string): string {
+export function lotClaimedText(l: LotClaim, origin: string, market: string): string {
   return [
-    `🔨 *Đấu giá ${l.code} cần kiểm tra chuyển khoản*`,
+    `🔨 ${head(market)} · *Đấu giá ${l.code} cần kiểm tra chuyển khoản*`,
     `Món: ${plain(l.title)}`,
     `Người thắng *${plain(l.winner) || l.email}* báo đã chuyển *${formatVnd(l.amount)}* (nội dung: ${l.code}).`,
     `Kiểm tra tài khoản công ty rồi xác nhận ở tab Đấu giá: <${origin}/admin/|Quản trị chợ>`,
   ].join("\n");
 }
 
-export function testText(where: string): string {
-  return `✅ Chợ 3D: webhook cho ${plain(where)} hoạt động. Khi người mua báo đã chuyển khoản, tin sẽ gửi vào đây.`;
+export function testText(where: string, market: string): string {
+  return `✅ ${head(market)}: webhook cho ${plain(where)} hoạt động. Khi người mua báo đã chuyển khoản, tin sẽ gửi vào đây.`;
 }
 
 /** Gửi tin thử (nút "Gửi thử"); lỗi từ Google Chat → 400 kèm lý do để người dùng sửa link. */
-export async function sendTest(url: string, where: string, fetchFn?: FetchFn): Promise<void> {
-  try { await sendChat(url, testText(where), fetchFn); }
+export async function sendTest(url: string, where: string, market: string, fetchFn?: FetchFn): Promise<void> {
+  try { await sendChat(url, testText(where, market), fetchFn); }
   catch (e) { throw new ValidationError("Gửi thử không được: " + (e as Error).message); }
 }

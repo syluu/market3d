@@ -150,9 +150,10 @@ export function adminApiRoutes(app: Application, d: AdminDeps) {
   r.post("/notify/test", adminOnly, handle(async (req, res) => {
     const p = parseChatWebhook((req.body as { webhook?: unknown } | undefined)?.webhook);
     if (!p.ok) throw new ValidationError(p.error);
-    const url = p.value ?? (await loadSettings(d.sql)).auctionWebhook;
+    const settings = await loadSettings(d.sql);
+    const url = p.value ?? settings.auctionWebhook;
     if (!url) throw new ValidationError("Chưa có link webhook");
-    await sendTest(url, "đấu giá", d.fetch);
+    await sendTest(url, "đấu giá", settings.gateTitle, d.fetch);
     res.status(204).end();
   }));
 

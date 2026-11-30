@@ -90,7 +90,7 @@ export function auctionApiRoutes(app: Application, d: AuctionDeps) {
       notifyChat(settings.auctionWebhook, lotClaimedText({
         id: r.id, title: r.title, code: r.pay_code ?? `DG${r.id}`, amount: r.final_price ?? 0,
         winner: r.winner_name ?? "", email: r.winner_email ?? "",
-      }, origin), d.fetch);
+      }, origin, settings.gateTitle), d.fetch);
     }));
   }));
 

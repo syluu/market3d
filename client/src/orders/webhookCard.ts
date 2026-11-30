@@ -75,9 +75,11 @@ export function WebhookCard(p: {
         <ol class="muted"><small>
           <li>Mở Google Chat, vào (hoặc tạo) một Space — ví dụ "Đơn sạp A01".</li>
           <li>Bấm tên Space → <b>Apps & integrations</b> (Ứng dụng và tích hợp) → <b>Webhooks</b> → <b>Add webhook</b>.</li>
-          <li>Đặt tên (vd. "Chợ 3D"), bấm Save, rồi chép link webhook dán vào ô trên.</li>
+          <li>Đặt tên (nên trùng tên chợ — đây là tên người gửi hiện trong Google Chat), bấm Save, rồi chép link webhook dán vào ô trên.</li>
           <li>Bấm <b>Gửi thử</b> để chắc chắn tin tới được Space, rồi <b>Lưu</b>.</li>
         </small></ol>
+        <p class="muted"><small>Nội dung tin luôn mở đầu bằng tên chợ (chữ trên cổng chào trong Cài đặt). Tên người gửi do Google Chat lấy
+          theo tên webhook: muốn đổi thì sửa webhook trong Space (Apps & integrations → Webhooks).</small></p>
         <p class="muted"><small>Webhook chỉ có ở tài khoản Google Workspace (email công ty / tổ chức), Gmail cá nhân không tạo được.</small></p>
       </details>
     </form>`;

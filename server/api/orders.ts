@@ -14,6 +14,7 @@ import { parseChatWebhook, type OrderNoticeMsg } from "../../shared/notify.ts";
 import type { OrderView } from "../../shared/orders.ts";
 import { notifyChat, orderClaimedText, publicOrigin, sendTest, type FetchFn } from "../notify/chat.ts";
 import { getStallWebhook, setStallWebhook } from "../notify/store.ts";
+import { loadSettings } from "../settings.ts";
 import { ValidationError } from "../validate.ts";
 
 export interface OrderDeps {
@@ -77,8 +78,8 @@ export function orderApiRoutes(app: Application, d: OrderDeps) {
     const order = await transition(d.sql, mine(req), idOf(req), "claim", { actorId: userOf(req).id });
     d.onNotice?.(notice("claimed", order));
     const origin = publicOrigin(req);
-    getStallWebhook(d.sql, order.stall.id).then(
-      (url) => notifyChat(url, orderClaimedText(order, origin), d.fetch),
+    Promise.all([getStallWebhook(d.sql, order.stall.id), loadSettings(d.sql)]).then(
+      ([url, settings]) => notifyChat(url, orderClaimedText(order, origin, settings.gateTitle), d.fetch),
       (e) => console.warn("[notify] Không đọc được webhook của sạp:", (e as Error).message),
     );
     res.json(order);
@@ -111,7 +112,7 @@ export function orderApiRoutes(app: Application, d: OrderDeps) {
     if (!r.ok) throw new ValidationError(r.error);
     const url = r.value ?? await getStallWebhook(d.sql, stallOf(req));
     if (!url) throw new ValidationError("Chưa có link webhook");
-    await sendTest(url, "sạp của bạn", d.fetch);
+    await sendTest(url, "sạp của bạn", (await loadSettings(d.sql)).gateTitle, d.fetch);
     res.status(204).end();
   }));
   seller.put("/products/:id/stock", handle(async (req, res) => {

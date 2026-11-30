@@ -10,6 +10,7 @@ import { createTestSigner, TEST_ISSUER } from "../test/jwt.ts";
 import { invalidateStockCache } from "../orders/payment.ts";
 import { BUYER, SELLER, SELLER2, seedMarket, type Market } from "../test/orders.ts";
 import type { OrderNoticeMsg } from "../../shared/notify.ts";
+import { saveSettings } from "../settings.ts";
 
 type Who = "buyer" | "seller" | "seller2";
 let db: TestDb, server: Server, base = "", m: Market;
@@ -58,6 +59,7 @@ describe("webhook Google Chat của sạp", () => {
   it("gửi thử: link trong body hoặc link đã lưu; lỗi từ Google Chat → 400", async () => {
     expect((await call("POST", "/api/seller/notify/test", "seller", {})).status).toBe(400);
     expect((await call("POST", "/api/seller/notify/test", "seller", { webhook: HOOK })).status).toBe(204);
+    expect(chat.sent[0].text).toMatch(/^✅ \*(CHỢ 3D|CHỢ NOEL)\*: webhook cho sạp của bạn/);
     await call("PUT", "/api/seller/notify", "seller", { webhook: HOOK });
     expect((await call("POST", "/api/seller/notify/test", "seller", {})).status).toBe(204);
     expect(chat.sent.map((x) => x.url)).toEqual([HOOK, HOOK]);
@@ -71,6 +73,7 @@ describe("webhook Google Chat của sạp", () => {
 describe("thông báo khi có đơn", () => {
   it("đặt đơn → notice 'new'; báo đã chuyển khoản → notice 'claimed' + đúng một tin Google Chat", async () => {
     await call("PUT", "/api/seller/notify", "seller", { webhook: HOOK });
+    await saveSettings(db.sql, { gateTitle: "CHỢ NOEL" }, null);
     const o = await (await call("POST", "/api/orders", "buyer", { stallId: m.stall1, items: [{ productId: m.tea, qty: 2 }], note: "ít *đá*" })).json();
     expect(notices).toEqual([{ kind: "new", orderId: o.id, code: o.code, stallId: m.stall1, total: 60000, buyer: "Người Mua", qty: 2 }]);
     expect(chat.sent).toEqual([]); // đơn mới chưa gửi Google Chat (chưa có tiền để kiểm tra)
@@ -81,6 +84,7 @@ describe("thông báo khi có đơn", () => {
     await vi.waitFor(() => expect(chat.sent).toHaveLength(1));
     const t = chat.sent[0].text;
     expect(t).toContain(o.code);
+    expect(t.startsWith("🧾 *CHỢ NOEL* · ")).toBe(true); // tên chợ admin đặt, không phải "Chợ 3D" cố định
     expect(t).toContain("60.000đ");
     expect(t).toContain("Trà sữa × 2");
     expect(t).toContain("Ghi chú: ít đá"); // ký tự định dạng của Google Chat bị bỏ

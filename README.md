@@ -365,13 +365,16 @@ Người bán đăng nhập Google bằng đúng email mà admin đã gán cho s
 - **Chi phí:** người ngồi tĩnh dùng chung các InstancedMesh của nhân vật (không thêm draw call). Ghế đẩu thêm 1 draw call. Bảng "đang dạo" dùng chung pool nhãn tên. Ping của trang `/seller`: 2 request/phút mỗi người bán đang mở trang, không đụng DB (chỉ kiểm tra token).
 - **Thử không cần Google:** `npm run demo:presence` (server demo, cổng 2567, không DB; `DEMO_STALLS`, `GATE_THEME`, `GATE_TITLE` và `/api/demo/set` để đổi số sạp và cổng, xem mục Cổng chào) và `npm run client`. Mở `http://localhost:5173/?name=Khach` để xem các trạng thái (bot sạp B01 ngồi/đứng/rời theo chu kỳ 15 giây; A03 luôn vắng; B03 giả như người bán đang mở `/seller`), hoặc `?name=A&devToken=demo-a` để làm người bán sạp A01. Đồ trên quầy có ảnh SVG giả (một ảnh cố ý lỗi 404 ở B01) và sạp A01 có banner, để xem thẻ ảnh, bảng menu và banner. `devToken` chỉ có tác dụng khi chạy Vite dev. Thử popup báo đơn: mở `?name=A&devToken=demo-a` rồi `curl 'http://localhost:2567/api/demo/order?kind=new'` (hoặc `kind=claimed&id=101`). Chạy song song với một server khác: `PORT=2667 npm run demo:presence` và `cd client && SERVER_PORT=2667 VITE_SERVER_URL=ws://localhost:2667 npx vite --port 5273`.
 
-### Băng rôn (ngang lối đi, trên nóc sân khấu)
+### Băng rôn (5 chỗ treo cố định)
 
-- **Admin / cộng tác viên** (tab **Thông báo** → thẻ **Băng rôn**): tối đa 6 băng rôn, mỗi cái có ảnh (tùy chọn, nên vuông), tiêu đề, dòng phụ, màu (5 bộ màu: đỏ chữ vàng, xanh dương, xanh lá, cam, trắng chữ đỏ) và chỗ treo; có ô xem trước vẽ đúng như trong chợ. Lưu trong `market_settings` (khóa `street_banners`, công khai theo catalog) → mọi người thấy sau ~1 giây.
-- **Ngang lối đi:** tấm 11.6 × 1.6 m căng giữa hai cột ngay ngoài vùng đi (x = ±6.45 m), mép dưới 5.2 m (cao hơn camera đi theo 4.4 m nên không che đường), hai mặt cùng texture nên đi vào hay đi ra đều đọc đúng chiều. Chỗ treo: đầu chợ (z = −4) rồi các khe ~1.1 m giữa hai hàng sạp; cái đầu ở đầu chợ, các cái sau rải đều tới khe cuối (`streetBannerLayout.ts`, có test); nhiều hơn số chỗ thì bỏ phần thừa.
-- **Trên nóc sân khấu:** một tấm 16 × 2.4 m (cái đầu tiên đang hiện có chỗ treo "sân khấu"), đứng trên mép trước mái, nhìn thấy từ giữa chợ.
-- **Chi phí:** mỗi băng rôn ngang 2 mesh (2 mặt) + khung cột / dây gộp 1 mesh; texture canvas 1536 × 212 (Cao) / 1024 × 141 (Thấp), ~1.7 MB GPU mỗi cái kể cả mipmap; ảnh dùng bản nhỏ `_s.webp` (băng rôn sân khấu dùng bản 1600 px). Dựng lại khi admin đổi băng rôn, chợ đổi số hàng hoặc đổi chất lượng.
-- **Thử không cần DB:** server demo có sẵn 4 băng rôn gây quỹ; `curl 'http://localhost:2567/api/demo/set?banners=0'` để bỏ, `banners=1` để hiện lại.
+- **Admin / cộng tác viên** (tab **Thông báo** → thẻ **Băng rôn**): 5 chỗ treo, **bật / tắt từng chỗ**; mỗi chỗ có ảnh (tùy chọn, nên vuông), tiêu đề, dòng phụ, màu (đỏ chữ vàng, xanh dương, xanh lá, cam, trắng chữ đỏ) và ô xem trước đúng tỉ lệ trong chợ. Lưu trong `market_settings` (khóa `street_banners`, công khai theo catalog) → mọi người thấy sau ~1 giây.
+- **Chỗ treo** (`streetBannerLayout.ts`, có test; trái / phải tính khi đứng trong chợ nhìn về sân khấu):
+  - **Trên nóc sân khấu:** 16 × 2.4 m, đứng trên mép trước mái, nhìn thấy từ giữa chợ.
+  - **Sân trước bên trái / bên phải:** 9.6 × 2.8 m treo trên hàng cột cờ (x = ±16 m), quay vào giữa sân; bật bên nào thì cờ phướn bên đó ẩn (`Stage.setPlazaFlags`).
+  - **Trên nóc dãy sạp B (trái khi đi vào) / dãy A (phải):** dài qua 3 sạp ở giữa dãy (tối đa 19.5 m × 1.8 m), chân đứng trên mái giữa mỗi sạp, mép dưới cao hơn đỉnh banner của sạp 0.6 m nên banner sạp không che; quay vào lối đi.
+- **Dữ liệu cũ** (bản đầu dạng danh sách có băng rôn ngang lối đi): khi đọc, giữ băng rôn sân khấu, bỏ băng rôn ngang lối đi.
+- **Chi phí:** mỗi tấm 2 mesh (mặt + lưng tối), chân đỡ gộp 1 mesh; texture rộng 2048 px (Cao) / 1280 px (Thấp), cao theo tỉ lệ tấm; ảnh tấm thấp dùng bản nhỏ `_s.webp`. Dựng lại khi admin đổi băng rôn, chợ đổi số hàng hoặc đổi chất lượng.
+- **Thử không cần DB:** server demo bật sẵn đủ 5 băng rôn gây quỹ; `curl 'http://localhost:2567/api/demo/set?banners=0'` để tắt hết, `banners=1` để bật lại.
 
 ### Banner quảng cáo
 

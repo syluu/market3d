@@ -184,12 +184,14 @@ applyDonation(catalog.settings, catalog.rows);
 let streetBanners: StreetBannerView | null = null;
 let streetBannersJson = "";
 function applyStreetBanners(s: PublicSettings, rows: number) {
+  // Băng rôn sân trước treo trên hàng cột cờ: bên nào có băng rôn thì ẩn cờ bên đó (sân khấu có thể vừa dựng lại).
+  stage?.setPlazaFlags(!s.streetBanners.plazaLeft.enabled, !s.streetBanners.plazaRight.enabled);
   const key = JSON.stringify([s.streetBanners, rows, quality]);
   if (key === streetBannersJson) return;
   streetBannersJson = key;
   streetBanners?.dispose();
   streetBanners = null;
-  if (!s.streetBanners.items.some((it) => it.enabled)) return;
+  if (!Object.values(s.streetBanners).some((b) => b.enabled)) return;
   streetBanners = buildStreetBanners(s.streetBanners, rows, appConfig.imageBaseUrl, TRUSS_Y + 0.58, quality);
   scene.add(streetBanners.group);
   ambience.shadowFlags(streetBanners.group);

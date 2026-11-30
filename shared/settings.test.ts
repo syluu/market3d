@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  ANNOUNCE_MAX, COLLAB_SETTINGS, ANNOUNCE_SECONDS, ANNOUNCE_TITLE_MAX, DEFAULT_ANNOUNCEMENTS, DEFAULT_DONATION, DEFAULT_EFFECTS, DEFAULT_SETTINGS, DONATION_MESSAGE_MAX, DEFAULT_STAGE_MUSIC, EFFECT_FIELDS, GATE_THEMES, GATE_TITLE_MAX, STAGE_SLIDES_MAX, STAGE_URL_MAX,
+  ANNOUNCE_MAX, COLLAB_SETTINGS, DEFAULT_STREET_BANNERS, ANNOUNCE_SECONDS, ANNOUNCE_TITLE_MAX, DEFAULT_ANNOUNCEMENTS, DEFAULT_DONATION, DEFAULT_EFFECTS, DEFAULT_SETTINGS, DONATION_MESSAGE_MAX, DEFAULT_STAGE_MUSIC, EFFECT_FIELDS, GATE_THEMES, GATE_TITLE_MAX, STAGE_SLIDES_MAX, STAGE_URL_MAX,
   mergeTrackEdits, normalizeSettings, parseSettingsPatch, publicSettings, resolveStageMusic, stageMusicTrackProblem,
 } from "./settings.ts";
 import { STAGE_AUDIO_MAX_BYTES, STAGE_TRACKS_MAX } from "./stageAudio.ts";
@@ -287,20 +287,27 @@ describe("box thông báo (nhiều thông báo, tự chuyển)", () => {
 });
 
 describe("băng rôn", () => {
-  const ok = { id: "b1", enabled: true, place: "street", image: "", title: "  Chung tay   vì trẻ em ", text: "STK 0123", color: 2 };
-  it("chuẩn hóa chữ, mặc định place = street, color = 0", () => {
-    expect(parseSettingsPatch({ streetBanners: { items: [ok] } })).toEqual({ ok: true, value: { streetBanners: { items: [{ ...ok, title: "Chung tay vì trẻ em" }] } } });
-    const r = parseSettingsPatch({ streetBanners: { items: [{ id: "b2", title: "A" }] } });
-    expect(r.ok && r.value.streetBanners!.items[0]).toMatchObject({ place: "street", color: 0, enabled: true, image: "", text: "" });
+  const ok = { enabled: true, image: "", title: "  Chung tay   vì trẻ em ", text: "STK 0123", color: 2 };
+  it("theo chỗ treo: chuẩn hóa chữ, chỗ thiếu = tắt", () => {
+    const r = parseSettingsPatch({ streetBanners: { rowA: ok } });
+    expect(r.ok && r.value.streetBanners).toEqual({ ...DEFAULT_STREET_BANNERS, rowA: { ...ok, title: "Chung tay vì trẻ em" } });
   });
-  it("từ chối chỗ treo / màu / id lạ, quá số lượng, đang hiện mà không có chữ lẫn ảnh", () => {
-    for (const bad of [{ ...ok, place: "roof" }, { ...ok, color: 9 }, { ...ok, id: "BAD ID" }, { ...ok, title: "", image: "" }, { ...ok, image: "javascript:x" }]) {
-      expect(parseSettingsPatch({ streetBanners: { items: [bad] } }).ok).toBe(false);
+  it("từ chối chỗ treo / màu lạ, ảnh không hợp lệ, đang bật mà không có chữ lẫn ảnh", () => {
+    expect(parseSettingsPatch({ streetBanners: { roof: ok } }).ok).toBe(false);
+    for (const bad of [{ ...ok, color: 9 }, { ...ok, title: "", image: "" }, { ...ok, image: "javascript:x" }, { ...ok, extra: 1 }]) {
+      expect(parseSettingsPatch({ streetBanners: { stage: bad } }).ok).toBe(false);
     }
-    const many = Array.from({ length: 7 }, (_, i) => ({ ...ok, id: "b" + i }));
-    expect(parseSettingsPatch({ streetBanners: { items: many } }).ok).toBe(false);
-    expect(parseSettingsPatch({ streetBanners: { items: [ok, ok] } }).ok).toBe(false);
-    expect(parseSettingsPatch({ streetBanners: { items: [{ ...ok, title: "", enabled: false }] } }).ok).toBe(true);
+    expect(parseSettingsPatch({ streetBanners: { stage: { ...ok, title: "", enabled: false } } }).ok).toBe(true);
+  });
+  it("dạng cũ (danh sách): giữ băng rôn sân khấu đầu tiên, bỏ băng rôn ngang lối đi", () => {
+    const old = { items: [
+      { id: "a1", enabled: true, place: "street", image: "", title: "Ngang lối đi", text: "", color: 0 },
+      { id: "s1", enabled: true, place: "stage", image: "", title: "Sân khấu", text: "x", color: 1 },
+    ] };
+    expect(normalizeSettings({ streetBanners: old }).streetBanners).toEqual({
+      ...DEFAULT_STREET_BANNERS, stage: { enabled: true, image: "", title: "Sân khấu", text: "x", color: 1 },
+    });
+    expect(normalizeSettings({ streetBanners: { items: [] } }).streetBanners).toEqual(DEFAULT_STREET_BANNERS);
   });
   it("công khai (đi theo catalog) và cộng tác viên sửa được", () => {
     expect(publicSettings(DEFAULT_SETTINGS)).toHaveProperty("streetBanners");

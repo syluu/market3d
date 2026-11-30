@@ -187,6 +187,8 @@ export interface Stage {
   setQuality(q: "high" | "low"): void;
   /** Bật / tắt đèn sân khấu (chùm đèn, vệt sáng trên sàn, laze). */
   setLights(on: boolean): void;
+  /** Hiện / ẩn cờ phướn hai bên sân trước (x > 0 / x < 0): ẩn khi treo băng rôn bên đó. */
+  setPlazaFlags(posX: boolean, negX: boolean): void;
   readonly stats: StageStats;
   dispose(): void;
 }
@@ -204,16 +206,19 @@ export function buildStage(rows: number, quality: "high" | "low"): Stage {
   for (const s of [-1, 1]) P.box(C.plazaLine, [s * (STAGE_PLAZA_HALF_W - 0.5), 0.01, (plazaZ0 + plazaZ1) / 2], [0.25, 0.02, plazaZ1 - plazaZ0]);
   P.box(C.plazaLine, [0, 0.01, plazaZ0], [2 * STAGE_PLAZA_HALF_W - 1, 0.02, 0.25]);
   // Hai bên sân trước (ngoài vùng đi): cột cờ phướn có loa nhỏ trên đỉnh, bồn cây xen giữa.
+  // Cờ (tay đòn + lá cờ) mỗi bên là một mesh riêng: bật băng rôn sân trước bên đó thì ẩn cờ (setPlazaFlags).
   const flagColors = [0xff4fa3, 0x3f8cff, 0xffb21f];
+  const flagParts = new Map<number, Parts>([[-1, new Parts()], [1, new Parts()]]);
   for (const s of [-1, 1]) {
     const x = s * (STAGE_PLAZA_HALF_W + 1.3);
+    const FP = flagParts.get(s)!;
     [2.5, 7.5, 12.5].forEach((dz, i) => {
       const z = L.z0 + dz;
       P.box(C.metal, [x, 0.1, z], [0.6, 0.2, 0.6]);
       rod(P, [x, 0, z], [x, 7.2, z], 0.12, 0xd8dde3);
-      rod(P, [x, 6.4, z], [x - s * 1.1, 6.4, z], 0.06, 0xd8dde3);
-      P.box(flagColors[(i + (s > 0 ? 1 : 0)) % 3], [x - s * 0.6, 5.0, z], [0.03, 2.8, 1.0], [0, 0, 0]);
-      P.box(0xffffff, [x - s * 0.61, 5.6, z], [0.035, 0.18, 1.0]);
+      rod(FP, [x, 6.4, z], [x - s * 1.1, 6.4, z], 0.06, 0xd8dde3);
+      FP.box(flagColors[(i + (s > 0 ? 1 : 0)) % 3], [x - s * 0.6, 5.0, z], [0.03, 2.8, 1.0], [0, 0, 0]);
+      FP.box(0xffffff, [x - s * 0.61, 5.6, z], [0.035, 0.18, 1.0]);
       P.box(C.cab, [x, 7.45, z], [0.5, 0.5, 0.5], [0, s * 0.6, 0]);
       if (i < 2) {
         const zp = z + 2.5;
@@ -320,6 +325,12 @@ export function buildStage(rows: number, quality: "high" | "low"): Stage {
   const solidGeo = P.build()!;
   const solid = new THREE.Mesh(solidGeo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
   group.add(solid);
+  const flags = new Map<number, THREE.Mesh>();
+  for (const [s, FP] of flagParts) {
+    const m = new THREE.Mesh(FP.build()!, solid.material);
+    group.add(m);
+    flags.set(s, m);
+  }
 
   // ---- Màn hình ----
   const screenMat = new THREE.MeshBasicMaterial({ color: 0x06080c, toneMapped: false });
@@ -675,6 +686,7 @@ export function buildStage(rows: number, quality: "high" | "low"): Stage {
     },
     setQuality,
     setLights(on) { lightsOn = on; },
+    setPlazaFlags(posX, negX) { flags.get(1)!.visible = posX; flags.get(-1)!.visible = negX; },
     dispose() {
       screen.material = screenMat;
       holeMat.dispose();

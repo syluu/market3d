@@ -169,3 +169,5 @@
 
 /* Băng rôn: xem trước đúng tỉ lệ trong chợ */
 .dash .sb-preview { display: block; width: 100%; height: auto; border-radius: 6px; margin: 4px 0 8px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15); }
+.dash .sb-toggle { margin: 0; padding: 0 6px; flex: none; }
+.dash .sb-toggle input { width: 20px; height: 20px; }

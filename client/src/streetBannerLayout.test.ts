@@ -1,47 +1,68 @@
 import { describe, expect, it } from "vitest";
 import { STALL_SPACING } from "../../shared/config.ts";
-import { STALL_WIDTH } from "../../shared/seat.ts";
-import { walkRects } from "../../shared/stage.ts";
-import { slotPosition } from "../../shared/catalog.ts";
-import type { StreetBanner } from "../../shared/settings.ts";
+import { STAGE_AUDIENCE_DEPTH, STAGE_PLAZA_HALF_W, stageLayout, walkRects } from "../../shared/stage.ts";
+import { DEFAULT_STREET_BANNERS, type BannerSlot, type StreetBanners } from "../../shared/settings.ts";
+import { BANNER_H, BANNER_Y } from "./bannerLayout.ts";
 import { FOLLOW_CAM } from "./stallLayout.ts";
-import { ENTRY_Z, POLE_X, STREET_H, STREET_Y, placeStageBanner, placeStreetBanners, streetSpots } from "./streetBannerLayout.ts";
+import { ROW_MAX_W, bannerPlacements, rowSpan, stallRoofY } from "./streetBannerLayout.ts";
 
-const B = (id: string, place: "street" | "stage" = "street", enabled = true): StreetBanner =>
-  ({ id, enabled, place, image: "", title: id, text: "", color: 0 });
+const ROOF = 12.98;
+const on = (...slots: BannerSlot[]): StreetBanners => {
+  const out = { ...DEFAULT_STREET_BANNERS };
+  for (const s of slots) out[s] = { enabled: true, image: "", title: s, text: "", color: 0 };
+  return out;
+};
+const all = on("stage", "plazaLeft", "plazaRight", "rowA", "rowB");
+/** Mặt trước quay về phía nào (rotY: mặt phẳng quay quanh trục đứng, mặt trước ban đầu +z). */
+const normal = (rotY: number) => ({ x: Math.sin(rotY), z: Math.cos(rotY) });
 
-describe("băng rôn ngang lối đi", () => {
-  it("chỗ treo: đầu chợ + mỗi khe giữa hai hàng; cột nằm trong khe, không đâm vào sạp", () => {
-    const spots = streetSpots(5);
-    expect(spots).toEqual([ENTRY_Z, 3.25, 9.75, 16.25, 22.75]);
-    for (let slot = 0; slot < 10; slot++) {
-      const s = slotPosition(slot);
-      for (const z of spots) expect(Math.abs(z - s.z)).toBeGreaterThan(STALL_WIDTH / 2);
+describe("bannerPlacements", () => {
+  it("chỉ chỗ đang bật; đủ 5 chỗ khi bật hết", () => {
+    expect(bannerPlacements(DEFAULT_STREET_BANNERS, 5, ROOF)).toEqual([]);
+    expect(bannerPlacements(on("rowB"), 5, ROOF).map((p) => p.slot)).toEqual(["rowB"]);
+    expect(bannerPlacements(all, 5, ROOF).map((p) => p.slot).sort()).toEqual(["plazaLeft", "plazaRight", "rowA", "rowB", "stage"]);
+  });
+
+  it("sân khấu: trên mái, quay về phía cổng", () => {
+    const [p] = bannerPlacements(on("stage"), 5, ROOF);
+    expect(p.y - p.h / 2).toBeGreaterThan(ROOF);
+    expect(normal(p.rotY).z).toBeCloseTo(-1);
+  });
+
+  it("sân trước: ngoài vùng đi, trong chiều dài sân, quay vào giữa; trái = x > 0 (đứng nhìn về sân khấu)", () => {
+    const L = stageLayout(5);
+    for (const p of bannerPlacements(on("plazaLeft", "plazaRight"), 5, ROOF)) {
+      expect(Math.abs(p.x)).toBeGreaterThan(STAGE_PLAZA_HALF_W);
+      expect(p.z - p.w / 2).toBeGreaterThanOrEqual(L.z0);
+      expect(p.z + p.w / 2).toBeLessThanOrEqual(L.z0 + STAGE_AUDIENCE_DEPTH);
+      expect(normal(p.rotY).x * Math.sign(p.x)).toBeCloseTo(-1);
+      expect(Math.sign(p.x)).toBe(p.slot === "plazaLeft" ? 1 : -1);
     }
   });
 
-  it("cột ngoài vùng đi (không ai đi xuyên qua); mép dưới cao hơn camera đi theo", () => {
+  it("nóc dãy sạp: cao hơn banner của sạp và camera, ngoài lối đi, quay vào lối đi, dài ≤ 3 sạp, chân đứng trên mái", () => {
     const aisle = walkRects(5)[0];
-    expect(POLE_X).toBeGreaterThan(aisle.maxX);
-    expect(STREET_Y - STREET_H / 2).toBeGreaterThan(FOLLOW_CAM.height + 0.5);
+    for (const rows of [5, 8, 12]) {
+      for (const p of bannerPlacements(on("rowA", "rowB"), rows, ROOF)) {
+        expect(p.y - p.h / 2).toBeGreaterThan(BANNER_Y + BANNER_H / 2 + 0.3);
+        expect(p.y - p.h / 2).toBeGreaterThan(FOLLOW_CAM.height);
+        expect(Math.abs(p.x)).toBeGreaterThan(aisle.maxX);
+        expect(normal(p.rotY).x * Math.sign(p.x)).toBeCloseTo(-1);
+        expect(p.w).toBeLessThanOrEqual(ROW_MAX_W);
+        expect(Math.sign(p.x)).toBe(p.slot === "rowB" ? 1 : -1);
+        expect(p.legs.length).toBeGreaterThanOrEqual(2);
+        for (const l of p.legs) {
+          expect(l.z % STALL_SPACING).toBe(0); // giữa sạp (có mái), không ở khe
+          expect(Math.abs(l.z - p.z)).toBeLessThan(p.w / 2);
+          expect(l.fromY).toBeCloseTo(stallRoofY(Math.abs(p.x)));
+        }
+      }
+    }
   });
 
-  it("rải đều: cái đầu ở đầu chợ, cái cuối ở khe cuối; bỏ cái đang ẩn, cái treo sân khấu, cái thừa", () => {
-    const z = (ids: StreetBanner[], rows = 5) => placeStreetBanners({ items: ids }, rows).map((p) => [p.item.id, p.z]);
-    expect(z([B("a")])).toEqual([["a", ENTRY_Z]]);
-    expect(z([B("a"), B("b")])).toEqual([["a", ENTRY_Z], ["b", 4 * STALL_SPACING - STALL_SPACING / 2]]);
-    expect(z([B("a"), B("x", "street", false), B("s", "stage"), B("b"), B("c")]).map((p) => p[0])).toEqual(["a", "b", "c"]);
-    expect(placeStreetBanners({ items: ["a", "b", "c", "d", "e", "f"].map((i) => B(i)) }, 3)).toHaveLength(3);
-    const zs = placeStreetBanners({ items: ["a", "b", "c"].map((i) => B(i)) }, 9).map((p) => p.z);
-    expect(new Set(zs).size).toBe(3);
-  });
-});
-
-describe("băng rôn sân khấu", () => {
-  it("chỉ cái đầu tiên đang hiện, nằm trên mái", () => {
-    expect(placeStageBanner({ items: [B("a")] }, 5, 13)).toBeNull();
-    const p = placeStageBanner({ items: [B("s", "stage", false), B("t", "stage"), B("u", "stage")] }, 5, 13)!;
-    expect(p.item.id).toBe("t");
-    expect(p.y).toBeGreaterThan(13);
+  it("đoạn dãy sạp ở giữa chợ, chợ ngắn vẫn có độ dài dương", () => {
+    expect(rowSpan(5)).toEqual({ z: 13, w: ROW_MAX_W });
+    expect(rowSpan(2).w).toBeGreaterThan(0);
+    expect(rowSpan(1).w).toBeGreaterThan(0);
   });
 });

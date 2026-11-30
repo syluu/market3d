@@ -163,17 +163,21 @@ export interface Announcements {
 }
 export const DEFAULT_ANNOUNCEMENTS: Announcements = { items: [], seconds: ANNOUNCE_SECONDS.default };
 
-// ---- Băng rôn: căng ngang lối đi chợ và trên nóc sân khấu (ảnh + chữ) ----
+// ---- Băng rôn: 5 chỗ treo cố định (ảnh + chữ), admin bật / tắt từng chỗ ----
 
-export const STREET_BANNER_MAX = 6;
 export const STREET_BANNER_TITLE_MAX = 60;
 export const STREET_BANNER_TEXT_MAX = 120;
-/** Chỗ treo: "street" = căng ngang lối đi (đầu chợ rồi các khe giữa hai hàng sạp), "stage" = trên nóc sân khấu (một cái). */
-export const STREET_BANNER_PLACES = [
-  { id: "street", label: "Ngang lối đi chợ" },
+/**
+ * Chỗ treo. Trái / phải tính khi đứng trong chợ nhìn về sân khấu (đi vào): dãy B (x > 0) ở bên trái, dãy A (x < 0) bên phải.
+ */
+export const BANNER_SLOTS = [
   { id: "stage", label: "Trên nóc sân khấu" },
+  { id: "plazaLeft", label: "Sân trước sân khấu – bên trái" },
+  { id: "plazaRight", label: "Sân trước sân khấu – bên phải" },
+  { id: "rowB", label: "Trên nóc dãy sạp B (bên trái khi đi vào)" },
+  { id: "rowA", label: "Trên nóc dãy sạp A (bên phải khi đi vào)" },
 ] as const;
-export type StreetBannerPlace = (typeof STREET_BANNER_PLACES)[number]["id"];
+export type BannerSlot = (typeof BANNER_SLOTS)[number]["id"];
 /** Bảng màu nền / chữ / viền (client vẽ theo chỉ số). */
 export const STREET_BANNER_COLORS = [
   { label: "Đỏ – chữ vàng", bg: "#c4161c", fg: "#ffe14d", line: "#ffd23f" },
@@ -184,9 +188,7 @@ export const STREET_BANNER_COLORS = [
 ] as const;
 
 export interface StreetBanner {
-  id: string;
   enabled: boolean;
-  place: StreetBannerPlace;
   /** "" = không có ảnh (chỉ chữ); ảnh đã upload (`stage/{uuid}.webp`) hoặc URL http/https. */
   image: string;
   title: string;
@@ -195,8 +197,11 @@ export interface StreetBanner {
   /** Chỉ số trong STREET_BANNER_COLORS. */
   color: number;
 }
-export interface StreetBanners { items: StreetBanner[] }
-export const DEFAULT_STREET_BANNERS: StreetBanners = { items: [] };
+export type StreetBanners = Record<BannerSlot, StreetBanner>;
+export const EMPTY_BANNER: StreetBanner = { enabled: false, image: "", title: "", text: "", color: 0 };
+export const DEFAULT_STREET_BANNERS: StreetBanners = {
+  stage: EMPTY_BANNER, plazaLeft: EMPTY_BANNER, plazaRight: EMPTY_BANNER, rowB: EMPTY_BANNER, rowA: EMPTY_BANNER,
+};
 
 export interface MarketSettings {
   /** Trang trí cổng chào ở lối vào. */
@@ -550,16 +555,12 @@ function parseAnnouncements(v: unknown): ParseResult<Announcements> {
   return { ok: true, value: { items, seconds } };
 }
 
-function parseStreetBanner(v: unknown, i: number): ParseResult<StreetBanner> {
-  const what = `Băng rôn ${i + 1}`;
+function parseStreetBanner(v: unknown, what: string): ParseResult<StreetBanner> {
   if (!isObj(v)) return { ok: false, error: `${what} không hợp lệ` };
-  const bad = onlyKeys(v, ["id", "enabled", "place", "image", "title", "text", "color"], what);
+  const bad = onlyKeys(v, ["enabled", "image", "title", "text", "color"], what);
   if (bad) return { ok: false, error: bad };
-  if (typeof v.id !== "string" || !ANNOUNCE_ID_RE.test(v.id)) return { ok: false, error: `${what}: id không hợp lệ` };
-  const enabled = v.enabled ?? true;
-  if (typeof enabled !== "boolean") return { ok: false, error: `${what}: ẩn / hiện phải là true/false` };
-  const place = v.place ?? "street";
-  if (!STREET_BANNER_PLACES.some((p) => p.id === place)) return { ok: false, error: `${what}: chỗ treo không hợp lệ` };
+  const enabled = v.enabled ?? false;
+  if (typeof enabled !== "boolean") return { ok: false, error: `${what}: bật / tắt phải là true/false` };
   const image = parseImage(v.image, `${what}: ảnh`);
   if (!image.ok) return image;
   const title = parseLine(v.title ?? "", `${what}: tiêu đề`, STREET_BANNER_TITLE_MAX);
@@ -570,24 +571,33 @@ function parseStreetBanner(v: unknown, i: number): ParseResult<StreetBanner> {
   if (typeof color !== "number" || !Number.isInteger(color) || color < 0 || color >= STREET_BANNER_COLORS.length) {
     return { ok: false, error: `${what}: màu không hợp lệ` };
   }
-  if (enabled && !title.value && !image.value) return { ok: false, error: `${what}: cần tiêu đề hoặc ảnh (hoặc để ẩn)` };
-  return { ok: true, value: { id: v.id, enabled, place: place as StreetBannerPlace, image: image.value, title: title.value, text: text.value, color } };
+  if (enabled && !title.value && !image.value) return { ok: false, error: `${what}: cần tiêu đề hoặc ảnh (hoặc tắt đi)` };
+  return { ok: true, value: { enabled, image: image.value, title: title.value, text: text.value, color } };
 }
 
+/**
+ * Băng rôn theo chỗ treo; chỗ thiếu = tắt. Dạng cũ `{ items: [...] }` (danh sách có `place`): giữ cái "stage" đầu tiên,
+ * bỏ các cái ngang lối đi (chỗ treo đó đã bỏ).
+ */
 function parseStreetBanners(v: unknown): ParseResult<StreetBanners> {
-  if (!isObj(v)) return { ok: false, error: "Danh sách băng rôn không hợp lệ" };
-  const bad = onlyKeys(v, ["items"], "Danh sách băng rôn");
-  if (bad) return { ok: false, error: bad };
-  if (!Array.isArray(v.items)) return { ok: false, error: "Danh sách băng rôn phải là mảng" };
-  if (v.items.length > STREET_BANNER_MAX) return { ok: false, error: `Tối đa ${STREET_BANNER_MAX} băng rôn` };
-  const items: StreetBanner[] = [];
-  for (const [i, x] of v.items.entries()) {
-    const r = parseStreetBanner(x, i);
-    if (!r.ok) return r;
-    if (items.some((it) => it.id === r.value.id)) return { ok: false, error: `Băng rôn ${i + 1}: id bị trùng` };
-    items.push(r.value);
+  if (!isObj(v)) return { ok: false, error: "Băng rôn không hợp lệ" };
+  if (Array.isArray(v.items)) {
+    const old = v.items.find((x) => isObj(x) && x.place === "stage") as Record<string, unknown> | undefined;
+    if (!old) return { ok: true, value: DEFAULT_STREET_BANNERS };
+    const { id: _id, place: _place, ...rest } = old;
+    const r = parseStreetBanner(rest, "Băng rôn sân khấu");
+    return r.ok ? { ok: true, value: { ...DEFAULT_STREET_BANNERS, stage: r.value } } : r;
   }
-  return { ok: true, value: { items } };
+  const bad = onlyKeys(v, BANNER_SLOTS.map((x) => x.id), "Băng rôn");
+  if (bad) return { ok: false, error: bad };
+  const out = { ...DEFAULT_STREET_BANNERS };
+  for (const slot of BANNER_SLOTS) {
+    if (v[slot.id] === undefined) continue;
+    const r = parseStreetBanner(v[slot.id], `Băng rôn "${slot.label}"`);
+    if (!r.ok) return r;
+    out[slot.id] = r.value;
+  }
+  return { ok: true, value: out };
 }
 
 function parseDonation(v: unknown): ParseResult<Donation> {

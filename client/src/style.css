@@ -14,7 +14,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #dfe7ee; fon
 body { background: transparent; }
 #app, #app canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 
-.topbar { position: fixed; top: 8px; left: 8px; right: 8px; height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 14px; background: var(--panel); border-radius: 12px; backdrop-filter: blur(6px); z-index: 5; }
+.topbar { position: fixed; top: 8px; left: 8px; right: 8px; height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 14px; background: var(--panel); border-radius: 12px; backdrop-filter: blur(6px); z-index: 7; } /* trên cột phải (5) để menu tài khoản không bị đè; dưới popup sạp (8) */
 .brand { font-weight: 700; letter-spacing: 0.04em; font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 32vw; }
 .brand span { color: var(--accent); margin-left: 2px; }
 .status { font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -22,7 +22,29 @@ body { background: transparent; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); margin-right: 6px; vertical-align: 1px; }
 .dot.ok { background: var(--ok); }
 .dot.bad { background: var(--bad); }
-.avatar-badge { width: 32px; height: 32px; border-radius: 50%; background: var(--accent); display: grid; place-items: center; font-weight: 700; flex: none; }
+.avatar-badge { width: 32px; height: 32px; border-radius: 50%; background: var(--accent); display: grid; place-items: center; font-weight: 700; flex: none; border: 2px solid transparent; padding: 0; color: #fff; font-family: inherit; font-size: 15px; cursor: pointer; }
+.avatar-badge:hover, .avatar-badge[aria-expanded="true"] { border-color: #fff; }
+.avatar-badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Nút chất lượng trên thanh trên cùng (Cao / Thấp). */
+.q-btn b { font-weight: 600; }
+.q-btn.low b { color: var(--warn); }
+
+/* Menu tài khoản: bấm avatar → thả xuống (đổi tên, trang phục, đơn, quản lý sạp, admin, đăng xuất). */
+.me-wrap { position: relative; flex: none; }
+.user-menu { position: absolute; top: calc(100% + 10px); right: 0; min-width: 220px; max-width: calc(100vw - 16px); padding: 6px; display: flex; flex-direction: column; background: rgba(22, 24, 28, 0.96); border: 1px solid var(--panel-line); border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35); z-index: 9; animation: um-in 0.12s ease-out; }
+@keyframes um-in { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .user-menu { animation: none; } }
+.user-menu.hidden { display: none; }
+.um-head { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 10px; margin-bottom: 4px; border-bottom: 1px solid var(--panel-line); }
+.um-head b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.um-head small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.um-head small:empty { display: none; }
+.um-group { display: flex; flex-direction: column; }
+.user-menu button { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 8px; padding: 9px 10px; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+.user-menu button:hover:not(:disabled), .user-menu button:focus-visible { background: rgba(255, 255, 255, 0.08); outline: none; }
+.user-menu button:disabled { opacity: 0.4; cursor: default; }
+.user-menu .um-danger { margin-top: 4px; border-top: 1px solid var(--panel-line); border-radius: 0 0 8px 8px; color: var(--bad); }
 
 .where { position: fixed; top: 64px; left: 8px; background: var(--panel); border-radius: 12px; padding: 8px 14px; z-index: 5; }
 .where small { display: block; font-size: 11px; color: var(--muted); }
@@ -38,7 +60,6 @@ body { background: transparent; }
 .perf dd.mid { color: var(--warn); }
 .perf dd.bad { color: var(--bad); }
 .perf.collapsed dl { display: none; }
-#qBtn { background: rgba(255,255,255,0.1); color: var(--text); border: 1px solid var(--panel-line); border-radius: 6px; padding: 1px 8px; font: inherit; cursor: pointer; }
 
 .chat { position: fixed; left: 8px; bottom: 8px; width: min(360px, calc(100% - 16px)); z-index: 5; display: flex; gap: 6px; }
 .chat input { flex: 1; min-width: 0; width: 100%; padding: 11px 14px; border-radius: 10px; border: 1px solid var(--panel-line); background: var(--panel); color: var(--text); font: inherit; font-size: 14px; outline: none; }
@@ -127,21 +148,11 @@ body.customizing .hint, body.customizing .where { display: none; }
 .join-card .join-label { display: block; margin: 0 0 6px; color: var(--muted); font-size: 13px; }
 
 .hidden { display: none !important; }
-.user-box { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); white-space: nowrap; }
-.user-name { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
-.user-name:hover { color: var(--text); }
-/* Màn hẹp: vẫn hiện tên (rút gọn "…") để bấm đổi tên được. */
-@media (max-width: 560px) { #userName { display: inline-block; max-width: 72px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; } }
-/* Màn hẹp khi đã đăng nhập (tên + Quản lý sạp + Đăng xuất + Trang phục): ẩn logo và dòng trạng thái để các nút
-   không bị đẩy ra ngoài màn hình; còn thiếu chỗ (thêm nút Admin) thì cuộn ngang được. */
+/* Màn hẹp: ẩn dòng trạng thái, chữ "Chất lượng:" để logo + Giỏ + Cao/Thấp + avatar vừa một hàng. */
 @media (max-width: 560px) {
-  .topbar:has(#userBox:not(.hidden)) .brand, .topbar:has(#userBox:not(.hidden)) .status { display: none; }
-  .topbar:has(#userBox:not(.hidden)) { justify-content: flex-end; padding: 0 8px; }
-  .top-right { flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; gap: 4px; }
-  .top-right > * { flex: none; }
-  .user-box { gap: 4px; }
-  .topbar:has(#userBox:not(.hidden)) .outfit-btn { padding: 6px; }
-  .topbar:has(#userBox:not(.hidden)) #userName { max-width: 56px; }
+  .topbar { padding: 0 8px; }
+  .status, .q-label { display: none; }
+  .top-right { gap: 6px; }
 }
 
 /* ---- Popup sạp: menu, sản phẩm, ảnh lớn (bước 4) ---- */

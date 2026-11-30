@@ -125,7 +125,8 @@ const applyQuality = () => {
   // Máy chất lượng thấp: nhân vật hình hộp, bỏ bóng đổ và hậu kỳ.
   avatars?.setStyle(avatarStyleFor(catalog.settings));
   ambience?.setQuality(quality);
-  $("qBtn").textContent = quality === "high" ? "Cao" : "Thấp";
+  $("qText").textContent = quality === "high" ? "Cao" : "Thấp";
+  $("qBtn").classList.toggle("low", quality === "low");
 };
 renderer.setSize(innerWidth, innerHeight);
 $("app").appendChild(renderer.domElement);
@@ -528,7 +529,9 @@ async function loadMe() {
 function renderUserBox() {
   $("loginBtn").classList.toggle("hidden", !authEnabled() || meInfo !== null || meBlocked);
   $("userBox").classList.toggle("hidden", meInfo === null);
-  $("userName").textContent = meInfo?.displayName ?? "";
+  $("userName").classList.toggle("hidden", meInfo === null);
+  $("logoutBtn").classList.toggle("hidden", meInfo === null);
+  renderMenuHead();
   $("sellerLink").classList.toggle("hidden", meInfo?.stallId == null);
   $("adminLink").classList.toggle("hidden", !meInfo?.staff);
   dashboardMeChanged(meInfo); // ngăn kéo đang mở: theo quyền mới (mất quyền thì tự đóng)
@@ -565,6 +568,30 @@ async function summarizeOpenOrders() {
       : { key: "summary", tone: "new", title: `🛒 ${pending} đơn đang chờ người mua chuyển khoản`, body: "Bấm để xem đơn hàng." });
   } catch (e) { console.warn("[orders] Không tải được đơn đang mở:", e); }
 }
+
+// ---------- Menu tài khoản (bấm avatar trên thanh trên cùng) ----------
+/** Đầu menu: tên tài khoản; khách thì tên đã nhập khi vào chợ. */
+function renderMenuHead() {
+  $("menuName").textContent = meInfo?.displayName ?? (myName || "Khách");
+  $("menuEmail").textContent = meInfo?.email ?? (authEnabled() ? "Chưa đăng nhập" : "");
+}
+function setMenuOpen(open: boolean) {
+  $("userMenu").classList.toggle("hidden", !open);
+  $("meBadge").setAttribute("aria-expanded", String(open));
+  if (open) ($("userMenu").querySelector("button:not(.hidden):not(:disabled)") as HTMLButtonElement | null)?.focus();
+}
+const menuOpen = () => !$("userMenu").classList.contains("hidden");
+$("meBadge").addEventListener("click", () => setMenuOpen(!menuOpen()));
+// Chọn một mục (handler riêng của mục vẫn chạy) → đóng menu.
+$("userMenu").addEventListener("click", (e) => { if ((e.target as HTMLElement).closest("button")) setMenuOpen(false); });
+// Bấm ra ngoài / Esc → đóng.
+addEventListener("pointerdown", (e) => {
+  if (menuOpen() && !(e.target as HTMLElement).closest(".me-wrap")) setMenuOpen(false);
+}, true);
+addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && menuOpen()) { setMenuOpen(false); $("meBadge").focus(); }
+});
+renderMenuHead();
 
 /** Quản trị / quản lý sạp mở ở ngăn kéo bên phải, không rời chợ (dashboard.ts). Trang /admin/, /seller/ vẫn còn. */
 function openDash(mode: DashMode) {
@@ -803,6 +830,7 @@ async function join() {
   if (opts.x !== undefined) scheduleCatalogReload();
   myKey = room.sessionId;
   $("meBadge").textContent = name.slice(0, 1).toUpperCase();
+  renderMenuHead();
   ($("outfitBtn") as HTMLButtonElement).disabled = false;
   setConn("ok", "Đã kết nối");
 

@@ -18,15 +18,21 @@
     <div class="top-right">
       <button type="button" class="outfit-btn hidden" id="cartBtn">Giỏ (0)</button>
       <button type="button" class="outfit-btn hidden" id="loginBtn">Đăng nhập Google</button>
-      <span class="user-box hidden" id="userBox">
-        <button type="button" class="user-name" id="userName" title="Đổi tên hiển thị"></button>
-        <button type="button" class="outfit-btn" id="ordersBtn">Đơn của tôi</button>
-        <button type="button" class="outfit-btn hidden" id="sellerLink" title="Quản lý sạp ngay trong chợ">Quản lý sạp</button>
-        <button type="button" class="outfit-btn hidden" id="adminLink" title="Quản trị chợ ngay trong chợ">Admin</button>
-        <button type="button" class="outfit-btn" id="logoutBtn">Đăng xuất</button>
-      </span>
-      <button type="button" class="outfit-btn" id="outfitBtn" disabled>Trang phục</button>
-      <div class="avatar-badge" id="meBadge">?</div>
+      <button type="button" class="outfit-btn q-btn" id="qBtn" title="Chất lượng hình ảnh: Thấp mượt hơn trên máy yếu. Bấm để đổi."><span class="q-label">Chất lượng: </span><b id="qText">Cao</b></button>
+      <div class="me-wrap">
+        <button type="button" class="avatar-badge" id="meBadge" aria-haspopup="menu" aria-expanded="false" aria-controls="userMenu" title="Tài khoản">?</button>
+        <div class="user-menu hidden" id="userMenu" role="menu" aria-labelledby="meBadge">
+          <div class="um-head"><b id="menuName">Khách</b><small id="menuEmail"></small></div>
+          <button type="button" role="menuitem" class="hidden" id="userName">✏️ Đổi tên hiển thị</button>
+          <button type="button" role="menuitem" id="outfitBtn" disabled>👕 Trang phục</button>
+          <div class="um-group hidden" id="userBox">
+            <button type="button" role="menuitem" id="ordersBtn">🧾 Đơn của tôi</button>
+            <button type="button" role="menuitem" class="hidden" id="sellerLink">🏪 Quản lý sạp</button>
+            <button type="button" role="menuitem" class="hidden" id="adminLink">🛠️ Quản trị chợ</button>
+          </div>
+          <button type="button" role="menuitem" class="um-danger hidden" id="logoutBtn">↪ Đăng xuất</button>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -55,7 +61,6 @@
       <dt>Ping</dt><dd id="pPing">-</dd>
       <dt>Người hiển thị</dt><dd id="pPlayers">-</dd>
       <dt>Mạng vào</dt><dd id="pNet">-</dd>
-      <dt>Chất lượng</dt><dd><button id="qBtn" type="button">Cao</button></dd>
     </dl>
   </aside>
   </div>

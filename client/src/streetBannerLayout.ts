@@ -18,14 +18,21 @@ export interface BannerPlacement {
   rotY: number;
   /** Chân đỡ: điểm chân (x, z) và độ cao mặt đỡ (mái sạp / mái sân khấu); không có = treo trên cột sẵn có (cột cờ). */
   legs: { x: number; z: number; fromY: number }[];
+  /**
+   * Băng rôn vải (nóc dãy sạp): các cây sào buộc vải, theo thứ tự dọc băng rôn — hai đầu dựng từ mặt đất ở khe giữa hai
+   * sạp, sào giữa đứng trên mái. Vải võng giữa hai sào liền nhau. Không có = tấm cứng.
+   */
+  poles?: { x: number; z: number; fromY: number }[];
 }
 
 /** Trên nóc sân khấu: tấm lớn đứng trên mép trước mái. */
 export const STAGE_W = 16, STAGE_H = 2.4;
 /** Hai bên sân trước: treo trên hàng cột cờ (x = ±16.3, z = đầu sân + 2.5 / 7.5 / 12.5), ngay phía trong cột. */
 export const PLAZA_W = 9.6, PLAZA_H = 2.8, PLAZA_X = STAGE_PLAZA_HALF_W + 1.0, PLAZA_Y = 5.0;
-/** Trên nóc dãy sạp: dài qua 3 sạp, mép dưới cao hơn đỉnh banner của sạp (để banner sạp không che). */
+/** Trên nóc dãy sạp: băng rôn vải dài qua 3 sạp, mép dưới cao hơn đỉnh banner của sạp (để banner sạp không che). */
 export const ROW_H = 1.8, ROW_X = 7.5, ROW_MAX_W = 3 * STALL_SPACING;
+/** Vải võng ở giữa mỗi nhịp (giữa hai sào liền nhau), m. */
+export const CLOTH_SAG = 0.16;
 export const ROW_BOTTOM = STALL_BANNER_Y + STALL_BANNER_H / 2 + 0.6;
 
 /** Độ cao mái sạp ở khoảng cách |x| tới giữa lối đi (mái dốc từ mép trước lên mép sau). */
@@ -34,10 +41,14 @@ export function stallRoofY(absX: number): number {
   return ROOF_FRONT_Y + Math.min(1, Math.max(0, t)) * (ROOF_BACK_Y - ROOF_FRONT_Y);
 }
 
-/** Đoạn dãy sạp được kéo băng rôn: giữa chợ, dài tối đa 3 sạp, hai đầu ở khe giữa hai sạp. */
+/**
+ * Đoạn dãy sạp được kéo băng rôn: 3 sạp ở giữa chợ (tâm ở giữa một sạp) → hai đầu rơi đúng khe giữa hai sạp để dựng sào.
+ * Chợ ít hơn 3 hàng thì phủ hết các hàng.
+ */
 export function rowSpan(rows: number): { z: number; w: number } {
-  const w = Math.min(ROW_MAX_W, Math.max(1, rows - 1) * STALL_SPACING);
-  return { z: ((rows - 1) * STALL_SPACING) / 2, w };
+  const n = Math.min(3, Math.max(1, rows));
+  const first = Math.max(0, Math.floor((rows - n) / 2));
+  return { z: (first + (n - 1) / 2) * STALL_SPACING, w: n * STALL_SPACING };
 }
 
 export function bannerPlacements(cfg: StreetBanners, rows: number, stageRoofY: number): BannerPlacement[] {
@@ -57,13 +68,16 @@ export function bannerPlacements(cfg: StreetBanners, rows: number, stageRoofY: n
     } else {
       const s = slot === "rowB" ? 1 : -1;
       const span = rowSpan(rows);
-      const legs: BannerPlacement["legs"] = [];
-      // Chân đứng trên mái ở giữa mỗi sạp nằm trong đoạn (không đặt ở khe giữa hai sạp — ở đó không có mái).
-      for (let r = 0; r < rows; r++) {
-        const z = r * STALL_SPACING;
-        if (Math.abs(z - span.z) <= span.w / 2 - 0.5) legs.push({ x: s * ROW_X, z, fromY: stallRoofY(ROW_X) });
-      }
-      out.push({ slot, item, x: s * ROW_X, y: ROW_BOTTOM + ROW_H / 2, z: span.z, w: span.w, h: ROW_H, rotY: -s * Math.PI / 2, legs });
+      const x = s * ROW_X;
+      // Hai sào đầu ở khe giữa hai sạp (dựng từ mặt đất), sào giữa đứng trên mái sạp giữa.
+      const poles = [
+        { x, z: span.z - span.w / 2, fromY: 0 },
+        // Số sạp lẻ → giữa đoạn là giữa một sạp (có mái); chẵn → khe, dựng từ đất.
+        { x, z: span.z, fromY: Math.round(span.w / STALL_SPACING) % 2 === 1 ? stallRoofY(ROW_X) : 0 },
+        { x, z: span.z + span.w / 2, fromY: 0 },
+      ];
+      // Vải ngắn hơn khoảng giữa hai sào đầu một chút (dây buộc góc).
+      out.push({ slot, item, x, y: ROW_BOTTOM + ROW_H / 2, z: span.z, w: span.w - 0.5, h: ROW_H, rotY: -s * Math.PI / 2, legs: [], poles });
     }
   }
   return out;

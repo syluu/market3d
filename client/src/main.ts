@@ -1824,6 +1824,7 @@ function frame(now: number) {
   cards.update(my.x, my.z);
   gate?.update(now / 1000);
   altar.update(now / 1000);
+  streetBanners?.update(now / 1000); // băng rôn vải bay theo gió
   // Sân khấu: nhịp hiệu ứng theo giờ server (mọi người cùng nhịp); có WebAudio (link có CORS) thì bass thật làm kick.
   if (stage) {
     const sNow = serverNow();

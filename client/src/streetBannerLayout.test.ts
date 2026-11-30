@@ -4,7 +4,7 @@ import { STAGE_AUDIENCE_DEPTH, STAGE_PLAZA_HALF_W, stageLayout, walkRects } from
 import { DEFAULT_STREET_BANNERS, type BannerSlot, type StreetBanners } from "../../shared/settings.ts";
 import { BANNER_H, BANNER_Y } from "./bannerLayout.ts";
 import { FOLLOW_CAM } from "./stallLayout.ts";
-import { ROW_MAX_W, bannerPlacements, rowSpan, stallRoofY } from "./streetBannerLayout.ts";
+import { CLOTH_SAG, ROW_MAX_W, bannerPlacements, rowSpan, stallRoofY } from "./streetBannerLayout.ts";
 
 const ROOF = 12.98;
 const on = (...slots: BannerSlot[]): StreetBanners => {
@@ -40,28 +40,38 @@ describe("bannerPlacements", () => {
     }
   });
 
-  it("nóc dãy sạp: cao hơn banner của sạp và camera, ngoài lối đi, quay vào lối đi, dài ≤ 3 sạp, chân đứng trên mái", () => {
+  it("nóc dãy sạp (vải): cao hơn banner của sạp và camera, ngoài lối đi, quay vào lối đi, dài ≤ 3 sạp, treo trên 3 sào", () => {
     const aisle = walkRects(5)[0];
-    for (const rows of [5, 8, 12]) {
+    for (const rows of [5, 6, 8, 12]) {
       for (const p of bannerPlacements(on("rowA", "rowB"), rows, ROOF)) {
-        expect(p.y - p.h / 2).toBeGreaterThan(BANNER_Y + BANNER_H / 2 + 0.3);
-        expect(p.y - p.h / 2).toBeGreaterThan(FOLLOW_CAM.height);
+        expect(p.y - p.h / 2 - CLOTH_SAG).toBeGreaterThan(BANNER_Y + BANNER_H / 2 + 0.3);
+        expect(p.y - p.h / 2 - CLOTH_SAG).toBeGreaterThan(FOLLOW_CAM.height);
         expect(Math.abs(p.x)).toBeGreaterThan(aisle.maxX);
         expect(normal(p.rotY).x * Math.sign(p.x)).toBeCloseTo(-1);
         expect(p.w).toBeLessThanOrEqual(ROW_MAX_W);
         expect(Math.sign(p.x)).toBe(p.slot === "rowB" ? 1 : -1);
-        expect(p.legs.length).toBeGreaterThanOrEqual(2);
-        for (const l of p.legs) {
-          expect(l.z % STALL_SPACING).toBe(0); // giữa sạp (có mái), không ở khe
-          expect(Math.abs(l.z - p.z)).toBeLessThan(p.w / 2);
-          expect(l.fromY).toBeCloseTo(stallRoofY(Math.abs(p.x)));
+        const poles = p.poles!;
+        expect(poles).toHaveLength(3);
+        // Hai sào đầu ở khe giữa hai sạp (z = k·6.5 + 3.25), dựng từ đất; vải nằm giữa hai sào đầu.
+        for (const q of [poles[0], poles[2]]) {
+          expect(((q.z - STALL_SPACING / 2) / STALL_SPACING) % 1).toBeCloseTo(0);
+          expect(q.fromY).toBe(0);
         }
+        expect(poles[0].z).toBeLessThan(p.z - p.w / 2);
+        expect(poles[2].z).toBeGreaterThan(p.z + p.w / 2);
+        // Sào giữa đứng trên mái sạp giữa.
+        expect(poles[1].z % STALL_SPACING).toBe(0);
+        expect(poles[1].fromY).toBeCloseTo(stallRoofY(Math.abs(p.x)));
+        // Đoạn nằm trong chợ.
+        expect(poles[0].z).toBeGreaterThan(-STALL_SPACING / 2 - 0.01);
+        expect(poles[2].z).toBeLessThan((rows - 1) * STALL_SPACING + STALL_SPACING / 2 + 0.01);
       }
     }
   });
 
   it("đoạn dãy sạp ở giữa chợ, chợ ngắn vẫn có độ dài dương", () => {
     expect(rowSpan(5)).toEqual({ z: 13, w: ROW_MAX_W });
+    expect(rowSpan(6)).toEqual({ z: 13, w: ROW_MAX_W });
     expect(rowSpan(2).w).toBeGreaterThan(0);
     expect(rowSpan(1).w).toBeGreaterThan(0);
   });

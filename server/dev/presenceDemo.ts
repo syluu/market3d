@@ -21,6 +21,7 @@
  *   curl 'http://localhost:2567/api/demo/set?music=on&cors=0&volume=0.5'
  *   curl 'http://localhost:2567/api/demo/set?music=on&url=https%3A%2F%2Fyoutu.be%2FID'   → nhạc từ link YouTube (hoặc link .mp3 bất kỳ)
  *   curl 'http://localhost:2567/api/demo/set?music=on&track=1'  → "bài trong thư viện nhạc" (stage-audio/….wav, như file admin tải lên)
+ *   curl 'http://localhost:2567/api/demo/order?kind=new'        → popup "Đơn mới" cho chủ sạp A01 (mở ?devToken=demo-a); kind=claimed&id=101 → đơn 101 báo đã chuyển khoản
  */
 import { createServer } from "node:http";
 import { Client } from "@colyseus/sdk";
@@ -31,7 +32,7 @@ import { DEFAULT_SETTINGS, parseSettingsPatch, type MarketSettings, type StageSl
 import { apiFallbacks, publicRoutes } from "../api/public.ts";
 import { CatalogStore } from "../catalog.ts";
 import { startRoomServer } from "../test/roomServer.ts";
-import { catalogChanged, sellerPing, setRows } from "../world.ts";
+import { catalogChanged, orderNotice, sellerPing, setRows } from "../world.ts";
 
 const LOOK_A: Look = { hairStyle: 1, hairColor: 2, skin: 1, topType: 1, topColor: 10, pattern: 4, patternColor: 0, bottomType: 0, bottomColor: 8, shoeColor: 3, bag: 0, eyes: 1, blush: 1, mouth: 2, accessory: 1 };
 const LOOK_C: Look = { hairStyle: 4, hairColor: 0, skin: 3, topType: 0, topColor: 5, pattern: 1, patternColor: 0, bottomType: 1, bottomColor: 1, shoeColor: 1, bag: 0, eyes: 0, blush: 0, mouth: 0, accessory: 3 };
@@ -194,6 +195,18 @@ await startRoomServer({
       }
       await store.reload();
       res.json({ rows: store.current.catalog.rows, stalls: stalls.length, settings });
+    });
+    // Popup báo đơn cho chủ sạp đang trong chợ (tin "order"): kind=new|claimed, stall=1 (sạp A01 của demo-a).
+    let demoOrder = 100;
+    app.get("/api/demo/order", (req, res) => {
+      const q = req.query as Record<string, string | undefined>;
+      const id = q.id ? Number(q.id) : ++demoOrder;
+      const msg = {
+        kind: q.kind === "claimed" ? "claimed" as const : "new" as const, orderId: id, code: `M3D${id}`,
+        stallId: Number(q.stall ?? 1), total: Number(q.total ?? 85000), buyer: q.buyer ?? "Khách Demo", qty: Number(q.qty ?? 3),
+      };
+      orderNotice(msg);
+      res.json(msg);
     });
     publicRoutes(app, { auth: null, catalog: store, sql: null, config: { supabaseUrl: "", supabaseAnonKey: "", imageBaseUrl: "/api/" } });
     apiFallbacks(app);

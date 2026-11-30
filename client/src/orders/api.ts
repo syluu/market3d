@@ -44,6 +44,12 @@ export const sellerApi = {
   payment: async () => (await api<{ payment: PaymentInfo | null }>("/api/seller/payment")).payment,
   setPayment: async (p: PaymentInfo | null) =>
     (await api<{ payment: PaymentInfo | null }>("/api/seller/payment", { method: "PUT", body: JSON.stringify(p ?? { bank: null }) })).payment,
+  /** Webhook Google Chat của sạp (null = chưa khai). */
+  notify: async () => (await api<{ webhook: string | null }>("/api/seller/notify")).webhook,
+  setNotify: async (webhook: string | null) =>
+    (await api<{ webhook: string | null }>("/api/seller/notify", { method: "PUT", body: JSON.stringify({ webhook }) })).webhook,
+  /** Gửi tin thử tới link đang nhập (rỗng = link đã lưu). */
+  testNotify: (webhook: string) => post<void>("/api/seller/notify/test", { webhook }),
   setStock: (productId: number, stock: number) =>
     api<{ productId: number; stock: number }>(`/api/seller/products/${productId}/stock`, { method: "PUT", body: JSON.stringify({ stock }) }),
 };

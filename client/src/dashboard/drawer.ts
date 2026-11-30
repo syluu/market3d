@@ -7,6 +7,7 @@ import { configureUploads } from "../ui/upload.ts";
 import { lockUi } from "../uiLock.ts";
 import type { MeView } from "../../../shared/catalog.ts";
 import type { DashMode } from "../dashboard.ts";
+import { ORDERS_REFRESH } from "../../../shared/notify.ts";
 import "../admin/panel.css";
 import "./drawer.css";
 
@@ -20,7 +21,7 @@ import "./drawer.css";
 let host: HTMLDivElement | null = null;
 let unlock: (() => void) | null = null;
 let onKey: ((e: KeyboardEvent) => void) | null = null;
-let current: { mode: DashMode; me: MeView; imageBase: string } | null = null;
+let current: { mode: DashMode; me: MeView; imageBase: string; focus: number } | null = null;
 const baseTitle = document.title;
 
 export function isOpen() { return host !== null; }
@@ -29,7 +30,7 @@ export function openMode(): DashMode | null { return current?.mode ?? null; }
 
 export function open(mode: DashMode, me: MeView, imageBase: string, anonKey: string): void {
   configureUploads(anonKey);
-  current = { mode, me, imageBase };
+  current = { mode, me, imageBase, focus: current?.focus ?? 0 };
   if (!host) {
     host = document.createElement("div");
     host.className = "dash-host";
@@ -68,11 +69,21 @@ export function updateMe(me: MeView | null): void {
   paint();
 }
 
+/** Mở (hoặc giữ) chế độ người bán và chuyển sang tab Đơn hàng, tải lại danh sách (bấm popup báo đơn). */
+export function showSellerOrders(me: MeView, imageBase: string, anonKey: string): void {
+  if (!allowed("seller", me)) return;
+  const focus = (current?.focus ?? 0) + 1;
+  open("seller", me, imageBase, anonKey);
+  current = { ...current!, focus };
+  paint();
+  dispatchEvent(new Event(ORDERS_REFRESH));
+}
+
 export const allowed = (mode: DashMode, me: MeView) => (mode === "admin" ? !!me.staff : me.stallId !== null);
 
 function paint() {
   if (!host || !current) return;
-  render(html`<${Drawer} key=${current.mode} mode=${current.mode} me=${current.me} imageBase=${current.imageBase} />`, host);
+  render(html`<${Drawer} key=${current.mode} mode=${current.mode} me=${current.me} imageBase=${current.imageBase} focus=${current.focus} />`, host);
 }
 
 function switchMode(mode: DashMode) {
@@ -81,7 +92,7 @@ function switchMode(mode: DashMode) {
   paint();
 }
 
-function Drawer(p: { mode: DashMode; me: MeView; imageBase: string }) {
+function Drawer(p: { mode: DashMode; me: MeView; imageBase: string; focus: number }) {
   const other: DashMode = p.mode === "admin" ? "seller" : "admin";
   const title = p.mode === "admin" ? "Quản trị chợ" : "Quản lý sạp";
   const page = p.mode === "admin" ? "/admin/" : "/seller/";
@@ -89,7 +100,7 @@ function Drawer(p: { mode: DashMode; me: MeView; imageBase: string }) {
   return html`
     <aside class=${"dash dash-drawer" + (p.mode === "seller" ? " seller" : "")} role="dialog" aria-label=${title}>
       ${p.mode === "admin" ? html`<${AdminBody} me=${p.me} imageBase=${p.imageBase} title=${title} />`
-        : html`<${SellerBody} me=${p.me} imageBase=${p.imageBase} title=${title} />`}
+        : html`<${SellerBody} me=${p.me} imageBase=${p.imageBase} title=${title} focus=${p.focus} />`}
       <div class="dash-foot">
         ${allowed(other, p.me) && html`<button type="button" onClick=${() => switchMode(other)}>
           ${other === "admin" ? "Chuyển sang Quản trị" : "Chuyển sang Quản lý sạp"}</button>`}
@@ -116,8 +127,10 @@ function AdminBody(p: { me: MeView; imageBase: string; title: string }) {
     <main class="dash-main"><${AdminTabView} tab=${tab} meId=${p.me.id} imageBase=${p.imageBase} staff=${p.me.staff} /></main>`;
 }
 
-function SellerBody(p: { me: MeView; imageBase: string; title: string }) {
+function SellerBody(p: { me: MeView; imageBase: string; title: string; focus: number }) {
   const [tab, setTab] = useState<SellerTab>("orders");
+  // Bấm popup báo đơn khi ngăn kéo đang mở ở tab khác → về tab Đơn hàng.
+  useEffect(() => { if (p.focus) setTab("orders"); }, [p.focus]);
   // Không cần ping "online": người bán đang ở trong chợ nên server đã thấy (presence theo người trong phòng).
   const { data, err, reload } = useSellerData(`${p.me.id}:${p.me.stallId}`, close);
   return html`

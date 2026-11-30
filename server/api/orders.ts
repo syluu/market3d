@@ -10,6 +10,11 @@ import {
   parseListQuery, parseOrderInput, parsePaymentInput, parseRange, parseReason, parseStock,
 } from "../orders/validate.ts";
 import { handle } from "./handle.ts";
+import { parseChatWebhook, type OrderNoticeMsg } from "../../shared/notify.ts";
+import type { OrderView } from "../../shared/orders.ts";
+import { notifyChat, orderClaimedText, publicOrigin, sendTest, type FetchFn } from "../notify/chat.ts";
+import { getStallWebhook, setStallWebhook } from "../notify/store.ts";
+import { ValidationError } from "../validate.ts";
 
 export interface OrderDeps {
   auth: Auth;
@@ -19,6 +24,17 @@ export interface OrderDeps {
   seller?: Router;
   /** Vừa có đơn mới (người mua bấm đặt hàng): room phát tiếng thanh toán cho người đứng gần sạp. */
   onOrder?: (p: { stallId: number; buyerId: string }) => void;
+  /** Đơn mới / người mua báo đã chuyển khoản: room báo chủ sạp đang ở trong chợ (popup). */
+  onNotice?: (m: OrderNoticeMsg) => void;
+  /** Test thay fetch khi gửi Google Chat. */
+  fetch?: FetchFn;
+}
+
+function notice(kind: OrderNoticeMsg["kind"], o: OrderView): OrderNoticeMsg {
+  return {
+    kind, orderId: o.id, code: o.code, stallId: o.stall.id, total: o.total, buyer: o.buyer.name,
+    qty: o.items.reduce((n, i) => n + i.qty, 0),
+  };
 }
 
 const userOf = (req: Request) => (req as AuthedRequest).user;
@@ -51,12 +67,21 @@ export function orderApiRoutes(app: Application, d: OrderDeps) {
     const buyerId = userOf(req).id;
     const order = await createOrder(d.sql, buyerId, parseOrderInput(req.body));
     d.onOrder?.({ stallId: order.stall.id, buyerId });
+    d.onNotice?.(notice("new", order));
     res.status(201).json(order);
   }));
   buyer.get("/", handle(async (req, res) => { res.json({ orders: await listBuyerOrders(d.sql, userOf(req).id) }); }));
   buyer.get("/:id", handle(async (req, res) => { res.json(await getOrder(d.sql, mine(req), idOf(req))); }));
   buyer.post("/:id/claim", handle(async (req, res) => {
-    res.json(await transition(d.sql, mine(req), idOf(req), "claim", { actorId: userOf(req).id }));
+    // transition chỉ thành công khi đơn đang pending → mỗi đơn báo đúng một lần.
+    const order = await transition(d.sql, mine(req), idOf(req), "claim", { actorId: userOf(req).id });
+    d.onNotice?.(notice("claimed", order));
+    const origin = publicOrigin(req);
+    getStallWebhook(d.sql, order.stall.id).then(
+      (url) => notifyChat(url, orderClaimedText(order, origin), d.fetch),
+      (e) => console.warn("[notify] Không đọc được webhook của sạp:", (e as Error).message),
+    );
+    res.json(order);
   }));
   buyer.post("/:id/cancel", handle(async (req, res) => {
     res.json(await transition(d.sql, mine(req), idOf(req), "cancel", { actorId: userOf(req).id, reason: "Người mua huỷ" }));
@@ -73,6 +98,21 @@ export function orderApiRoutes(app: Application, d: OrderDeps) {
   seller.get("/payment", handle(async (req, res) => { res.json({ payment: await getPayment(d.sql, stallOf(req)) }); }));
   seller.put("/payment", handle(async (req, res) => {
     res.json({ payment: await setPayment(d.sql, stallOf(req), parsePaymentInput(req.body)) });
+  }));
+  // Webhook Google Chat: người mua báo đã chuyển khoản → gửi tin vào Space của người bán.
+  seller.get("/notify", handle(async (req, res) => { res.json({ webhook: await getStallWebhook(d.sql, stallOf(req)) }); }));
+  seller.put("/notify", handle(async (req, res) => {
+    const r = parseChatWebhook((req.body as { webhook?: unknown } | undefined)?.webhook);
+    if (!r.ok) throw new ValidationError(r.error);
+    res.json({ webhook: await setStallWebhook(d.sql, stallOf(req), r.value) });
+  }));
+  seller.post("/notify/test", handle(async (req, res) => {
+    const r = parseChatWebhook((req.body as { webhook?: unknown } | undefined)?.webhook);
+    if (!r.ok) throw new ValidationError(r.error);
+    const url = r.value ?? await getStallWebhook(d.sql, stallOf(req));
+    if (!url) throw new ValidationError("Chưa có link webhook");
+    await sendTest(url, "sạp của bạn", d.fetch);
+    res.status(204).end();
   }));
   seller.put("/products/:id/stock", handle(async (req, res) => {
     res.json(await setStock(d.sql, stallOf(req), idOf(req), parseStock(req.body)));
@@ -93,3 +133,4 @@ export function adminOrderRoutes(r: Router, sql: Sql) {
   staffActions(r, sql, () => ({ admin: true }));
   r.get("/stats", handle(async (req, res) => { res.json(await adminStats(sql, parseRange(queryOf(req)))); }));
 }
+

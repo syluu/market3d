@@ -16,6 +16,7 @@ import {
 } from "./stageAudio.ts";
 import { BANKS, type PaymentInfo } from "./orders.ts";
 import { CHAIN_GAP_SEC, RESULT_SEC } from "./auction.ts";
+import { parseChatWebhook } from "./notify.ts";
 
 export type { StageTrack } from "./stageAudio.ts";
 
@@ -196,6 +197,8 @@ export interface MarketSettings {
   auctionChain: AuctionChain;
   /** Đấu giá: món kế tiếp mở sớm nhất chừng này giây sau khi món trước chốt (màn hình hiện người thắng). */
   auctionResultSec: number;
+  /** Đấu giá: Incoming Webhook Google Chat — người thắng báo đã chuyển khoản thì gửi tin vào đây (null = không gửi). */
+  auctionWebhook: string | null;
   /** Email cộng tác viên (chữ thường): vào trang quản trị như admin trừ Cài đặt và Cộng tác viên. Chỉ admin xem / sửa. */
   collaborators: string[];
 }
@@ -209,12 +212,12 @@ export const DEFAULT_SETTINGS: MarketSettings = {
   gateTheme: "default", gateTitle: "CHỢ 3D",
   stageSlides: [], stageSlideSeconds: STAGE_SLIDE_SECONDS.default, stageMusic: DEFAULT_STAGE_MUSIC, stageVideo: false, stageLights: true, stageTracks: [],
   avatarStyle: "chibi", effects: DEFAULT_EFFECTS, showPerf: true, nameTagBox: true, donation: DEFAULT_DONATION, announcements: DEFAULT_ANNOUNCEMENTS,
-  auctionPayment: null, auctionChain: DEFAULT_AUCTION_CHAIN, auctionResultSec: RESULT_SEC.default,
+  auctionPayment: null, auctionChain: DEFAULT_AUCTION_CHAIN, auctionResultSec: RESULT_SEC.default, auctionWebhook: null,
   collaborators: [],
 };
 
 /** Các cài đặt không công khai (không có trong catalog): thư viện nhạc, cài đặt đấu giá. */
-export type PrivateSettingName = "stageTracks" | "auctionPayment" | "auctionChain" | "auctionResultSec" | "collaborators";
+export type PrivateSettingName = "stageTracks" | "auctionPayment" | "auctionChain" | "auctionResultSec" | "auctionWebhook" | "collaborators";
 /** Phần gửi cho mọi người (trong catalog): bỏ các cài đặt không công khai. */
 export type PublicSettings = Omit<MarketSettings, PrivateSettingName>;
 
@@ -605,6 +608,7 @@ export const SETTING_FIELDS: { [K in keyof MarketSettings]: FieldDef<K> } = {
   auctionPayment: { key: "auction_payment", public: false, parse: parseAuctionPayment },
   auctionChain: { key: "auction_chain", public: false, parse: parseAuctionChain },
   auctionResultSec: { key: "auction_result_sec", public: false, parse: parseAuctionResultSec },
+  auctionWebhook: { key: "auction_webhook", public: false, parse: parseChatWebhook },
   collaborators: { key: "collaborators", public: false, parse: parseCollaborators },
 };
 

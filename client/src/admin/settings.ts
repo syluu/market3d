@@ -9,6 +9,21 @@ import {
 } from "../../../shared/settings.ts";
 import { BANKS, bankName, type PaymentInfo } from "../../../shared/orders.ts";
 import { CHAIN_GAP_SEC, RESULT_SEC } from "../../../shared/auction.ts";
+import { WebhookCard } from "../orders/webhookCard.ts";
+
+const auctionWebhook = {
+  load: async () => (await api<{ settings: MarketSettings }>("/api/admin/settings")).settings.auctionWebhook,
+  save: async (url: string | null) => (await api<{ settings: MarketSettings }>("/api/admin/settings",
+    { method: "PUT", body: JSON.stringify({ auctionWebhook: url }) })).settings.auctionWebhook,
+  test: (url: string) => api<void>("/api/admin/notify/test", { method: "POST", body: JSON.stringify({ webhook: url }) }),
+};
+
+/** Webhook Google Chat cho đấu giá: người thắng báo đã chuyển khoản → tin vào Space của công ty. */
+function AuctionWebhookCard() {
+  return html`<${WebhookCard} title="Đấu giá: thông báo qua Google Chat"
+    hint=${"Khi người thắng bấm \u201CTôi đã chuyển khoản\u201D, chợ gửi tin (mã DG…, món, số tiền, người thắng) vào Space này để kiểm tra tài khoản công ty."}
+    load=${auctionWebhook.load} save=${auctionWebhook.save} test=${auctionWebhook.test} />`;
+}
 
 /** Đấu giá: tài khoản công ty nhận tiền, nối tiếp tự động, thời gian hiện kết quả. Không công khai (chỉ admin / người thắng). */
 function AuctionCard() {
@@ -122,7 +137,7 @@ function MarketCard() {
 
 export function SettingsTab({ imageBase }: { imageBase: string }) {
   return html`<${MarketCard} /><${LookCard} /><${DonationCard} imageBase=${imageBase} />
-    <${AuctionCard} /><${AoiCard} />`;
+    <${AuctionCard} /><${AuctionWebhookCard} /><${AoiCard} />`;
 }
 
 /** Thẻ cài đặt một object (đọc từ /api/admin/settings, lưu riêng khóa của nó). */

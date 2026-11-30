@@ -41,7 +41,10 @@ import {
   pitchedCam, wheelZoom, zoomStep,
 } from "./cameraZoom.ts";
 import { onUiLockChange, uiLocked } from "./uiLock.ts";
-import { dashboardMeChanged, toggleDashboard, type DashMode } from "./dashboard.ts";
+import { dashboardMeChanged, showSellerOrders, toggleDashboard, type DashMode } from "./dashboard.ts";
+import { clearToasts, configureOrderToasts, noticeToToast, showToast } from "./orderToast.ts";
+import { ORDERS_REFRESH, type OrderNoticeMsg } from "../../shared/notify.ts";
+import { staffApi } from "./orders/api.ts";
 import { SIT_RANGE, counterFrontMid, seatYawForX } from "../../shared/seat.ts";
 import { SellerSeats, seatPlan, sellerLabel } from "./sellerSeats.ts";
 import { cartCount, clearCart, onCartChange } from "./cart.ts";
@@ -530,6 +533,37 @@ function renderUserBox() {
   $("adminLink").classList.toggle("hidden", !meInfo?.staff);
   dashboardMeChanged(meInfo); // ngăn kéo đang mở: theo quyền mới (mất quyền thì tự đóng)
   syncWon(); // món đấu giá đã thắng (giỏ hàng) theo tài khoản
+  void summarizeOpenOrders();
+}
+
+// ---------- Popup báo đơn cho chủ sạp (orderToast.ts) ----------
+// Tin "order" của room: có đơn mới / người mua báo đã chuyển khoản. Bấm popup → ngăn kéo Quản lý sạp, tab Đơn hàng.
+configureOrderToasts(() => {
+  if (!meInfo) return;
+  showSellerOrders(meInfo, appConfig.imageBaseUrl, appConfig.supabaseAnonKey)
+    .catch((e) => { console.warn("[dashboard] Không tải được:", e); location.href = "/seller/"; });
+});
+
+/** Sạp đã báo tóm tắt đơn đang mở (mỗi lần vào chợ / đổi tài khoản một lần). */
+let summarizedFor = "";
+
+/** Chủ sạp vừa vào chợ: còn đơn người mua đã báo chuyển khoản (hoặc đang chờ chuyển) thì hiện một popup tóm tắt. */
+async function summarizeOpenOrders() {
+  const key = meInfo?.stallId != null ? `${meInfo.id}:${meInfo.stallId}` : "";
+  if (key === summarizedFor) return;
+  summarizedFor = key;
+  if (!key) { clearToasts(); return; }
+  try {
+    const open = await staffApi("/api/seller").orders({ status: "open" });
+    if (summarizedFor !== key) return;
+    const claimed = open.filter((o) => o.status === "claimed").length;
+    const pending = open.length - claimed;
+    if (!open.length) return;
+    showToast(claimed
+      ? { key: "summary", tone: "paid", title: `💸 ${claimed} đơn chờ bạn xác nhận chuyển khoản`,
+        body: (pending ? `Thêm ${pending} đơn đang chờ người mua chuyển khoản. ` : "") + "Bấm để xem đơn hàng." }
+      : { key: "summary", tone: "new", title: `🛒 ${pending} đơn đang chờ người mua chuyển khoản`, body: "Bấm để xem đơn hàng." });
+  } catch (e) { console.warn("[orders] Không tải được đơn đang mở:", e); }
 }
 
 /** Quản trị / quản lý sạp mở ở ngăn kéo bên phải, không rời chợ (dashboard.ts). Trang /admin/, /seller/ vẫn còn. */
@@ -847,6 +881,12 @@ async function join() {
     const right = _sfxRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
     const pan = d > 0.5 ? ((dx * right.x + dz * right.z) / d) * 0.7 : 0;
     playCashRegister(0.15 + 0.85 * near * near, pan);
+  });
+  // Chỉ chủ sạp nhận (server lọc theo tài khoản): popup giữ tới khi tắt / bấm; tab Đơn hàng đang mở thì tải lại ngay.
+  room.onMessage("order", (m: OrderNoticeMsg) => {
+    showToast(noticeToToast(m));
+    dispatchEvent(new Event(ORDERS_REFRESH));
+    if (m.kind === "claimed") playCashRegister(0.6, 0);
   });
   room.onMessage("chat", (m: ChatMsg) => {
     const who = m.from === myKey ? myName : remotes.get(m.from)?.name ?? "?";

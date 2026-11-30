@@ -17,6 +17,7 @@ import {
   scheduleLot, setPayStatus, unscheduleLot, updateLot,
 } from "../auctions/admin.ts";
 import { confirmAuctionUpload, createAuctionUpload } from "../auctions/images.ts";
+import { lotClaimedText, notifyChat, publicOrigin, type FetchFn } from "../notify/chat.ts";
 
 export interface AuctionDeps {
   auth: Auth;
@@ -25,6 +26,8 @@ export interface AuctionDeps {
   now?: () => number;
   /** Test truyền giới hạn riêng. Mặc định: 20 lượt trả / 10 giây mỗi người. */
   limits?: { bids?: RateLimiter };
+  /** Test thay fetch khi gửi Google Chat. */
+  fetch?: FetchFn;
 }
 
 export interface AdminAuctionDeps {
@@ -80,7 +83,15 @@ export function auctionApiRoutes(app: Application, d: AuctionDeps) {
     res.status(201).json(r);
   }));
   app.post("/api/auctions/:id/claim", ...authed, handle(async (req, res) => {
-    res.json(await claimLot(d.sql, idOf(req), userOf(req).id, await payment(), now()));
+    const settings = await loadSettings(d.sql);
+    const origin = publicOrigin(req);
+    res.json(await claimLot(d.sql, idOf(req), userOf(req).id, settings.auctionPayment, now(), (r) => {
+      // Webhook Google Chat do admin khai (Cài đặt → Đấu giá): báo có món cần kiểm tra chuyển khoản.
+      notifyChat(settings.auctionWebhook, lotClaimedText({
+        id: r.id, title: r.title, code: r.pay_code ?? `DG${r.id}`, amount: r.final_price ?? 0,
+        winner: r.winner_name ?? "", email: r.winner_email ?? "",
+      }, origin), d.fetch);
+    }));
   }));
 
   // Đăng ký sau /won để "won" không bị hiểu là :id.

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import express from "express";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
@@ -25,6 +25,13 @@ const PAY = { bank: "970436", account: "0011001234567", name: "Công ty A" };
 let db: TestDb, catalog: CatalogStore, hub: AuctionHub, store: MemoryImageStore, server: Server, base = "";
 let t = Date.parse("2026-12-01T13:00:00Z");
 const msgs: AuctionMessage[] = [];
+/** Google Chat giả: ghi lại tin đã gửi, trả status đặt sẵn. */
+const chat = { sent: [] as { url: string; text: string }[], status: 200 };
+const fakeFetch = async (url: string, init: RequestInit) => {
+  chat.sent.push({ url, text: JSON.parse(String(init.body)).text });
+  return new Response(chat.status === 200 ? "{}" : "bad", { status: chat.status });
+};
+const HOOK = "https://chat.googleapis.com/v1/spaces/AAAA/messages?key=k&token=t";
 const H = { none: { "Content-Type": "application/json" } } as unknown as Record<Who, Record<string, string>>;
 const call = (who: Who, method: string, path: string, body?: unknown) =>
   fetch(base + path, { method, headers: H[who], body: body === undefined ? undefined : JSON.stringify(body) });
@@ -42,9 +49,9 @@ beforeAll(async () => {
   const app = express();
   adminApiRoutes(app, {
     auth, sql: db.sql, catalog, images: store, auctionHub: hub, stats: async () => ({ online: 0, visibleAvg: 0 }),
-    limits: { auctionUploads: new RateLimiter(2) },
+    limits: { auctionUploads: new RateLimiter(2) }, fetch: fakeFetch,
   });
-  auctionApiRoutes(app, { auth, sql: db.sql, hub, now, limits: { bids: new RateLimiter(5, 10_000) } });
+  auctionApiRoutes(app, { auth, sql: db.sql, hub, now, limits: { bids: new RateLimiter(5, 10_000) }, fetch: fakeFetch });
   apiFallbacks(app);
   server = app.listen(0);
   await new Promise((r) => server.once("listening", r));
@@ -54,7 +61,7 @@ beforeAll(async () => {
   H.binh = { ...H.none, Authorization: "Bearer " + await signer.token(BINH, "binh@x.vn") };
 });
 afterAll(async () => { server.close(); catalog.stop(); await db.drop(); });
-beforeEach(async () => { await db.sql`delete from auction_lots`; msgs.length = 0; });
+beforeEach(async () => { await db.sql`delete from auction_lots`; msgs.length = 0; chat.sent.length = 0; chat.status = 200; });
 
 const LOT = { title: "Loa bluetooth", description: "Mới 100%", startPrice: 200_000, step: 10_000, reservePrice: 250_000, durationSec: 120 };
 async function startLot() {
@@ -125,11 +132,44 @@ describe("thắng → giỏ → báo chuyển khoản → admin xác nhận", ()
     expect(bids.body.bids).toEqual([expect.objectContaining({ email: "an@x.vn", amount: 260_000 })]);
   });
 
+  it("có webhook: người thắng báo đã chuyển khoản → gửi đúng một tin Google Chat", async () => {
+    await call("admin", "PUT", "/api/admin/settings", { auctionPayment: PAY, auctionWebhook: HOOK });
+    const id = await startLot();
+    await call("an", "POST", `/api/auctions/${id}/bids`, { amount: 260_000 });
+    t += 120_000;
+    await hub.tick();
+    await call("an", "POST", `/api/auctions/${id}/claim`);
+    await call("an", "POST", `/api/auctions/${id}/claim`); // bấm lại: không gửi lần nữa
+    await vi.waitFor(() => expect(chat.sent).toHaveLength(1));
+    expect(chat.sent[0].url).toBe(HOOK);
+    expect(chat.sent[0].text).toContain(`DG${id}`);
+    expect(chat.sent[0].text).toContain("260.000đ");
+    expect(chat.sent[0].text).toContain("Loa bluetooth");
+  });
+
+  it("webhook đấu giá: kiểm tra link, gửi thử, chỉ admin", async () => {
+    await call("admin", "PUT", "/api/admin/settings", { auctionWebhook: null });
+    expect((await call("admin", "PUT", "/api/admin/settings", { auctionWebhook: "https://evil.vn/x" })).status).toBe(400);
+    expect((await call("an", "POST", "/api/admin/notify/test", { webhook: HOOK })).status).toBe(403);
+    expect((await call("admin", "POST", "/api/admin/notify/test", {})).status).toBe(400); // chưa lưu link
+    expect((await call("admin", "POST", "/api/admin/notify/test", { webhook: HOOK })).status).toBe(204);
+    expect(chat.sent.map((m) => m.url)).toEqual([HOOK]);
+    chat.status = 404;
+    const bad = await json(await call("admin", "POST", "/api/admin/notify/test", { webhook: HOOK }));
+    expect(bad.status).toBe(400);
+    expect(bad.body.error).toMatch(/404/);
+  });
+
   it("cài đặt đấu giá không lộ ra catalog công khai", async () => {
-    await call("admin", "PUT", "/api/admin/settings", { auctionPayment: PAY, auctionChain: { enabled: true, gapSec: 45 }, auctionResultSec: 30 });
+    await call("admin", "PUT", "/api/admin/settings", { auctionPayment: PAY, auctionChain: { enabled: true, gapSec: 45 }, auctionResultSec: 30, auctionWebhook: HOOK });
     await catalog.reload();
     const s = catalog.current.catalog.settings as unknown as Record<string, unknown>;
     expect(s).not.toHaveProperty("auctionPayment");
+    expect(s).not.toHaveProperty("auctionWebhook");
+    // Xóa (null) lưu được — trước đây tx.json(null) ra SQL NULL và vi phạm not null.
+    const cleared = await json(await call("admin", "PUT", "/api/admin/settings", { auctionPayment: null, auctionWebhook: null }));
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.settings).toMatchObject({ auctionPayment: null, auctionWebhook: null, auctionResultSec: 30 });
     expect(s).not.toHaveProperty("auctionChain");
   });
 });

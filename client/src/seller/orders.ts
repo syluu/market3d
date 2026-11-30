@@ -4,6 +4,7 @@ import { ORDER_FILTERS } from "../admin/orders.ts";
 import { staffApi } from "../orders/api.ts";
 import { OrderTable } from "../orders/table.ts";
 import type { OrderView, StatusFilter } from "../../../shared/orders.ts";
+import { ORDERS_REFRESH } from "../../../shared/notify.ts";
 
 const POLL_MS = 15_000;
 
@@ -31,7 +32,10 @@ export function SellerOrdersTab(p: { baseTitle: string }) {
   useEffect(() => {
     void load();
     const t = setInterval(() => { if (document.visibilityState === "visible") void load(); }, POLL_MS);
-    return () => { clearInterval(t); seq.current++; };
+    // Trong chợ: có đơn mới / người mua báo đã chuyển khoản (tin "order" của room) → tải lại ngay, không chờ 15 giây.
+    const now = () => { void load(); };
+    addEventListener(ORDERS_REFRESH, now);
+    return () => { clearInterval(t); removeEventListener(ORDERS_REFRESH, now); seq.current++; };
   }, [status]);
   useEffect(() => {
     const n = status === "open" && shown.current === "open" && orders ? orders.length : 0;

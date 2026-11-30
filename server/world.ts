@@ -3,6 +3,7 @@ import { walkRects } from "../shared/stage.ts";
 import type { Auth } from "./auth.ts";
 import { SellerHeartbeats } from "./presence.ts";
 import type { AuctionMessage } from "../shared/auction.ts";
+import type { OrderNoticeMsg } from "../shared/notify.ts";
 
 /** Sạp đã có người bán: ô (để tính ghế) và user id của người bán. Chỉ ở server, không gửi ra ngoài. */
 export interface StallOwner { slot: number; userId: string }
@@ -92,6 +93,18 @@ export function onPurchase(fn: (p: Purchase) => void): () => void {
 
 export function purchased(p: Purchase) {
   for (const fn of purchaseListeners) fn(p);
+}
+
+// ---- Đơn của sạp (mới / người mua báo đã chuyển khoản) → room báo chủ sạp đang ở trong chợ (popup) ----
+const noticeListeners = new Set<(m: OrderNoticeMsg) => void>();
+
+export function onOrderNotice(fn: (m: OrderNoticeMsg) => void): () => void {
+  noticeListeners.add(fn);
+  return () => { noticeListeners.delete(fn); };
+}
+
+export function orderNotice(m: OrderNoticeMsg) {
+  for (const fn of noticeListeners) fn(m);
 }
 
 // ---- Đổi tên hiển thị (PATCH /api/me) → room đổi tên nhân vật đang ở trong chợ ngay ----

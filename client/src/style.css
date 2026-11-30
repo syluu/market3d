@@ -498,3 +498,18 @@ body.customizing .rent-btn, body.photo-mode .rent-btn { display: none; }
 .rent-summary { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 8px 0; }
 .rent-summary dt { color: var(--muted); }
 .rent-summary dd { margin: 0; white-space: pre-line; }
+
+/* Popup báo đơn cho chủ sạp (orderToast.ts): trên cùng giữa màn hình, trên ngăn kéo (15), dưới modal (20). */
+.otoast-root { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 16; width: min(400px, calc(100vw - 16px)); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.otoast { pointer-events: auto; display: flex; align-items: flex-start; gap: 10px; padding: 10px 8px 10px 14px; border-radius: 14px; background: rgba(22, 24, 28, 0.94); border: 1px solid var(--panel-line); border-left: 4px solid var(--accent); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); color: var(--text); cursor: pointer; touch-action: pan-y; user-select: none; transition: transform 0.16s ease-out, opacity 0.16s ease-out; animation: otoast-in 0.22s ease-out; }
+.otoast-paid { border-left-color: var(--ok); }
+.otoast-new { border-left-color: var(--warn); }
+.otoast:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.otoast-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 1.4; }
+.otoast-text b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.otoast-text span { color: var(--muted); }
+.otoast-x { flex: none; border: 0; background: none; color: var(--muted); font-size: 22px; line-height: 1; padding: 0 6px; cursor: pointer; }
+.otoast-x:hover { color: var(--text); }
+.otoast-more { pointer-events: auto; align-self: center; padding: 5px 12px; border: 1px solid var(--panel-line); border-radius: 999px; background: rgba(22, 24, 28, 0.9); color: var(--text); font: 500 12px "Be Vietnam Pro", system-ui, sans-serif; cursor: pointer; }
+@keyframes otoast-in { from { transform: translateY(-16px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .otoast { animation: none; transition: none; } }

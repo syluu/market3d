@@ -27,3 +27,9 @@ export function dashboardMeChanged(me: MeView | null): void {
 }
 
 export const dashboardOpen = () => mod?.isOpen() ?? false;
+
+/** Bấm popup báo đơn: mở ngăn kéo Quản lý sạp ở tab Đơn hàng (đang mở thì chỉ chuyển tab, không đóng). */
+export async function showSellerOrders(me: MeView, imageBase: string, anonKey: string): Promise<void> {
+  const m = await load();
+  m.showSellerOrders(me, imageBase, anonKey);
+}

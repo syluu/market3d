@@ -8,6 +8,8 @@ import { createStall, deleteStall, listStalls, updateStall } from "../admin/stal
 import { listUsers, updateUser } from "../admin/users.ts";
 import { parseId, parseSettingsInput, parseStallInput, parseUserPatch, parseUuid, ValidationError } from "../validate.ts";
 import { loadSettings, saveSettings } from "../settings.ts";
+import { parseChatWebhook } from "../../shared/notify.ts";
+import { sendTest, type FetchFn } from "../notify/chat.ts";
 import { COLLAB_SETTINGS, mergeTrackEdits, resolveStageMusic, stageMusicTrackProblem, type MarketSettings } from "../../shared/settings.ts";
 import { handle } from "./handle.ts";
 import { adminOrderRoutes } from "./orders.ts";
@@ -34,6 +36,8 @@ export interface AdminDeps {
   stats: () => Promise<{ online: number; visibleAvg: number }>;
   /** Test truyền giới hạn riêng. Mặc định: 30 vé upload ảnh sân khấu / phút, 10 vé upload nhạc / phút mỗi admin. */
   limits?: { stageUploads?: RateLimiter; stageAudioUploads?: RateLimiter; auctionUploads?: RateLimiter };
+  /** Test thay fetch khi gửi thử Google Chat. */
+  fetch?: FetchFn;
   /** Đấu giá (/api/admin/auctions). Không truyền → không có route đấu giá. */
   auctionHub?: AuctionHub;
 }
@@ -140,6 +144,16 @@ export function adminApiRoutes(app: Application, d: AdminDeps) {
     await changed();
     if (!isAdmin(req)) delete settings.collaborators;
     res.json({ settings });
+  }));
+
+  // Gửi thử webhook Google Chat (ô "Webhook đấu giá" ở Cài đặt): link trong body, để trống thì dùng link đã lưu.
+  r.post("/notify/test", adminOnly, handle(async (req, res) => {
+    const p = parseChatWebhook((req.body as { webhook?: unknown } | undefined)?.webhook);
+    if (!p.ok) throw new ValidationError(p.error);
+    const url = p.value ?? (await loadSettings(d.sql)).auctionWebhook;
+    if (!url) throw new ValidationError("Chưa có link webhook");
+    await sendTest(url, "đấu giá", d.fetch);
+    res.status(204).end();
   }));
 
   // Ảnh slide màn hình sân khấu: vé upload (signed URL, bucket public-images, stage/{uuid}.webp) rồi xác nhận.

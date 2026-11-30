@@ -10,7 +10,8 @@ import { EMOTE_COOLDOWN_MS, REACT_COOLDOWN_MS, emoteById, isRestPose, reactionBy
 import { counterFrontMid, standPosition } from "../shared/seat.ts";
 import { clampWalk, walkSegment } from "../shared/stage.ts";
 import { AOI_HYSTERESIS, aoiSettings } from "./aoiSettings.ts";
-import { onAuctionChanged, onCatalogChanged, onPurchase, onRenamed, onSellerOnline, stallSlots, world, type Purchase } from "./world.ts";
+import { onAuctionChanged, onCatalogChanged, onOrderNotice, onPurchase, onRenamed, onSellerOnline, stallSlots, world, type Purchase } from "./world.ts";
+import type { OrderNoticeMsg } from "../shared/notify.ts";
 import { authorizeJoin, JoinRejectedError, type JoinIdentity } from "./joinAuth.ts";
 import { applyPresence, checkSit, computePresence, ownedStall } from "./presence.ts";
 
@@ -56,6 +57,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
   private offSellerOnline: (() => void) | null = null;
   private offAuction: (() => void) | null = null;
   private offPurchase: (() => void) | null = null;
+  private offOrderNotice: (() => void) | null = null;
   private offRenamed: (() => void) | null = null;
   /** Phiên bị thay bởi tab mới của cùng tài khoản: không giữ chỗ kết nối lại. */
   private replaced = new Set<string>();
@@ -77,6 +79,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     this.offAuction = onAuctionChanged((msg) => this.broadcast("auction", msg));
     // Có người đặt mua ở một sạp: người đứng gần sạp nghe tiếng thanh toán (người mua tự phát ở máy mình).
     this.offPurchase = onPurchase((p) => this.purchaseSound(p));
+    this.offOrderNotice = onOrderNotice((m) => this.toStallOwner(m));
     // Người dùng đổi tên (PATCH /api/me): đổi tên nhân vật của họ đang trong chợ ngay, không cần vào lại.
     this.offRenamed = onRenamed((userId, name) => this.rename(userId, name));
     this.clock.setInterval(() => this.refreshPresence(), 1000);
@@ -296,6 +299,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     this.offSellerOnline?.();
     this.offAuction?.();
     this.offPurchase?.();
+    this.offOrderNotice?.();
     this.offRenamed?.();
   }
 
@@ -312,6 +316,15 @@ export class MarketRoom extends Room<{ state: MarketState }> {
       const tr = this.tracks.get(c.sessionId);
       if (!tr || tr.userId === p.buyerId) continue;
       if (Math.hypot(tr.x - at.x, tr.z - at.z) <= PURCHASE_SOUND_RADIUS) c.send("purchase", msg);
+    }
+  }
+
+  /** Đơn mới / người mua báo đã chuyển khoản: gửi "order" cho (các phiên của) chủ sạp đang ở trong chợ → popup. */
+  private toStallOwner(m: OrderNoticeMsg) {
+    const owner = world.stallOwners.get(m.stallId)?.userId;
+    if (!owner) return;
+    for (const c of this.clients) {
+      if (this.tracks.get(c.sessionId)?.userId === owner) c.send("order", m);
     }
   }
 

@@ -3,6 +3,7 @@ import { errMsg, html, val } from "../admin/html.ts";
 import { sellerApi } from "../orders/api.ts";
 import { vietQrPayload } from "../../../shared/vietqr.ts";
 import { BANKS, bankName, type PaymentInfo } from "../../../shared/orders.ts";
+import { WebhookCard } from "../orders/webhookCard.ts";
 
 export function SellerPaymentTab() {
   const [form, setForm] = useState<PaymentInfo>({ bank: BANKS[0].bin, account: "", name: "" });
@@ -74,5 +75,8 @@ export function SellerPaymentTab() {
         Quét thử bằng app ngân hàng để chắc chắn đúng tài khoản và tên. Mỗi đơn sẽ có mã QR riêng,
         kèm số tiền và nội dung là mã đơn.
       </small></p>
-    </div>`}`;
+    </div>`}
+    <${WebhookCard} title="Thông báo qua Google Chat"
+      hint=${"Khi người mua bấm \u201CTôi đã chuyển khoản\u201D, chợ gửi tin vào Space Google Chat của bạn (mã đơn, số tiền, món) để bạn mở app ngân hàng kiểm tra."}
+      load=${sellerApi.notify} save=${sellerApi.setNotify} test=${sellerApi.testNotify} />`;
 }

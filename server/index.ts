@@ -18,7 +18,7 @@ import { expireOrders } from "./orders/orders.ts";
 import { SupabaseImageStore } from "./imageStore.ts";
 import { sellerApiRoutes } from "./api/seller.ts";
 import { startOrphanCleanup } from "./seller/cleanup.ts";
-import { catalogChanged, purchased, renamed, setRows, setStallOwners, setStallSlots, world } from "./world.ts";
+import { catalogChanged, orderNotice, purchased, renamed, setRows, setStallOwners, setStallSlots, world } from "./world.ts";
 import type { StallOwner } from "./world.ts";
 import { AuctionHub } from "./auctions/hub.ts";
 import { auctionApiRoutes } from "./api/auctions.ts";
@@ -125,7 +125,7 @@ const server = defineServer({
         stats: async () => ({ online: await ccu(), visibleAvg: roomStats.aoiVisibleAvg }),
       });
       const seller = sellerApiRoutes(app, { auth, sql, catalog, images });
-      orderApiRoutes(app, { auth, sql, seller, onOrder: purchased });
+      orderApiRoutes(app, { auth, sql, seller, onOrder: purchased, onNotice: orderNotice });
       auctionApiRoutes(app, { auth, sql, hub: auctionHub! });
       rentRoutes(app, { auth, sql, catalog });
     } else {

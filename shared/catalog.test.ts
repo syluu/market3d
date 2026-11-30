@@ -64,9 +64,14 @@ describe("boundsForRows", () => {
 });
 
 describe("CATEGORIES", () => {
-  it("có đủ 8 loại, id không trùng", () => {
+  it("có đủ 19 loại, id không trùng, nhãn không trùng, \"Khác\" ở cuối", () => {
     const ids = CATEGORIES.map((c) => c.id);
-    expect(ids).toEqual(["phone", "headphones", "laptop", "food", "drink", "toy", "clothing", "other"]);
+    expect(ids).toEqual([
+      "phone", "laptop", "headphones", "accessory", "clothing", "shoes", "bag", "cosmetics", "book", "toy", "household",
+      "food", "cake", "fruit", "drink", "flower", "service", "ticket", "other",
+    ]);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(new Set(CATEGORIES.map((c) => c.label)).size).toBe(ids.length);
     expect(isCategory("food")).toBe(true);
     expect(isCategory("weapon")).toBe(false);
     expect(isCategory(3)).toBe(false);

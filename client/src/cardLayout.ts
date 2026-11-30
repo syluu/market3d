@@ -20,6 +20,8 @@ export const CARD_PX = 128;
 /** Chiều cao mô hình (m, trước khi phóng MODEL_SCALE) theo loại — khớp counterModels.ts (có test). */
 export const MODEL_HEIGHT: Record<CategoryId, number> = {
   phone: 0.32, headphones: 0.22, laptop: 0.27, food: 0.14, drink: 0.33, toy: 0.28, clothing: 0.37, other: 0.27,
+  accessory: 0.19, shoes: 0.13, bag: 0.29, cosmetics: 0.18, book: 0.27, household: 0.18, cake: 0.19, fruit: 0.16,
+  flower: 0.34, service: 0.21, ticket: 0.21,
 };
 
 /** Sạp được tải thẻ: ≤ 15 m (giữ tới 18 m), tối đa 6 sạp gần nhất. Mỗi sạp một mesh + một texture. */

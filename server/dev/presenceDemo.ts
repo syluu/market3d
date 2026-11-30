@@ -59,7 +59,10 @@ const BASE_STALLS: CatalogStall[] = [
 ];
 
 const FILLER_NAMES = ["SẠP ĐỒ CHƠI", "TRÀ SỮA MÂY", "PHỤ KIỆN SỐ", "BÁNH NGỌT", "THỜI TRANG", "CÀ PHÊ SÁNG", "SÁCH CŨ", "LAPTOP XỊN"];
-const FILLER_GOODS: CategoryId[][] = [["toy", "other"], ["drink", "food"], ["headphones", "phone"], ["food", "drink"], ["clothing"], ["drink"], ["other"], ["laptop", "headphones"]];
+const FILLER_GOODS: CategoryId[][] = [
+  ["toy", "other", "ticket"], ["drink", "cake", "fruit"], ["accessory", "headphones", "bag"], ["cake", "fruit", "flower"],
+  ["clothing", "shoes", "bag"], ["drink", "flower", "service"], ["book", "ticket", "cosmetics"], ["laptop", "household", "accessory"],
+];
 
 /** n sạp: 5 sạp mẫu ở trên, thêm sạp phụ ở các ô trống nhỏ nhất (như admin bấm "+ Thêm sạp"), bớt thì bỏ sạp có ô lớn nhất. */
 function demoStalls(n: number): CatalogStall[] {

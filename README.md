@@ -461,7 +461,7 @@ client/
   src/menuBoard.ts     giá vẽ chữ A của bảng menu: một geometry + một texture
   src/cardLayout.ts    vị trí thẻ ảnh sản phẩm, ô atlas, chọn sạp gần (hàm thuần)
   src/counterCards.ts  tải ảnh, vẽ atlas mỗi sạp, giải phóng theo khoảng cách
-  src/counterModels.ts mô hình low-poly 8 loại sản phẩm (màu đỉnh)
+  src/counterModels.ts mô hình low-poly 19 loại sản phẩm (màu đỉnh, ≤ 150 tam giác mỗi loại)
   src/face.ts          nét mặt chibi theo động tác (cười tít, ngạc nhiên, mắt sao, ngủ) + chớp mắt
   src/plants.ts        chậu cây / hoa trước sạp: 7 loại (bụi, hoa, quất, cau, xương rồng, tulip, lưỡi hổ), mỗi ô một kiểu, gộp 1 draw call
   src/picking.ts       hộp va chạm, chọn vật tia–hộp trong 8 m, tô sáng

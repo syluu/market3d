@@ -4,14 +4,26 @@ import { DEFAULT_SETTINGS, type PublicSettings } from "./settings.ts";
 
 export { MIN_ROWS };
 
+/** Loại sản phẩm: mỗi loại một mô hình bày trên quầy (client/src/counterModels.ts). Thứ tự = thứ tự trong form. */
 export const CATEGORIES = [
   { id: "phone", label: "Điện thoại" },
-  { id: "headphones", label: "Tai nghe" },
   { id: "laptop", label: "Laptop" },
-  { id: "food", label: "Đồ ăn" },
-  { id: "drink", label: "Đồ uống" },
-  { id: "toy", label: "Đồ chơi" },
+  { id: "headphones", label: "Tai nghe" },
+  { id: "accessory", label: "Phụ kiện" },
   { id: "clothing", label: "Quần áo" },
+  { id: "shoes", label: "Giày dép" },
+  { id: "bag", label: "Túi xách" },
+  { id: "cosmetics", label: "Mỹ phẩm" },
+  { id: "book", label: "Sách" },
+  { id: "toy", label: "Đồ chơi" },
+  { id: "household", label: "Đồ gia dụng" },
+  { id: "food", label: "Đồ ăn" },
+  { id: "cake", label: "Bánh ngọt" },
+  { id: "fruit", label: "Trái cây" },
+  { id: "drink", label: "Đồ uống" },
+  { id: "flower", label: "Hoa" },
+  { id: "service", label: "Dịch vụ" },
+  { id: "ticket", label: "Vé" },
   { id: "other", label: "Khác" },
 ] as const;
 export type CategoryId = (typeof CATEGORIES)[number]["id"];

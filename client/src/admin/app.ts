@@ -4,6 +4,7 @@ import { getMe } from "../api.ts";
 import { authEnabled, onAuthChange, signInWithGoogle, signOut } from "../auth.ts";
 import type { MeView } from "../../../shared/catalog.ts";
 import { AdminTabView, adminTabsFor, type AdminTab } from "./panel.ts";
+import { staffTitle } from "../../../shared/admin.ts";
 
 /** Trang riêng /admin/. Trong chợ, admin mở cùng các tab này ở ngăn kéo bên phải (dashboard.ts). */
 export function App({ imageBase = "" }: { imageBase?: string }) {
@@ -17,6 +18,8 @@ export function App({ imageBase = "" }: { imageBase?: string }) {
     onAuthChange(refresh);
   }, []);
 
+  // Tab trình duyệt: cộng tác viên thấy "Quản lý chợ", admin "Quản trị chợ".
+  useEffect(() => { document.title = `${staffTitle(me?.staff)} – Chợ 3D`; }, [me?.staff]);
   const logout = async () => { await signOut(); setMe(null); };
 
   if (!authEnabled()) {
@@ -39,7 +42,7 @@ export function App({ imageBase = "" }: { imageBase?: string }) {
   }
   return html`
     <header class="top">
-      <b class="brand">Quản trị chợ 3D${me.staff === "collab" ? html` <small class="muted">· Cộng tác viên</small>` : ""}</b>
+      <b class="brand">${staffTitle(me.staff)} 3D${me.staff === "collab" ? html` <small class="muted">· Cộng tác viên</small>` : ""}</b>
       <nav>${adminTabsFor(me.staff).map(([id, label]) => html`<button class=${tab === id ? "on" : ""} onClick=${() => setTab(id)}>${label}</button>`)}</nav>
       <span class="grow"></span>
       <span class="muted">${me.email}</span>

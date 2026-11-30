@@ -43,6 +43,7 @@ import {
 import { onUiLockChange, uiLocked } from "./uiLock.ts";
 import { dashboardMeChanged, showSellerOrders, toggleDashboard, type DashMode } from "./dashboard.ts";
 import { clearToasts, configureOrderToasts, noticeToToast, showToast } from "./orderToast.ts";
+import { staffTitle } from "../../shared/admin.ts";
 import { ORDERS_REFRESH, type OrderNoticeMsg } from "../../shared/notify.ts";
 import { staffApi } from "./orders/api.ts";
 import { SIT_RANGE, counterFrontMid, seatYawForX } from "../../shared/seat.ts";
@@ -534,6 +535,7 @@ function renderUserBox() {
   renderMenuHead();
   $("sellerLink").classList.toggle("hidden", meInfo?.stallId == null);
   $("adminLink").classList.toggle("hidden", !meInfo?.staff);
+  $("adminLinkText").textContent = staffTitle(meInfo?.staff); // cộng tác viên: "Quản lý chợ"
   dashboardMeChanged(meInfo); // ngăn kéo đang mở: theo quyền mới (mất quyền thì tự đóng)
   syncWon(); // món đấu giá đã thắng (giỏ hàng) theo tài khoản
   void summarizeOpenOrders();

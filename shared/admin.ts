@@ -60,3 +60,11 @@ export interface AdminBanner {
   /** Bản _s của banner đang hiện trong chợ (sẽ bị thay nếu duyệt), null nếu chưa có. */
   currentUrl: string | null;
 }
+
+/**
+ * Tên khu quản trị theo vai trò: admin "Quản trị chợ" (toàn quyền), cộng tác viên "Quản lý chợ" (không có Cài đặt,
+ * Cộng tác viên) — để cộng tác viên không hiểu nhầm là mình có quyền admin.
+ */
+export function staffTitle(staff: "admin" | "collab" | null | undefined): string {
+  return staff === "collab" ? "Quản lý chợ" : "Quản trị chợ";
+}

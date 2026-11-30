@@ -7,6 +7,7 @@ import { configureUploads } from "../ui/upload.ts";
 import { lockUi } from "../uiLock.ts";
 import type { MeView } from "../../../shared/catalog.ts";
 import type { DashMode } from "../dashboard.ts";
+import { staffTitle } from "../../../shared/admin.ts";
 import { ORDERS_REFRESH } from "../../../shared/notify.ts";
 import "../admin/panel.css";
 import "./drawer.css";
@@ -94,7 +95,7 @@ function switchMode(mode: DashMode) {
 
 function Drawer(p: { mode: DashMode; me: MeView; imageBase: string; focus: number }) {
   const other: DashMode = p.mode === "admin" ? "seller" : "admin";
-  const title = p.mode === "admin" ? "Quản trị chợ" : "Quản lý sạp";
+  const title = p.mode === "admin" ? staffTitle(p.me.staff) : "Quản lý sạp";
   const page = p.mode === "admin" ? "/admin/" : "/seller/";
   useEffect(() => { (document.querySelector(".dash-drawer .dash-x") as HTMLButtonElement | null)?.focus(); }, []);
   return html`
@@ -103,7 +104,7 @@ function Drawer(p: { mode: DashMode; me: MeView; imageBase: string; focus: numbe
         : html`<${SellerBody} me=${p.me} imageBase=${p.imageBase} title=${title} focus=${p.focus} />`}
       <div class="dash-foot">
         ${allowed(other, p.me) && html`<button type="button" onClick=${() => switchMode(other)}>
-          ${other === "admin" ? "Chuyển sang Quản trị" : "Chuyển sang Quản lý sạp"}</button>`}
+          ${other === "admin" ? `Chuyển sang ${staffTitle(p.me.staff)}` : "Chuyển sang Quản lý sạp"}</button>`}
         <span class="grow"></span>
         <a href=${page} target="_blank" rel="noopener">Mở trang riêng ↗</a>
       </div>

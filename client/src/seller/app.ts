@@ -4,6 +4,7 @@ import { getMe } from "../api.ts";
 import { authEnabled, onAuthChange, signInWithGoogle, signOut } from "../auth.ts";
 import type { MeView } from "../../../shared/catalog.ts";
 import { SELLER_TABS, SellerTabView, useSellerData, type SellerTab } from "./panel.ts";
+import { staffTitle } from "../../../shared/admin.ts";
 import { startPresencePing } from "./presence.ts";
 
 const BASE_TITLE = "Quản lý sạp – Chợ 3D";
@@ -53,7 +54,7 @@ export function App(p: { imageBase: string }) {
       <nav>${SELLER_TABS.map(([id, label]) => html`<button class=${tab === id ? "on" : ""} onClick=${() => setTab(id)}>${label}</button>`)}</nav>
       <span class="grow"></span>
       <span class="muted">${me.email}</span>
-      ${me.staff && html`<a href="/admin/">Admin</a>`}
+      ${me.staff && html`<a href="/admin/">${staffTitle(me.staff)}</a>`}
       <a href="/">Về chợ</a>
       <button onClick=${logout}>Đăng xuất</button>
     </header>

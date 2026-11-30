@@ -131,8 +131,14 @@ body.customizing .hint, body.customizing .where { display: none; }
 .cz-ghost { background: transparent; color: var(--text); border: 1px solid var(--panel-line); }
 .cz-primary { background: var(--accent); color: #fff; border: 0; flex: 1.4 !important; }
 @media (max-width: 560px) { .outfit-btn { padding: 6px 8px; font-size: 12px; } }
+/* Màn hẹp: bảng chiếm nửa dưới (tối đa 420 px), nút gọn; camera tự lùi để thấy trọn nhân vật ở nửa trên (main.ts). */
 @media (max-width: 760px) {
-  .cz { top: auto; left: 8px; right: 8px; width: auto; height: 52%; }
+  .cz { top: auto; left: 8px; right: 8px; width: auto; height: min(50%, 420px); }
+  .cz-head { padding: 12px 14px 4px; }
+  .cz-head h2 { font-size: 16px; }
+  .cz-body { padding: 4px 14px 10px; }
+  .cz-foot { gap: 6px; padding: 8px 10px 10px; }
+  .cz-foot button { padding: 9px 6px; font-size: 14px; white-space: nowrap; border-radius: 9px; }
 }
 
 .join { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(20, 24, 30, 0.45); z-index: 10; padding: 16px; }
@@ -148,11 +154,12 @@ body.customizing .hint, body.customizing .where { display: none; }
 .join-card .join-label { display: block; margin: 0 0 6px; color: var(--muted); font-size: 13px; }
 
 .hidden { display: none !important; }
-/* Màn hẹp: ẩn dòng trạng thái, chữ "Chất lượng:" để logo + Giỏ + Cao/Thấp + avatar vừa một hàng. */
+/* Màn hẹp: ẩn dòng trạng thái, chữ "Chất lượng:" để logo + Giỏ + Cao/Thấp + avatar vừa một hàng; tên chợ dùng hết chỗ còn lại. */
 @media (max-width: 560px) {
-  .topbar { padding: 0 8px; }
+  .topbar { padding: 0 8px 0 12px; }
   .status, .q-label { display: none; }
   .top-right { gap: 6px; }
+  .brand { flex: 1 1 auto; min-width: 0; max-width: none; font-size: 17px; letter-spacing: 0.02em; }
 }
 
 /* ---- Popup sạp: menu, sản phẩm, ảnh lớn (bước 4) ---- */

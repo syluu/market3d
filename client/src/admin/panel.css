@@ -18,6 +18,17 @@
 .dash input[type=checkbox] { width: auto; }
 .dash .top { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .dash .top nav { display: flex; gap: 4px; }
+.dash .top nav button { white-space: nowrap; flex: none; }
+/* Màn hẹp: hàng tab xuống dòng riêng và cuộn ngang (không đẩy trang rộng hơn màn hình → điện thoại không thu nhỏ cả trang). */
+@media (max-width: 640px) {
+  .dash .top { gap: 6px 10px; padding: 8px 12px; }
+  .dash .top nav { order: 10; flex: 1 0 100%; min-width: 0; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; padding-bottom: 2px; }
+  .dash .top nav::-webkit-scrollbar { display: none; }
+  .dash .top nav button { padding: 6px 10px; font-size: 14px; }
+  .dash .top > .muted { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+  .dash .top > .grow { display: none; }
+  .dash main { padding: 12px; }
+}
 .dash .top nav button.on { background: var(--text); color: #fff; border-color: var(--text); }
 .dash .brand { font-weight: 700; }
 .dash .grow { flex: 1; }
@@ -43,6 +54,9 @@
 .dash .err { color: var(--danger); }
 .dash .ok { color: #1b7d3a; }
 @media (max-width: 640px) {
+  /* Email / tên dài không ngắt được làm bảng rộng hơn màn hình (mất cột nút) → cho ngắt ở bất kỳ đâu khi cần. */
+  .dash td { overflow-wrap: anywhere; }
+  .dash td:first-child { overflow-wrap: normal; white-space: nowrap; } /* mã ô A01, mã đơn: không ngắt */
   .dash th:nth-child(3), .dash td:nth-child(3) { display: none; }
   .dash td.act { white-space: normal; }
   .dash td.act button { margin: 2px 0; }

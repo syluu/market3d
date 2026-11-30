@@ -361,6 +361,7 @@ async function reloadCatalog() {
 
 addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight;
+  if (viewShift) { viewShift = 0; camera.clearViewOffset(); } // kích thước đổi: khung hình dịch tính lại ở khung sau
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(pixelRatioFor(quality)); // giữ trần số điểm ảnh khi đổi kích thước cửa sổ
   renderer.setSize(innerWidth, innerHeight);
@@ -477,6 +478,24 @@ function seatTick(now: number) {
 // ---------- Trang phục ----------
 let customizing = false;
 let previewYaw = 0;
+/** Chiều cao nhân vật tính cả tai / mũ / tóc búi (m) và phần vùng trống nhân vật chiếm khi chọn trang phục trên màn hẹp. */
+const CZ_AVATAR_H = 1.9, CZ_FIT_FRAC = 0.78;
+/** Vùng màn hình còn trống giữa thanh trên cùng và bảng chọn trang phục (px), null nếu bảng chưa hiện. */
+function customizerFreeBand(): { top: number; h: number } | null {
+  const panel = $("customizer");
+  if (panel.classList.contains("hidden")) return null;
+  const top = $("brand").closest(".topbar")!.getBoundingClientRect().bottom + 4;
+  const bottom = panel.getBoundingClientRect().top - 4;
+  return bottom - top > 60 ? { top, h: bottom - top } : null;
+}
+/** Dịch khung hình lên (px > 0) bằng view offset của camera; 0 = bỏ dịch. Chỉ cập nhật khi đổi. */
+let viewShift = 0;
+function setViewShift(px: number) {
+  if (px === viewShift && (px === 0 || camera.view?.enabled)) return;
+  viewShift = px;
+  if (px === 0) camera.clearViewOffset();
+  else camera.setViewOffset(innerWidth, innerHeight, 0, px, innerWidth, innerHeight);
+}
 /** Trang phục đã xác nhận (đã lưu + gửi server). null = người dùng mới. Đăng nhập rồi thì lấy bản trong DB. */
 let confirmedLook: Look | null = loadLook();
 
@@ -1481,7 +1500,14 @@ function updateApproach() {
   } else if (moveTarget !== approach.target) approach = null;
 }
 
-$("perfToggle").addEventListener("click", () => $("perf").classList.toggle("collapsed"));
+function setPerfCollapsed(c: boolean) {
+  $("perf").classList.toggle("collapsed", c);
+  $("perfToggle").textContent = c ? "+" : "–";
+  $("perfToggle").setAttribute("aria-label", c ? "Mở rộng" : "Thu gọn");
+}
+$("perfToggle").addEventListener("click", () => setPerfCollapsed(!$("perf").classList.contains("collapsed")));
+// Điện thoại: bảng Độ mượt thu gọn sẵn (chỉ còn tiêu đề) để không che cảnh chợ; bấm "+" để mở.
+if (matchMedia("(max-width: 760px)").matches) setPerfCollapsed(true);
 $("qBtn").addEventListener("click", () => { quality = quality === "high" ? "low" : "high"; autoLowered = true; applyQuality(); });
 
 // ---------- Đo hiệu năng ----------
@@ -1689,20 +1715,31 @@ function frame(now: number) {
 
   // 3) Camera đi theo phía sau (nâng theo sàn / bậc sân khấu, mượt)
   camLift += (groundAt(my.x, my.z) - camLift) * (1 - Math.exp(-10 * dt));
+  if (!customizing) setViewShift(0); // chỉ bảng chọn trang phục trên màn hẹp mới dịch khung hình
   if (freeCam) {
     camera.position.set(...freeCam.pos);
     camera.lookAt(lookAt.set(...freeCam.look));
   } else if (customizing && me) {
-    // Camera đứng trước mặt nhân vật. Trên màn hình hẹp, bảng chọn chiếm nửa dưới
-    // → nhìn thấp hơn để nhân vật nằm ở nửa trên; trên desktop lệch sang trái tránh bảng bên phải.
-    const narrow = innerWidth <= 760;
-    const d = narrow ? 4.4 : 3.6;
-    const side = narrow ? 0 : 0.9; // dịch điểm nhìn sang phải → nhân vật lệch trái màn hình
     const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
-    camPos.set(my.x - fx * d, 1.7 + camLift, my.z - fz * d);
-    camera.position.lerp(camPos, 1 - Math.exp(-6 * dt));
-    lookAt.set(my.x - fz * side, (narrow ? 0.35 : 1.0) + camLift, my.z + fx * side);
-    camera.lookAt(lookAt);
+    const free = innerWidth <= 760 ? customizerFreeBand() : null;
+    if (free) {
+      // Màn hẹp: bảng chọn chiếm nửa dưới. Lùi camera vừa đủ để cả nhân vật (kể cả tai, mũ) cao CZ_FIT_FRAC vùng trống
+      // phía trên bảng, rồi dịch khung hình (view offset) để nhân vật nằm giữa vùng trống đó thay vì giữa màn hình.
+      const frac = Math.max(0.2, free.h / innerHeight);
+      const d = Math.min(9, (CZ_AVATAR_H / CZ_FIT_FRAC) / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * frac));
+      const midY = CZ_AVATAR_H / 2 + camLift;
+      camPos.set(my.x - fx * d, midY + 0.35, my.z - fz * d);
+      camera.position.lerp(camPos, 1 - Math.exp(-6 * dt));
+      camera.lookAt(lookAt.set(my.x, midY, my.z));
+      setViewShift(Math.round(innerHeight / 2 - (free.top + free.h / 2)));
+    } else {
+      // Desktop: bảng bên phải → dịch điểm nhìn sang phải để nhân vật lệch trái màn hình.
+      const d = 3.6, side = 0.9;
+      camPos.set(my.x - fx * d, 1.7 + camLift, my.z - fz * d);
+      camera.position.lerp(camPos, 1 - Math.exp(-6 * dt));
+      lookAt.set(my.x - fz * side, 1.0 + camLift, my.z + fx * side);
+      camera.lookAt(lookAt);
+    }
   } else if (selfie && me) {
     // Selfie: kéo ngang xoay quanh mình, kéo dọc nâng / hạ máy, cuộn / chụm để xa gần (shot.ts).
     zoom = zoomStep(zoom, zoomTarget, dt);

@@ -19,7 +19,7 @@ Khi đã cấu hình Supabase (`SUPABASE_URL` + `DATABASE_URL`), **phải đăng
 
 - **WASD / phím mũi tên**: đi · **chạm/nhấp mặt đất**: đi tới đó · **kéo**: xoay camera · **cuộn chuột** (điện thoại: **chụm/mở hai ngón**): zoom gần/xa · **Enter**: chat với người đứng gần (≤ 14 m) · **bấm bảng MENU / món trên quầy**: xem hàng (≤ 8 m)
 - **Zoom camera:** từ sát sau vai (lùi ≈ 3.4 m, cao ≈ 2 m) tới nhìn rộng (lùi 13.5 m, cao ≈ 7.9 m); mặc định như trước (lùi 7.5 m, cao 4.4 m). Khoảng lùi và độ cao đổi cùng tỉ lệ nên góc nhìn xuống giữ nguyên; camera không bao giờ thấp hơn 1.6 m (đang ngồi trong sạp: 2.6 m). Zoom chạy mượt tới mức mới, dùng được cả khi đứng lẫn khi ngồi trong sạp, và được nhớ trong `localStorage` (`cho3d-cam-zoom`). Chỉ cuộn trên khung cảnh mới zoom: cuộn trong khung chat, popup, bảng chọn vẫn như thường; popup/modal đang mở hoặc đang chọn trang phục thì cuộn không đổi zoom. Nhãn tên vẫn chỉ cho người cách mình ≤ 22 m, nhân vật vẫn theo AOI của server (≤ 26 m), nên zoom xa không tốn thêm gì (người ở xa hơn hiện như trước, không có nhãn).
-- Bảng **Độ mượt** góc phải: FPS, frame time p95, draw calls, tam giác, ping, số người, băng thông vào. Nút **Chất lượng** đổi Cao/Thấp (tự hạ khi FPS < 40 trong 3 giây).
+- Bảng **Độ mượt** góc phải: FPS, frame time p95, draw calls, tam giác, ping, số người, băng thông vào. Nút **Chất lượng** trên thanh trên cùng đổi Cao/Thấp: mọi người bắt đầu ở **Cao**, chỉ chuyển Thấp khi tự bấm (không tự hạ theo FPS).
 - `window.__perf` chứa các số đo này cho test tự động; `window.__game` cho biết trang phục server đang thấy.
 
 ### Trang phục
@@ -191,7 +191,7 @@ Cổng ở lối vào (`GATE_Z = −24`, sau chỗ xuất hiện, đủ xa để
   | Trung thu | 7 | 4.5k | 260 |
 
   Đo ở server demo (Chrome headless, 1280 × 800, chất lượng Cao): đứng đầu dãy nhìn ra cổng 45 draw call trước (cổng cũ ở cuối dãy, không trong khung hình) → 50 (Mặc định) / 52–54 (các chủ đề khác); từ ngoài cổng nhìn vào cả chợ 61–67. Hạt có cỡ tối đa ~9–11 px nên đứng sát cũng không tốn fill-rate.
-- **Chất lượng Thấp** (nút Chất lượng hoặc tự hạ khi FPS thấp): ẩn hạt (tuyết, đom đóm, pháo hoa), đèn nháy ~5 lần/giây; cổng vẫn hiện đủ.
+- **Chất lượng Thấp** (người dùng bấm nút Chất lượng): ẩn hạt (tuyết, đom đóm, pháo hoa), đèn nháy ~5 lần/giây; cổng vẫn hiện đủ.
 - **Thử không cần DB:** `DEMO_STALLS=12 GATE_THEME=christmas GATE_TITLE="CHỢ NOEL" npm run demo:presence`, hoặc đổi lúc đang chạy: `curl 'http://localhost:2567/api/demo/set?theme=tet&stalls=12'` (`theme`, `title`, `stalls` — sạp thêm vào lấy ô trống nhỏ nhất như admin). `window.__game.gate` cho biết chủ đề, số mesh, tam giác, hạt; `__game.freeCam = { pos: [x, y, z], look: [x, y, z] }` đặt camera tùy ý để chụp màn hình (null để trả lại).
 
 ### Cài đặt chung của chợ (`market_settings`) — thêm cài đặt mới

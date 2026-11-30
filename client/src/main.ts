@@ -178,7 +178,7 @@ function applyDonation(s: PublicSettings, rows: number) {
   ambience.shadowFlags(donation.group);
 }
 applyDonation(catalog.settings, catalog.rows);
-/** Bảng "Độ mượt" góc trên phải: admin ẩn / hiện cho mọi người (vẫn đo FPS để tự hạ chất lượng). */
+/** Bảng "Độ mượt" góc trên phải: admin ẩn / hiện cho mọi người (vẫn đo FPS khi ẩn). */
 const applyPerfBox = (s: PublicSettings) => $("perf").classList.toggle("hidden", !s.showPerf);
 /** Nền + viền tên trên đầu nhân vật (cài đặt admin): labels tạo ở dưới, nên gọi lại sau khi tạo. */
 const applyNameTags = (s: PublicSettings) => labels?.setBoxed(s.nameTagBox);
@@ -1508,11 +1508,12 @@ function setPerfCollapsed(c: boolean) {
 $("perfToggle").addEventListener("click", () => setPerfCollapsed(!$("perf").classList.contains("collapsed")));
 // Điện thoại: bảng Độ mượt thu gọn sẵn (chỉ còn tiêu đề) để không che cảnh chợ; bấm "+" để mở.
 if (matchMedia("(max-width: 760px)").matches) setPerfCollapsed(true);
-$("qBtn").addEventListener("click", () => { quality = quality === "high" ? "low" : "high"; autoLowered = true; applyQuality(); });
+// Chất lượng luôn bắt đầu ở Cao cho mọi người; chỉ đổi khi người dùng tự bấm (không tự hạ theo FPS).
+$("qBtn").addEventListener("click", () => { quality = quality === "high" ? "low" : "high"; applyQuality(); });
 
 // ---------- Đo hiệu năng ----------
 const frameTimes: number[] = [];
-let fpsFrames = 0, fpsT = performance.now(), fps = 0, lowFpsSecs = 0, autoLowered = false;
+let fpsFrames = 0, fpsT = performance.now(), fps = 0;
 let netLast = 0, netKBs = 0;
 const perf = { fps: 0, frameP95: 0, drawCalls: 0, triangles: 0, ping: NaN, players: 0, netKBs: 0, quality };
 (window as any).__perf = perf;
@@ -1599,12 +1600,6 @@ function updateHud(now: number) {
   if (Number.isFinite(pingMs)) grade($("pPing"), pingMs, 60, 150, false);
   $("pPlayers").textContent = String(perf.players);
   $("pNet").textContent = netKBs.toFixed(1) + " KB/s";
-
-  // Tự hạ chất lượng nếu FPS thấp 3 giây liên tục (giống PerformanceMonitor của drei).
-  if (!autoLowered && quality === "high") {
-    lowFpsSecs = fps < 40 ? lowFpsSecs + 1 : 0;
-    if (lowFpsSecs >= 3) { quality = "low"; autoLowered = true; applyQuality(); console.info("[perf] FPS thấp → hạ chất lượng"); }
-  }
 }
 
 /** Chỉ cho test/chụp màn hình tự động (__game.freeCam): đặt camera ở vị trí bất kỳ, kể cả ngoài vùng đi. */

@@ -5,6 +5,25 @@ import { vietQrPayload } from "../../../shared/vietqr.ts";
 import { BANKS, bankName, type PaymentInfo } from "../../../shared/orders.ts";
 import { WebhookCard } from "../orders/webhookCard.ts";
 
+/** Thông báo Google Chat: tự khai webhook (admin cho phép) hoặc chỉ báo là admin đang gửi vào Space chung. */
+function SellerNotifyCard() {
+  const [info, setInfo] = useState<{ allowed: boolean; shared: boolean } | null>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => { sellerApi.notify().then(setInfo, (e) => setErr(errMsg(e))); }, []);
+  if (!info) return html`<div class="card"><h3>Thông báo qua Google Chat</h3><p class=${err ? "err" : "muted"}>${err || "Đang tải…"}</p></div>`;
+  if (!info.allowed) {
+    return html`<div class="card">
+      <h3>Thông báo qua Google Chat</h3>
+      <p class="muted"><small>${info.shared
+        ? "Admin đang gửi thông báo đơn của mọi sạp vào một Space Google Chat chung. Khi người mua báo đã chuyển khoản, tin sẽ tag tên bạn — hãy chắc là bạn đã được mời vào Space đó."
+        : "Admin đang dùng webhook chung cho mọi sạp nhưng chưa khai link, nên tạm thời chưa có tin Google Chat. Bạn vẫn nhận popup trong chợ."}</small></p>
+    </div>`;
+  }
+  return html`<${WebhookCard} title="Thông báo qua Google Chat"
+    hint=${"Khi người mua bấm \u201CTôi đã chuyển khoản\u201D, chợ gửi tin vào Space Google Chat của bạn (mã đơn, số tiền, món) và tag tên bạn, để bạn mở app ngân hàng kiểm tra."}
+    load=${async () => (await sellerApi.notify()).webhook} save=${sellerApi.setNotify} test=${sellerApi.testNotify} />`;
+}
+
 export function SellerPaymentTab() {
   const [form, setForm] = useState<PaymentInfo>({ bank: BANKS[0].bin, account: "", name: "" });
   const [saved, setSaved] = useState<PaymentInfo | null | undefined>(undefined);
@@ -76,7 +95,5 @@ export function SellerPaymentTab() {
         kèm số tiền và nội dung là mã đơn.
       </small></p>
     </div>`}
-    <${WebhookCard} title="Thông báo qua Google Chat"
-      hint=${"Khi người mua bấm \u201CTôi đã chuyển khoản\u201D, chợ gửi tin vào Space Google Chat của bạn (mã đơn, số tiền, món) để bạn mở app ngân hàng kiểm tra."}
-      load=${sellerApi.notify} save=${sellerApi.setNotify} test=${sellerApi.testNotify} />`;
+    <${SellerNotifyCard} />`;
 }

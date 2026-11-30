@@ -158,6 +158,13 @@ describe("thắng → giỏ → báo chuyển khoản → admin xác nhận", ()
     const bad = await json(await call("admin", "POST", "/api/admin/notify/test", { webhook: HOOK }));
     expect(bad.status).toBe(400);
     expect(bad.body.error).toMatch(/404/);
+    // webhook chung cho đơn của các sạp: gửi thử theo target
+    chat.status = 200;
+    expect((await call("admin", "POST", "/api/admin/notify/test", { target: "market" })).status).toBe(400); // chưa lưu
+    await call("admin", "PUT", "/api/admin/settings", { marketWebhook: HOOK, sellerWebhooks: false });
+    expect((await call("admin", "POST", "/api/admin/notify/test", { target: "market" })).status).toBe(204);
+    expect(chat.sent.at(-1)!.text).toContain("đơn hàng của các sạp");
+    await call("admin", "PUT", "/api/admin/settings", { marketWebhook: null, sellerWebhooks: true });
   });
 
   it("cài đặt đấu giá không lộ ra catalog công khai", async () => {

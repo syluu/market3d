@@ -13,7 +13,8 @@ import { handle } from "./handle.ts";
 import { parseChatWebhook, type OrderNoticeMsg } from "../../shared/notify.ts";
 import type { OrderView } from "../../shared/orders.ts";
 import { notifyChat, orderClaimedText, publicOrigin, sendTest, type FetchFn } from "../notify/chat.ts";
-import { getStallWebhook, setStallWebhook } from "../notify/store.ts";
+import { getStallWebhook, setStallWebhook, stallNotifyTarget, userGoogleId } from "../notify/store.ts";
+import { ForbiddenError } from "../admin/errors.ts";
 import { loadSettings } from "../settings.ts";
 import { ValidationError } from "../validate.ts";
 
@@ -78,10 +79,11 @@ export function orderApiRoutes(app: Application, d: OrderDeps) {
     const order = await transition(d.sql, mine(req), idOf(req), "claim", { actorId: userOf(req).id });
     d.onNotice?.(notice("claimed", order));
     const origin = publicOrigin(req);
-    Promise.all([getStallWebhook(d.sql, order.stall.id), loadSettings(d.sql)]).then(
-      ([url, settings]) => notifyChat(url, orderClaimedText(order, origin, settings.gateTitle), d.fetch),
-      (e) => console.warn("[notify] Không đọc được webhook của sạp:", (e as Error).message),
-    );
+    void (async () => {
+      const settings = await loadSettings(d.sql);
+      const t = await stallNotifyTarget(d.sql, order.stall.id, settings);
+      notifyChat(t.url, orderClaimedText(order, origin, settings.gateTitle, t.mention), d.fetch);
+    })().catch((e) => console.warn("[notify] Không đọc được webhook của sạp:", (e as Error).message));
     res.json(order);
   }));
   buyer.post("/:id/cancel", handle(async (req, res) => {
@@ -100,19 +102,29 @@ export function orderApiRoutes(app: Application, d: OrderDeps) {
   seller.put("/payment", handle(async (req, res) => {
     res.json({ payment: await setPayment(d.sql, stallOf(req), parsePaymentInput(req.body)) });
   }));
-  // Webhook Google Chat: người mua báo đã chuyển khoản → gửi tin vào Space của người bán.
-  seller.get("/notify", handle(async (req, res) => { res.json({ webhook: await getStallWebhook(d.sql, stallOf(req)) }); }));
+  // Webhook Google Chat: người mua báo đã chuyển khoản → gửi tin vào Space của người bán (tag chủ sạp).
+  // Admin tắt "cho người bán tự khai webhook" → mọi sạp dùng webhook chung của chợ, người bán chỉ xem (allowed: false).
+  const sellerHooksAllowed = async () => {
+    if (!(await loadSettings(d.sql)).sellerWebhooks) throw new ForbiddenError("Admin đang dùng webhook chung cho mọi sạp");
+  };
+  seller.get("/notify", handle(async (req, res) => {
+    const settings = await loadSettings(d.sql);
+    res.json({ webhook: await getStallWebhook(d.sql, stallOf(req)), allowed: settings.sellerWebhooks, shared: !!settings.marketWebhook });
+  }));
   seller.put("/notify", handle(async (req, res) => {
+    await sellerHooksAllowed();
     const r = parseChatWebhook((req.body as { webhook?: unknown } | undefined)?.webhook);
     if (!r.ok) throw new ValidationError(r.error);
     res.json({ webhook: await setStallWebhook(d.sql, stallOf(req), r.value) });
   }));
   seller.post("/notify/test", handle(async (req, res) => {
+    await sellerHooksAllowed();
     const r = parseChatWebhook((req.body as { webhook?: unknown } | undefined)?.webhook);
     if (!r.ok) throw new ValidationError(r.error);
     const url = r.value ?? await getStallWebhook(d.sql, stallOf(req));
     if (!url) throw new ValidationError("Chưa có link webhook");
-    await sendTest(url, "sạp của bạn", (await loadSettings(d.sql)).gateTitle, d.fetch);
+    const mention = await userGoogleId(d.sql, userOf(req).id);
+    await sendTest(url, "sạp của bạn", (await loadSettings(d.sql)).gateTitle, mention, d.fetch);
     res.status(204).end();
   }));
   seller.put("/products/:id/stock", handle(async (req, res) => {

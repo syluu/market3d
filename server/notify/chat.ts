@@ -48,10 +48,14 @@ function plain(s: string): string {
   return s.replace(/[*_~`<>|]/g, " ").replace(/\s+/g, " ").trim();
 }
 
+/** Tag một người trong Google Chat theo ID Google (chuỗi số đã kiểm tra lúc đăng nhập). */
+const tag = (googleId: string | null | undefined) => (googleId && /^[0-9]{1,32}$/.test(googleId) ? `<users/${googleId}>` : "");
+
 /** Tên chợ admin đặt (Cài đặt → Cổng chào → Chữ trên cổng) đứng đầu mọi tin. */
 const head = (market: string) => `*${plain(market) || "Chợ 3D"}*`;
 
-export function orderClaimedText(o: OrderView, origin: string, market: string): string {
+/** mention = ID Google của chủ sạp (null = chưa biết → không tag). */
+export function orderClaimedText(o: OrderView, origin: string, market: string, mention?: string | null): string {
   const items = o.items.map((i) => `• ${plain(i.name)} × ${i.qty}`).join("\n");
   return [
     `🧾 ${head(market)} · *Đơn ${o.code} cần kiểm tra chuyển khoản* — sạp ${plain(o.stall.code)} ${plain(o.stall.name)}`,
@@ -59,6 +63,7 @@ export function orderClaimedText(o: OrderView, origin: string, market: string): 
     items,
     o.note ? `Ghi chú: ${plain(o.note)}` : "",
     `Mở app ngân hàng kiểm tra rồi bấm "Đã nhận tiền": <${origin}/seller/|Quản lý sạp>`,
+    tag(mention) ? `👤 Chủ sạp: ${tag(mention)}` : "",
   ].filter(Boolean).join("\n");
 }
 
@@ -73,12 +78,16 @@ export function lotClaimedText(l: LotClaim, origin: string, market: string): str
   ].join("\n");
 }
 
-export function testText(where: string, market: string): string {
-  return `✅ ${head(market)}: webhook cho ${plain(where)} hoạt động. Khi người mua báo đã chuyển khoản, tin sẽ gửi vào đây.`;
+/** mention = ID Google của người bấm "Gửi thử" → tag chính họ để thấy tag có hoạt động. */
+export function testText(where: string, market: string, mention?: string | null): string {
+  const t = `✅ ${head(market)}: webhook cho ${plain(where)} hoạt động. Khi người mua báo đã chuyển khoản, tin sẽ gửi vào đây.`;
+  return tag(mention) ? `${t}\n👤 Thử tag: ${tag(mention)}` : t;
 }
 
 /** Gửi tin thử (nút "Gửi thử"); lỗi từ Google Chat → 400 kèm lý do để người dùng sửa link. */
-export async function sendTest(url: string, where: string, market: string, fetchFn?: FetchFn): Promise<void> {
-  try { await sendChat(url, testText(where, market), fetchFn); }
+export async function sendTest(
+  url: string, where: string, market: string, mention: string | null, fetchFn?: FetchFn,
+): Promise<void> {
+  try { await sendChat(url, testText(where, market, mention), fetchFn); }
   catch (e) { throw new ValidationError("Gửi thử không được: " + (e as Error).message); }
 }

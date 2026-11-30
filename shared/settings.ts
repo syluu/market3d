@@ -199,6 +199,13 @@ export interface MarketSettings {
   auctionResultSec: number;
   /** Đấu giá: Incoming Webhook Google Chat — người thắng báo đã chuyển khoản thì gửi tin vào đây (null = không gửi). */
   auctionWebhook: string | null;
+  /**
+   * Đơn của sạp: true = mỗi người bán tự khai webhook Google Chat (tab Thanh toán); false = mọi sạp dùng chung
+   * `marketWebhook` của admin (một Space chung, tin tag chủ sạp).
+   */
+  sellerWebhooks: boolean;
+  /** Webhook chung cho đơn của mọi sạp khi sellerWebhooks = false (null = không gửi). */
+  marketWebhook: string | null;
   /** Email cộng tác viên (chữ thường): vào trang quản trị như admin trừ Cài đặt và Cộng tác viên. Chỉ admin xem / sửa. */
   collaborators: string[];
 }
@@ -213,11 +220,12 @@ export const DEFAULT_SETTINGS: MarketSettings = {
   stageSlides: [], stageSlideSeconds: STAGE_SLIDE_SECONDS.default, stageMusic: DEFAULT_STAGE_MUSIC, stageVideo: false, stageLights: true, stageTracks: [],
   avatarStyle: "chibi", effects: DEFAULT_EFFECTS, showPerf: true, nameTagBox: true, donation: DEFAULT_DONATION, announcements: DEFAULT_ANNOUNCEMENTS,
   auctionPayment: null, auctionChain: DEFAULT_AUCTION_CHAIN, auctionResultSec: RESULT_SEC.default, auctionWebhook: null,
+  sellerWebhooks: true, marketWebhook: null,
   collaborators: [],
 };
 
 /** Các cài đặt không công khai (không có trong catalog): thư viện nhạc, cài đặt đấu giá. */
-export type PrivateSettingName = "stageTracks" | "auctionPayment" | "auctionChain" | "auctionResultSec" | "auctionWebhook" | "collaborators";
+export type PrivateSettingName = "stageTracks" | "auctionPayment" | "auctionChain" | "auctionResultSec" | "auctionWebhook" | "sellerWebhooks" | "marketWebhook" | "collaborators";
 /** Phần gửi cho mọi người (trong catalog): bỏ các cài đặt không công khai. */
 export type PublicSettings = Omit<MarketSettings, PrivateSettingName>;
 
@@ -609,6 +617,8 @@ export const SETTING_FIELDS: { [K in keyof MarketSettings]: FieldDef<K> } = {
   auctionChain: { key: "auction_chain", public: false, parse: parseAuctionChain },
   auctionResultSec: { key: "auction_result_sec", public: false, parse: parseAuctionResultSec },
   auctionWebhook: { key: "auction_webhook", public: false, parse: parseChatWebhook },
+  sellerWebhooks: { key: "seller_webhooks", public: false, parse: parseBool("Cho người bán tự khai webhook") },
+  marketWebhook: { key: "market_webhook", public: false, parse: parseChatWebhook },
   collaborators: { key: "collaborators", public: false, parse: parseCollaborators },
 };
 

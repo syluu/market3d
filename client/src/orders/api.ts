@@ -44,8 +44,11 @@ export const sellerApi = {
   payment: async () => (await api<{ payment: PaymentInfo | null }>("/api/seller/payment")).payment,
   setPayment: async (p: PaymentInfo | null) =>
     (await api<{ payment: PaymentInfo | null }>("/api/seller/payment", { method: "PUT", body: JSON.stringify(p ?? { bank: null }) })).payment,
-  /** Webhook Google Chat của sạp (null = chưa khai). */
-  notify: async () => (await api<{ webhook: string | null }>("/api/seller/notify")).webhook,
+  /**
+   * Webhook Google Chat của sạp (null = chưa khai). allowed = admin cho người bán tự khai; false → admin dùng webhook chung
+   * (shared = admin đã khai webhook chung).
+   */
+  notify: () => api<{ webhook: string | null; allowed: boolean; shared: boolean }>("/api/seller/notify"),
   setNotify: async (webhook: string | null) =>
     (await api<{ webhook: string | null }>("/api/seller/notify", { method: "PUT", body: JSON.stringify({ webhook }) })).webhook,
   /** Gửi tin thử tới link đang nhập (rỗng = link đã lưu). */

@@ -35,7 +35,17 @@ export function remoteJwks(supabaseUrl: string): JWTVerifyGetKey {
   return createRemoteJWKSet(new URL(`${supabaseUrl}/auth/v1/.well-known/jwks.json`));
 }
 
-interface Claims { sub: string; email: string; name: string }
+interface Claims {
+  sub: string; email: string; name: string;
+  /** ID tài khoản Google (user_metadata.provider_id): để tag trong Google Chat. null nếu token không có. */
+  googleId?: string | null;
+}
+
+/** ID Google trong user_metadata của Supabase (provider_id, hoặc sub của Google): chuỗi số. */
+export function googleIdOf(meta: Record<string, unknown>): string | null {
+  const v = [meta.provider_id, meta.sub].find((x) => typeof x === "string" && /^[0-9]{1,32}$/.test(x));
+  return (v as string | undefined) ?? null;
+}
 
 export class Auth {
   constructor(private d: AuthDeps) {}
@@ -66,7 +76,7 @@ export class Auth {
     const raw = [meta.full_name, meta.name].find((v) => typeof v === "string" && v.trim()) as string | undefined;
     const lower = email.toLowerCase();
     const name = (raw ?? lower.split("@")[0]).replace(/\s+/g, " ").trim().slice(0, 40);
-    return { sub, email: lower, name };
+    return { sub, email: lower, name, googleId: googleIdOf(meta) };
   }
 
   async userFromToken(token: string): Promise<AuthUser> {
@@ -80,9 +90,9 @@ export class Auth {
     try {
       result = await this.d.sql.begin(async (tx) => {
         const [u] = await tx<{ id: string; email: string; display_name: string; role: Role; disabled: boolean; look: unknown; name_confirmed: boolean }[]>`
-          insert into users (id, email, display_name, role)
-          values (${c.sub}, ${c.email}, ${c.name}, ${isAdmin ? "admin" : "user"})
-          on conflict (id) do update set email = excluded.email
+          insert into users (id, email, display_name, role, google_id)
+          values (${c.sub}, ${c.email}, ${c.name}, ${isAdmin ? "admin" : "user"}, ${c.googleId ?? null})
+          on conflict (id) do update set email = excluded.email, google_id = coalesce(excluded.google_id, users.google_id)
           returning id, email, display_name, role, disabled, look, name_confirmed`;
         let role = u.role;
         if (isAdmin && role !== "admin") role = "admin";

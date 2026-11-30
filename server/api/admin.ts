@@ -10,6 +10,7 @@ import { parseId, parseSettingsInput, parseStallInput, parseUserPatch, parseUuid
 import { loadSettings, saveSettings } from "../settings.ts";
 import { parseChatWebhook } from "../../shared/notify.ts";
 import { sendTest, type FetchFn } from "../notify/chat.ts";
+import { userGoogleId } from "../notify/store.ts";
 import { COLLAB_SETTINGS, mergeTrackEdits, resolveStageMusic, stageMusicTrackProblem, type MarketSettings } from "../../shared/settings.ts";
 import { handle } from "./handle.ts";
 import { adminOrderRoutes } from "./orders.ts";
@@ -146,14 +147,18 @@ export function adminApiRoutes(app: Application, d: AdminDeps) {
     res.json({ settings });
   }));
 
-  // Gửi thử webhook Google Chat (ô "Webhook đấu giá" ở Cài đặt): link trong body, để trống thì dùng link đã lưu.
+  // Gửi thử webhook Google Chat (Cài đặt): target "auction" (đấu giá) hoặc "market" (webhook chung cho đơn của mọi sạp).
+  // Link trong body; để trống thì dùng link đã lưu. Tin tag chính admin đang bấm để thấy tag có hoạt động.
   r.post("/notify/test", adminOnly, handle(async (req, res) => {
-    const p = parseChatWebhook((req.body as { webhook?: unknown } | undefined)?.webhook);
+    const body = (req.body ?? {}) as { webhook?: unknown; target?: unknown };
+    const target = body.target === "market" ? "market" : "auction";
+    const p = parseChatWebhook(body.webhook);
     if (!p.ok) throw new ValidationError(p.error);
     const settings = await loadSettings(d.sql);
-    const url = p.value ?? settings.auctionWebhook;
+    const url = p.value ?? (target === "market" ? settings.marketWebhook : settings.auctionWebhook);
     if (!url) throw new ValidationError("Chưa có link webhook");
-    await sendTest(url, "đấu giá", settings.gateTitle, d.fetch);
+    const mention = await userGoogleId(d.sql, (req as AuthedRequest).user.id);
+    await sendTest(url, target === "market" ? "đơn hàng của các sạp" : "đấu giá", settings.gateTitle, mention, d.fetch);
     res.status(204).end();
   }));
 

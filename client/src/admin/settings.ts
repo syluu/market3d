@@ -11,18 +11,55 @@ import { BANKS, bankName, type PaymentInfo } from "../../../shared/orders.ts";
 import { CHAIN_GAP_SEC, RESULT_SEC } from "../../../shared/auction.ts";
 import { WebhookCard } from "../orders/webhookCard.ts";
 
-const auctionWebhook = {
-  load: async () => (await api<{ settings: MarketSettings }>("/api/admin/settings")).settings.auctionWebhook,
-  save: async (url: string | null) => (await api<{ settings: MarketSettings }>("/api/admin/settings",
-    { method: "PUT", body: JSON.stringify({ auctionWebhook: url }) })).settings.auctionWebhook,
-  test: (url: string) => api<void>("/api/admin/notify/test", { method: "POST", body: JSON.stringify({ webhook: url }) }),
-};
+type Settings = { settings: MarketSettings };
+const getSettings = async () => (await api<Settings>("/api/admin/settings")).settings;
+const putSettings = async (body: Partial<MarketSettings>) =>
+  (await api<Settings>("/api/admin/settings", { method: "PUT", body: JSON.stringify(body) })).settings;
+const testHook = (target: "auction" | "market") => (url: string) =>
+  api<void>("/api/admin/notify/test", { method: "POST", body: JSON.stringify({ webhook: url, target }) });
 
 /** Webhook Google Chat cho đấu giá: người thắng báo đã chuyển khoản → tin vào Space của công ty. */
 function AuctionWebhookCard() {
   return html`<${WebhookCard} title="Đấu giá: thông báo qua Google Chat"
     hint=${"Khi người thắng bấm \u201CTôi đã chuyển khoản\u201D, chợ gửi tin (mã DG…, món, số tiền, người thắng) vào Space này để kiểm tra tài khoản công ty."}
-    load=${auctionWebhook.load} save=${auctionWebhook.save} test=${auctionWebhook.test} />`;
+    load=${async () => (await getSettings()).auctionWebhook}
+    save=${async (url: string | null) => (await putSettings({ auctionWebhook: url })).auctionWebhook}
+    test=${testHook("auction")} />`;
+}
+
+/**
+ * Đơn của sạp: cho người bán tự khai webhook (mỗi sạp một Space) hoặc admin khai một webhook chung cho mọi sạp
+ * (các người bán cùng một Space; tin luôn tag chủ sạp).
+ */
+function OrderWebhookCard() {
+  const [own, setOwn] = useState<boolean | null>(null);
+  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { getSettings().then((s) => setOwn(s.sellerWebhooks), (e) => setMsg({ text: errMsg(e), ok: false })); }, []);
+  if (own === null) return html`<div class="card"><h3>Đơn hàng: thông báo qua Google Chat</h3><p class=${msg ? "err" : "muted"}>${msg?.text ?? "Đang tải…"}</p></div>`;
+  const toggle = async (v: boolean) => {
+    setBusy(true);
+    try { setOwn((await putSettings({ sellerWebhooks: v })).sellerWebhooks); setMsg({ text: "Đã lưu", ok: true }); }
+    catch (e) { setMsg({ text: errMsg(e), ok: false }); }
+    setBusy(false);
+  };
+  return html`
+    <div class="card">
+      <h3>Đơn hàng: thông báo qua Google Chat</h3>
+      <label class="check">
+        <input type="checkbox" checked=${own} disabled=${busy} onChange=${(e: Event) => { void toggle((e.currentTarget as HTMLInputElement).checked); }} />
+        Cho người bán tự khai webhook (tab Thanh toán của mỗi sạp)
+      </label>
+      <p class="muted"><small>${own
+        ? "Mỗi sạp gửi vào Space riêng của người bán. Tắt để dùng một Space chung cho mọi sạp (khai link bên dưới); webhook người bán đã khai được giữ lại, bật lại thì dùng tiếp."
+        : "Mọi sạp gửi vào webhook chung bên dưới. Tin luôn tag chủ sạp (người bán cần được mời vào Space và đã đăng nhập chợ ít nhất một lần)."}</small></p>
+      ${msg && html`<p class=${msg.ok ? "ok" : "err"}>${msg.text}</p>`}
+    </div>
+    ${!own && html`<${WebhookCard} title="Webhook chung cho đơn của mọi sạp"
+      hint=${"Khi người mua bấm \u201CTôi đã chuyển khoản\u201D ở bất kỳ sạp nào, chợ gửi tin (sạp, mã đơn, số tiền, món) vào Space này và tag chủ sạp."}
+      load=${async () => (await getSettings()).marketWebhook}
+      save=${async (url: string | null) => (await putSettings({ marketWebhook: url })).marketWebhook}
+      test=${testHook("market")} />`}`;
 }
 
 /** Đấu giá: tài khoản công ty nhận tiền, nối tiếp tự động, thời gian hiện kết quả. Không công khai (chỉ admin / người thắng). */
@@ -137,7 +174,7 @@ function MarketCard() {
 
 export function SettingsTab({ imageBase }: { imageBase: string }) {
   return html`<${MarketCard} /><${LookCard} /><${DonationCard} imageBase=${imageBase} />
-    <${AuctionCard} /><${AuctionWebhookCard} /><${AoiCard} />`;
+    <${OrderWebhookCard} /><${AuctionCard} /><${AuctionWebhookCard} /><${AoiCard} />`;
 }
 
 /** Thẻ cài đặt một object (đọc từ /api/admin/settings, lưu riêng khóa của nó). */

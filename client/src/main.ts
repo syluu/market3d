@@ -20,7 +20,8 @@ import { buildDonationBoxes, openDonationPopup, type DonationBoxes } from "./don
 import { api, ApiError, getConfig, loadCatalog } from "./api.ts";
 import { clampWalk, groundHeight, nextWaypoint, stageCameraClip, walkRects } from "../../shared/stage.ts";
 import type { AvatarStyle, PublicSettings } from "../../shared/settings.ts";
-import { buildStage, type Stage } from "./stage.ts";
+import { buildStage, TRUSS_Y, type Stage } from "./stage.ts";
+import { buildStreetBanners, type StreetBannerView } from "./streetBanners.ts";
 import { SlideshowContent, StageScreen } from "./stageScreen.ts";
 import { StageAudio } from "./stageMusic.ts";
 import { beatAt, newBeatState } from "./stageSync.ts";
@@ -126,6 +127,7 @@ const applyQuality = () => {
   // Máy chất lượng thấp: nhân vật hình hộp, bỏ bóng đổ và hậu kỳ.
   avatars?.setStyle(avatarStyleFor(catalog.settings));
   ambience?.setQuality(quality);
+  if (streetBannersJson) applyStreetBanners(catalog.settings, catalog.rows); // độ nét texture theo chất lượng
   $("qText").textContent = quality === "high" ? "Cao" : "Thấp";
   $("qBtn").classList.toggle("low", quality === "low");
 };
@@ -178,6 +180,21 @@ function applyDonation(s: PublicSettings, rows: number) {
   ambience.shadowFlags(donation.group);
 }
 applyDonation(catalog.settings, catalog.rows);
+/** Băng rôn ngang lối đi / trên nóc sân khấu (streetBanners.ts): dựng lại khi admin đổi, chợ đổi số hàng hoặc đổi chất lượng. */
+let streetBanners: StreetBannerView | null = null;
+let streetBannersJson = "";
+function applyStreetBanners(s: PublicSettings, rows: number) {
+  const key = JSON.stringify([s.streetBanners, rows, quality]);
+  if (key === streetBannersJson) return;
+  streetBannersJson = key;
+  streetBanners?.dispose();
+  streetBanners = null;
+  if (!s.streetBanners.items.some((it) => it.enabled)) return;
+  streetBanners = buildStreetBanners(s.streetBanners, rows, appConfig.imageBaseUrl, TRUSS_Y + 0.58, quality);
+  scene.add(streetBanners.group);
+  ambience.shadowFlags(streetBanners.group);
+}
+applyStreetBanners(catalog.settings, catalog.rows);
 /** Bảng "Độ mượt" góc trên phải: admin ẩn / hiện cho mọi người (vẫn đo FPS khi ẩn). */
 const applyPerfBox = (s: PublicSettings) => $("perf").classList.toggle("hidden", !s.showPerf);
 /** Nền + viền tên trên đầu nhân vật (cài đặt admin): labels tạo ở dưới, nên gọi lại sau khi tạo. */
@@ -331,6 +348,7 @@ async function reloadCatalog() {
     catalog = { ...catalog, settings: next.settings };
   }
   applyDonation(catalog.settings, catalog.rows);
+  applyStreetBanners(catalog.settings, catalog.rows);
   const json = marketKey(next);
   if (json === catalogJson) return;
   const old = market;
@@ -355,6 +373,7 @@ async function reloadCatalog() {
   approach = null; // vật đang đi tới thuộc cảnh cũ
   walk = walkRects(next.rows);
   applyDonation(catalog.settings, next.rows);
+  applyStreetBanners(catalog.settings, next.rows);
   applyQuality();
   lastWhere = "";
 }
@@ -1520,6 +1539,8 @@ const perf = { fps: 0, frameP95: 0, drawCalls: 0, triangles: 0, ping: NaN, playe
 // Dùng cho test tự động: trạng thái server nhìn thấy (đã đồng bộ) của mình và người khác.
 (window as any).__game = {
   get customizing() { return customizing; },
+  /** Băng rôn đang dựng: số mesh, có trong cảnh không (null = không có băng rôn nào đang hiện). */
+  get streetBanners() { return streetBanners ? { meshes: streetBanners.group.children.length, inScene: !!streetBanners.group.parent } : null; },
   get myServerLook() { return room ? toLook(room.state.players.get(myKey)?.look ?? {}) : null; },
   remoteLook: (name: string) => {
     for (const r of remotes.values()) if (r.name === name) return toLook(r.state.look);

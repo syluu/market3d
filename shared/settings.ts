@@ -163,6 +163,41 @@ export interface Announcements {
 }
 export const DEFAULT_ANNOUNCEMENTS: Announcements = { items: [], seconds: ANNOUNCE_SECONDS.default };
 
+// ---- Băng rôn: căng ngang lối đi chợ và trên nóc sân khấu (ảnh + chữ) ----
+
+export const STREET_BANNER_MAX = 6;
+export const STREET_BANNER_TITLE_MAX = 60;
+export const STREET_BANNER_TEXT_MAX = 120;
+/** Chỗ treo: "street" = căng ngang lối đi (đầu chợ rồi các khe giữa hai hàng sạp), "stage" = trên nóc sân khấu (một cái). */
+export const STREET_BANNER_PLACES = [
+  { id: "street", label: "Ngang lối đi chợ" },
+  { id: "stage", label: "Trên nóc sân khấu" },
+] as const;
+export type StreetBannerPlace = (typeof STREET_BANNER_PLACES)[number]["id"];
+/** Bảng màu nền / chữ / viền (client vẽ theo chỉ số). */
+export const STREET_BANNER_COLORS = [
+  { label: "Đỏ – chữ vàng", bg: "#c4161c", fg: "#ffe14d", line: "#ffd23f" },
+  { label: "Xanh dương – chữ trắng", bg: "#1556b8", fg: "#ffffff", line: "#9fd0ff" },
+  { label: "Xanh lá – chữ trắng", bg: "#1f8a4c", fg: "#ffffff", line: "#bdf3c8" },
+  { label: "Cam – chữ trắng", bg: "#e8701a", fg: "#ffffff", line: "#ffe0a8" },
+  { label: "Trắng – chữ đỏ", bg: "#fffaf0", fg: "#c4161c", line: "#c4161c" },
+] as const;
+
+export interface StreetBanner {
+  id: string;
+  enabled: boolean;
+  place: StreetBannerPlace;
+  /** "" = không có ảnh (chỉ chữ); ảnh đã upload (`stage/{uuid}.webp`) hoặc URL http/https. */
+  image: string;
+  title: string;
+  /** Dòng phụ (vd. số tài khoản, hotline, khẩu hiệu). */
+  text: string;
+  /** Chỉ số trong STREET_BANNER_COLORS. */
+  color: number;
+}
+export interface StreetBanners { items: StreetBanner[] }
+export const DEFAULT_STREET_BANNERS: StreetBanners = { items: [] };
+
 export interface MarketSettings {
   /** Trang trí cổng chào ở lối vào. */
   gateTheme: GateTheme;
@@ -191,6 +226,8 @@ export interface MarketSettings {
   donation: Donation;
   /** Box thông báo / quảng cáo góc trên bên phải (tab admin "Thông báo"). */
   announcements: Announcements;
+  /** Băng rôn ngang lối đi / trên nóc sân khấu (tab admin "Thông báo"). */
+  streetBanners: StreetBanners;
   /** Đấu giá: tài khoản công ty nhận tiền (null = chưa cài). Chỉ admin và người thắng thấy. */
   auctionPayment: PaymentInfo | null;
   /** Đấu giá: món chốt xong thì món kế tiếp tự mở sau gapSec giây (không chờ giờ hẹn). */
@@ -219,6 +256,7 @@ export const DEFAULT_SETTINGS: MarketSettings = {
   gateTheme: "default", gateTitle: "CHỢ 3D",
   stageSlides: [], stageSlideSeconds: STAGE_SLIDE_SECONDS.default, stageMusic: DEFAULT_STAGE_MUSIC, stageVideo: false, stageLights: true, stageTracks: [],
   avatarStyle: "chibi", effects: DEFAULT_EFFECTS, showPerf: true, nameTagBox: true, donation: DEFAULT_DONATION, announcements: DEFAULT_ANNOUNCEMENTS,
+  streetBanners: DEFAULT_STREET_BANNERS,
   auctionPayment: null, auctionChain: DEFAULT_AUCTION_CHAIN, auctionResultSec: RESULT_SEC.default, auctionWebhook: null,
   sellerWebhooks: true, marketWebhook: null,
   collaborators: [],
@@ -512,6 +550,46 @@ function parseAnnouncements(v: unknown): ParseResult<Announcements> {
   return { ok: true, value: { items, seconds } };
 }
 
+function parseStreetBanner(v: unknown, i: number): ParseResult<StreetBanner> {
+  const what = `Băng rôn ${i + 1}`;
+  if (!isObj(v)) return { ok: false, error: `${what} không hợp lệ` };
+  const bad = onlyKeys(v, ["id", "enabled", "place", "image", "title", "text", "color"], what);
+  if (bad) return { ok: false, error: bad };
+  if (typeof v.id !== "string" || !ANNOUNCE_ID_RE.test(v.id)) return { ok: false, error: `${what}: id không hợp lệ` };
+  const enabled = v.enabled ?? true;
+  if (typeof enabled !== "boolean") return { ok: false, error: `${what}: ẩn / hiện phải là true/false` };
+  const place = v.place ?? "street";
+  if (!STREET_BANNER_PLACES.some((p) => p.id === place)) return { ok: false, error: `${what}: chỗ treo không hợp lệ` };
+  const image = parseImage(v.image, `${what}: ảnh`);
+  if (!image.ok) return image;
+  const title = parseLine(v.title ?? "", `${what}: tiêu đề`, STREET_BANNER_TITLE_MAX);
+  if (!title.ok) return title;
+  const text = parseLine(v.text ?? "", `${what}: dòng phụ`, STREET_BANNER_TEXT_MAX);
+  if (!text.ok) return text;
+  const color = v.color ?? 0;
+  if (typeof color !== "number" || !Number.isInteger(color) || color < 0 || color >= STREET_BANNER_COLORS.length) {
+    return { ok: false, error: `${what}: màu không hợp lệ` };
+  }
+  if (enabled && !title.value && !image.value) return { ok: false, error: `${what}: cần tiêu đề hoặc ảnh (hoặc để ẩn)` };
+  return { ok: true, value: { id: v.id, enabled, place: place as StreetBannerPlace, image: image.value, title: title.value, text: text.value, color } };
+}
+
+function parseStreetBanners(v: unknown): ParseResult<StreetBanners> {
+  if (!isObj(v)) return { ok: false, error: "Danh sách băng rôn không hợp lệ" };
+  const bad = onlyKeys(v, ["items"], "Danh sách băng rôn");
+  if (bad) return { ok: false, error: bad };
+  if (!Array.isArray(v.items)) return { ok: false, error: "Danh sách băng rôn phải là mảng" };
+  if (v.items.length > STREET_BANNER_MAX) return { ok: false, error: `Tối đa ${STREET_BANNER_MAX} băng rôn` };
+  const items: StreetBanner[] = [];
+  for (const [i, x] of v.items.entries()) {
+    const r = parseStreetBanner(x, i);
+    if (!r.ok) return r;
+    if (items.some((it) => it.id === r.value.id)) return { ok: false, error: `Băng rôn ${i + 1}: id bị trùng` };
+    items.push(r.value);
+  }
+  return { ok: true, value: { items } };
+}
+
 function parseDonation(v: unknown): ParseResult<Donation> {
   if (!isObj(v)) return { ok: false, error: "Hòm công đức không hợp lệ" };
   const bad = onlyKeys(v, ["enabled", "image", "title", "message"], "Hòm công đức");
@@ -588,7 +666,7 @@ function parseCollaborators(v: unknown): ParseResult<string[]> {
  * Cài đặt cộng tác viên được sửa (PUT /api/admin/settings): các tab Sân khấu (slide, nhạc, thư viện nhạc) và Thông báo.
  * Các cài đặt khác (tab Cài đặt, danh sách cộng tác viên) chỉ admin.
  */
-export const COLLAB_SETTINGS: readonly (keyof MarketSettings)[] = ["stageSlides", "stageSlideSeconds", "stageMusic", "stageVideo", "stageLights", "stageTracks", "announcements"];
+export const COLLAB_SETTINGS: readonly (keyof MarketSettings)[] = ["stageSlides", "stageSlideSeconds", "stageMusic", "stageVideo", "stageLights", "stageTracks", "announcements", "streetBanners"];
 
 interface FieldDef<K extends keyof MarketSettings> {
   /** Khóa trong bảng market_settings. */
@@ -613,6 +691,7 @@ export const SETTING_FIELDS: { [K in keyof MarketSettings]: FieldDef<K> } = {
   nameTagBox: { key: "name_tag_box", public: true, parse: parseBool("Nền + viền tên trên đầu nhân vật") },
   donation: { key: "donation", public: true, parse: parseDonation },
   announcements: { key: "announcements", public: true, parse: parseAnnouncements },
+  streetBanners: { key: "street_banners", public: true, parse: parseStreetBanners },
   auctionPayment: { key: "auction_payment", public: false, parse: parseAuctionPayment },
   auctionChain: { key: "auction_chain", public: false, parse: parseAuctionChain },
   auctionResultSec: { key: "auction_result_sec", public: false, parse: parseAuctionResultSec },

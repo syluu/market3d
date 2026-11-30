@@ -20,7 +20,7 @@ import { glowBlend } from "./glowBlend.ts";
  * Chất lượng Thấp: không laze, không vệt sáng, chỉ 6 chùm đèn đứng yên.
  */
 
-const TRUSS_Y = 12.4;
+export const TRUSS_Y = 12.4;
 const TOWER_X = 12.4;
 const TRUSS = 0.4;
 /**

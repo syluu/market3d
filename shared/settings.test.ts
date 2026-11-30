@@ -285,3 +285,25 @@ describe("box thông báo (nhiều thông báo, tự chuyển)", () => {
     expect(normalizeSettings({ announcements: "bad" }).announcements).toEqual(DEFAULT_ANNOUNCEMENTS);
   });
 });
+
+describe("băng rôn", () => {
+  const ok = { id: "b1", enabled: true, place: "street", image: "", title: "  Chung tay   vì trẻ em ", text: "STK 0123", color: 2 };
+  it("chuẩn hóa chữ, mặc định place = street, color = 0", () => {
+    expect(parseSettingsPatch({ streetBanners: { items: [ok] } })).toEqual({ ok: true, value: { streetBanners: { items: [{ ...ok, title: "Chung tay vì trẻ em" }] } } });
+    const r = parseSettingsPatch({ streetBanners: { items: [{ id: "b2", title: "A" }] } });
+    expect(r.ok && r.value.streetBanners!.items[0]).toMatchObject({ place: "street", color: 0, enabled: true, image: "", text: "" });
+  });
+  it("từ chối chỗ treo / màu / id lạ, quá số lượng, đang hiện mà không có chữ lẫn ảnh", () => {
+    for (const bad of [{ ...ok, place: "roof" }, { ...ok, color: 9 }, { ...ok, id: "BAD ID" }, { ...ok, title: "", image: "" }, { ...ok, image: "javascript:x" }]) {
+      expect(parseSettingsPatch({ streetBanners: { items: [bad] } }).ok).toBe(false);
+    }
+    const many = Array.from({ length: 7 }, (_, i) => ({ ...ok, id: "b" + i }));
+    expect(parseSettingsPatch({ streetBanners: { items: many } }).ok).toBe(false);
+    expect(parseSettingsPatch({ streetBanners: { items: [ok, ok] } }).ok).toBe(false);
+    expect(parseSettingsPatch({ streetBanners: { items: [{ ...ok, title: "", enabled: false }] } }).ok).toBe(true);
+  });
+  it("công khai (đi theo catalog) và cộng tác viên sửa được", () => {
+    expect(publicSettings(DEFAULT_SETTINGS)).toHaveProperty("streetBanners");
+    expect(COLLAB_SETTINGS).toContain("streetBanners");
+  });
+});

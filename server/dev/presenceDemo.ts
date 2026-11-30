@@ -21,6 +21,7 @@
  *   curl 'http://localhost:2567/api/demo/set?music=on&cors=0&volume=0.5'
  *   curl 'http://localhost:2567/api/demo/set?music=on&url=https%3A%2F%2Fyoutu.be%2FID'   → nhạc từ link YouTube (hoặc link .mp3 bất kỳ)
  *   curl 'http://localhost:2567/api/demo/set?music=on&track=1'  → "bài trong thư viện nhạc" (stage-audio/….wav, như file admin tải lên)
+ *   curl 'http://localhost:2567/api/demo/set?banners=0'         → bỏ băng rôn mẫu (banners=1 để hiện lại)
  *   curl 'http://localhost:2567/api/demo/order?kind=new'        → popup "Đơn mới" cho chủ sạp A01 (mở ?devToken=demo-a); kind=claimed&id=101 → đơn 101 báo đã chuyển khoản
  */
 import { createServer } from "node:http";
@@ -93,8 +94,19 @@ const demoSlides = (n: number): StageSlide[] => [
   { image: `${ORIGIN}/api/demo-img/stage-laptop.webp`, title: "Laptop gaming RTX", caption: "Đấu giá lúc 21:00 · bước giá 200.000 ₫" },
   { image: `${ORIGIN}/api/demo-img/loi-404-stage.webp`, title: "Ảnh lỗi (thử)", caption: "Ảnh không tải được thì chỉ hiện chữ" },
 ].slice(0, n);
+/** Băng rôn mẫu (chợ gây quỹ thiện nguyện): 3 cái ngang lối đi + 1 trên nóc sân khấu. `?banners=0` để bỏ. */
+const DEMO_STREET_BANNERS: MarketSettings["streetBanners"] = { items: [
+  { id: "bn1", enabled: true, place: "street", image: `${ORIGIN}/api/demo-img/thien-nguyen.webp`, title: "Chợ phiên thiện nguyện 2026",
+    text: "Mỗi món bạn mua góp quỹ xây trường cho trẻ em vùng cao", color: 0 },
+  { id: "bn2", enabled: true, place: "street", image: `${ORIGIN}/api/demo-img/hom-cong-duc.webp`, title: "Chung tay vì trẻ em vùng cao",
+    text: "Quyên góp tại hòm công đức cạnh sân khấu", color: 1 },
+  { id: "bn3", enabled: true, place: "street", image: "", title: "Mục tiêu: 200 triệu đồng", text: "Cảm ơn mọi tấm lòng hảo tâm ♥", color: 4 },
+  { id: "bn4", enabled: true, place: "stage", image: `${ORIGIN}/api/demo-img/dem-nhac.webp`, title: "Đêm nhạc gây quỹ thiện nguyện",
+    text: "20h thứ Bảy · Toàn bộ tiền vé dành cho quỹ", color: 0 },
+] };
+
 let settings: MarketSettings = {
-  ...DEFAULT_SETTINGS, stageSlides: demoSlides(4), stageSlideSeconds: 6, ...(envSettings.ok ? envSettings.value : {}),
+  ...DEFAULT_SETTINGS, stageSlides: demoSlides(4), stageSlideSeconds: 6, streetBanners: DEMO_STREET_BANNERS, ...(envSettings.ok ? envSettings.value : {}),
 };
 const currentCatalog = (): Catalog => ({ rows: rowsForStalls(stalls), stalls, settings });
 
@@ -182,6 +194,7 @@ await startRoomServer({
         ...(q.theme !== undefined ? { gateTheme: q.theme } : {}), ...(q.title !== undefined ? { gateTitle: q.title } : {}),
       });
       if (patch.ok) settings = { ...settings, ...patch.value };
+      if (q.banners !== undefined) settings = { ...settings, streetBanners: q.banners === "0" ? { items: [] } : DEMO_STREET_BANNERS };
       if (q.slides !== undefined) settings = { ...settings, stageSlides: demoSlides(Math.max(0, Number(q.slides) || 0)) };
       if (q.seconds !== undefined) settings = { ...settings, stageSlideSeconds: Math.min(60, Math.max(3, Number(q.seconds) || 8)) };
       if (q.music !== undefined || q.volume !== undefined) {

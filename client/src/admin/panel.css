@@ -166,3 +166,6 @@
 .dash .ann-name b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dash .ann-edit { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
 @media (max-width: 560px) { .dash .ann-row { flex-wrap: wrap; } }
+
+/* Băng rôn: xem trước đúng tỉ lệ trong chợ */
+.dash .sb-preview { display: block; width: 100%; height: auto; border-radius: 6px; margin: 4px 0 8px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15); }

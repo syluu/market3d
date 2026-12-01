@@ -1,43 +1,47 @@
 /**
- * Chữ chạy trên thanh trên cùng (lời cảm ơn người ủng hộ…): chạy từ phải sang trái, mỗi câu 2 lượt rồi tới câu kế trong
- * hàng đợi; hết câu thì ẩn. Màn hẹp: trong lúc chạy chiếm chỗ của tên chợ (topbar có class "ticking").
- * Người dùng bật "giảm chuyển động": hiện đứng yên 8 giây thay vì chạy.
+ * Chữ chạy trên thanh trên cùng: chạy vòng liên tục từ phải sang trái (vd. danh sách người ủng hộ gần nhất).
+ * set(text): đổi nội dung từ vòng kế tiếp (không giật giữa chừng); set(text, true): chạy lại ngay từ đầu (có lượt mới).
+ * set(null): ẩn. Người dùng bật "giảm chuyển động": hiện đứng yên (cắt bớt bằng "…").
  */
-const PASSES = 2;
 /** px mỗi giây. */
-const SPEED = 75;
-const QUEUE_MAX = 10;
+const SPEED = 70;
 
-export function mountTicker(host: HTMLElement, bar: HTMLElement): (text: string) => void {
-  const text = document.createElement("span");
-  text.className = "ticker-text";
-  host.append(text);
-  const queue: string[] = [];
-  let running = false;
+export interface Ticker { set(text: string | null, restart?: boolean): void }
+
+export function mountTicker(host: HTMLElement): Ticker {
+  const el = document.createElement("span");
+  el.className = "ticker-text";
+  host.append(el);
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+  let current: string | null = null, pending: string | null = null, anim: Animation | null = null;
 
-  async function next() {
-    const t = queue.shift();
-    if (t === undefined) { running = false; host.classList.add("hidden"); bar.classList.remove("ticking"); return; }
-    running = true;
+  /** Một vòng: từ mép phải tới khi chữ ra hết mép trái; xong thì vòng tiếp (nội dung mới nếu có). */
+  function run() {
+    anim?.cancel();
+    anim = null;
+    // body.has-ticker: màn hẹp đẩy các bảng phía dưới xuống nhường chỗ cho dải chữ chạy.
+    document.body.classList.toggle("has-ticker", current !== null);
+    if (current === null) { host.classList.add("hidden"); return; }
     host.classList.remove("hidden");
-    bar.classList.add("ticking");
-    text.textContent = t;
-    if (reduce.matches) {
-      text.style.transform = "none";
-      await new Promise((r) => setTimeout(r, 8000));
-    } else {
-      const from = host.clientWidth, to = -text.offsetWidth;
-      const anim = text.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }],
-        { duration: ((from - to) / SPEED) * 1000, iterations: PASSES, easing: "linear" });
-      await anim.finished.catch(() => {});
-    }
-    void next();
+    el.textContent = current;
+    host.classList.toggle("static", reduce.matches);
+    if (reduce.matches) { el.style.transform = "none"; return; }
+    const from = host.clientWidth, to = -el.offsetWidth;
+    const a = el.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }],
+      { duration: Math.max(4000, ((from - to) / SPEED) * 1000), easing: "linear" });
+    anim = a;
+    a.finished.then(() => {
+      if (anim !== a) return; // đã bị chạy lại / dừng
+      if (pending !== null) { current = pending; pending = null; }
+      run();
+    }, () => {});
   }
 
-  return (t: string) => {
-    if (queue.length >= QUEUE_MAX) queue.shift(); // dồn quá nhiều: bỏ câu cũ nhất
-    queue.push(t);
-    if (!running) void next();
+  return {
+    set(text, restart = false) {
+      if (text === null) { current = pending = null; run(); return; }
+      if (current === null || restart) { current = text; pending = null; run(); return; }
+      if (text !== current) pending = text;
+    },
   };
 }

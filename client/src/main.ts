@@ -18,7 +18,7 @@ import { buildAltar } from "./altar.ts";
 import { mountAnnounce } from "./announce.ts";
 import { buildDonationBoxes, type DonationBoxes } from "./donationBox.ts";
 import { mountTicker } from "./ticker.ts";
-import { applyDonationMsg, donationBoard, honorSlide, loadDonationBoard, mountDonationBoard, onBoardChange, openDonationPopup } from "./donations.ts";
+import { applyDonationMsg, donationBoard, honorSlide, loadDonationBoard, mountDonationBoard, onBoardChange, openDonationPopup, tickerText } from "./donations.ts";
 import type { DonationMsg } from "../../shared/donations.ts";
 import { api, ApiError, getConfig, loadCatalog } from "./api.ts";
 import { clampWalk, groundHeight, nextWaypoint, stageCameraClip, walkRects } from "../../shared/stage.ts";
@@ -212,12 +212,16 @@ const announce = mountAnnounce($("rightCol"), appConfig.imageBaseUrl);
 const donateCtx = { myName: () => meInfo?.displayName ?? null, signIn: () => { void signInWithGoogle(); } };
 const openDonate = () => openDonationPopup(catalog.settings.donation, appConfig.imageBaseUrl, donateCtx);
 const donationHud = mountDonationBoard($("rightCol"), openDonate);
-/** Chữ chạy trên thanh trên cùng (lời cảm ơn khi có lượt ủng hộ được xác nhận). */
-const showTicker = mountTicker($("ticker"), $("brand").closest(".topbar") as HTMLElement);
+/** Chữ chạy trên thanh trên cùng: lặp liên tục 10 lượt ủng hộ gần nhất (ẩn khi hòm công đức tắt / chưa có ai). */
+const ticker = mountTicker($("ticker"));
+const refreshTicker = (restart = false) =>
+  ticker.set(catalog.settings.donation.enabled ? tickerText(donationBoard()) : null, restart);
+onBoardChange(() => refreshTicker());
 /** Tải lại bảng khi vừa bật hòm hoặc admin đổi mục tiêu / ẩn hiện số tiền (server lọc theo cài đặt). */
 let donationBoardKey = "";
 function applyDonationHud(s: PublicSettings) {
   donationHud.setEnabled(s.donation.enabled);
+  if (!s.donation.enabled) ticker.set(null);
   const key = s.donation.enabled ? JSON.stringify([s.donation.goal, s.donation.showTotal, s.donation.showAmounts]) : "";
   if (key && key !== donationBoardKey) void loadDonationBoard();
   donationBoardKey = key;
@@ -985,7 +989,7 @@ async function join() {
   // Admin xác nhận / từ chối lượt ủng hộ: bảng vinh danh mới (+ lời cảm ơn cho mọi người).
   room.onMessage("donations", (m: DonationMsg) => {
     const r = applyDonationMsg(m);
-    if (r) { note(r.text); donationHud.flash(r.name); showTicker(r.text); }
+    if (r) { note(r.text); donationHud.flash(r.name); refreshTicker(true); } // lượt mới: chạy lại từ đầu
   });
   room.onMessage("order", (m: OrderNoticeMsg) => {
     showToast(noticeToToast(m));

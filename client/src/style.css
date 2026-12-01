@@ -27,6 +27,7 @@ body { background: transparent; }
   mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); -webkit-mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); }
 .ticker.hidden { display: none; }
 .ticker-text { position: absolute; left: 0; white-space: nowrap; font-weight: 600; font-size: 14px; color: #ffd166; will-change: transform; }
+.ticker.static .ticker-text { position: static; padding: 0 10px; overflow: hidden; text-overflow: ellipsis; }
 .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); margin-right: 5px; vertical-align: 1px; }
 .dot.ok { background: var(--ok); }
 .dot.bad { background: var(--bad); }
@@ -176,7 +177,10 @@ body.customizing .hint, body.customizing .where { display: none; }
   .status, .q-label { display: none; }
   .top-right { gap: 6px; }
   .brand { flex: 1 1 auto; min-width: 0; max-width: none; font-size: 17px; letter-spacing: 0.02em; }
-  .topbar.ticking .brand { display: none; } /* đang chạy chữ: nhường chỗ cho chữ chạy */
+  /* Màn hẹp: chữ chạy là dải mảnh ngay dưới thanh trên cùng (rộng hết màn), không tranh chỗ với tên chợ. */
+  .ticker { position: absolute; top: calc(100% + 4px); left: 0; right: 0; height: 24px; background: rgba(40, 18, 28, 0.82); }
+  .ticker-text { font-size: 12.5px; }
+  body.has-ticker .where, body.has-ticker .right-col, body.has-ticker .ab-root, body.has-ticker .music-hint { top: 92px; }
 }
 
 /* ---- Popup sạp: menu, sản phẩm, ảnh lớn (bước 4) ---- */

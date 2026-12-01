@@ -39,6 +39,16 @@ export function applyDonationMsg(m: DonationMsg): { name: string; text: string }
   return { name, text: `♥ Cảm ơn ${name} đã ủng hộ${m.thank.amount !== null ? ` ${formatVnd(m.thank.amount)}` : ""} cho quỹ thiện nguyện!` };
 }
 
+/** Chữ chạy lặp liên tục trên thanh trên cùng: chừng này lượt gần nhất. */
+export const TICKER_RECENT = 10;
+
+/** Nội dung chữ chạy: lời cảm ơn + 10 lượt gần nhất (null = chưa có ai → ẩn chữ chạy). */
+export function tickerText(b: DonationBoard): string | null {
+  if (!b.recent.length) return null;
+  const sep = "\u2003✦\u2003";
+  return "♥ Cảm ơn các nhà hảo tâm:\u2003" + b.recent.slice(0, TICKER_RECENT).map((r) => donorLabel(r.name, r.amount)).join(sep);
+}
+
 /** Slide cảm ơn cho màn hình LED sân khấu (null = chưa có ai). */
 export function honorSlide(b: DonationBoard): { image: string; title: string; caption: string } | null {
   if (!b.count) return null;

@@ -96,14 +96,15 @@ describe("báo đã chuyển → admin xác nhận → bảng vinh danh", () => 
     expect(list.donations[1]).toMatchObject({ email: "binh@x.vn", anonymous: true, status: "pending" });
 
     expect((await json(await call("admin", "POST", `/api/admin/donations/${a.id}/confirm`))).body.status).toBe("confirmed");
-    expect(msgs.at(-1)).toMatchObject({ board: { total: 100_000, count: 1, goal: 1_000_000 }, thank: { name: "Nguyễn An" } });
+    expect(msgs.at(-1)).toMatchObject({ board: { total: 100_000, count: 1, goal: 1_000_000 }, thank: { name: "Nguyễn An", amount: 100_000 } });
     // Người ủng hộ quên bấm "đã chuyển" vẫn xác nhận được; ẩn danh → tên null
     await call("admin", "POST", `/api/admin/donations/${b.id}/confirm`);
-    expect(msgs.at(-1)!.thank).toEqual({ name: null });
+    expect(msgs.at(-1)!.thank).toEqual({ name: null, amount: 300_000 });
     const board = (await json(await call("none", "GET", "/api/donations/board"))).body;
     expect(board).toMatchObject({ total: 400_000, count: 2, goal: 1_000_000 });
-    expect(board.recent.map((x: { name: string | null }) => x.name)).toEqual([null, "Nguyễn An"]);
-    expect(JSON.stringify(board)).not.toContain("300000");
+    expect(board.recent).toEqual([
+      { name: null, amount: 300_000, at: expect.any(String) }, { name: "Nguyễn An", amount: 100_000, at: expect.any(String) },
+    ]);
     expect((await call("admin", "POST", `/api/admin/donations/${a.id}/confirm`)).status).toBe(409);
   });
 
@@ -116,6 +117,19 @@ describe("báo đã chuyển → admin xác nhận → bảng vinh danh", () => 
     expect((await call("an", "POST", `/api/donations/${a.id}/claim`)).status).toBe(409);
     expect((await call("admin", "POST", `/api/admin/donations/${a.id}/reject`, {})).status).toBe(409);
     expect((await call("admin", "POST", `/api/admin/donations/999999/confirm`)).status).toBe(404);
+  });
+
+  it("admin ẩn tổng / ẩn số tiền từng lượt: bảng công khai và lời cảm ơn không có số liệu đó; trang admin vẫn đủ", async () => {
+    await saveSettings(db.sql, { donation: { ...DEFAULT_DONATION, enabled: true, payment: PAY, goal: 1_000_000, showTotal: false, showAmounts: false } }, null);
+    const a = await give("an", 250_000);
+    await call("admin", "POST", `/api/admin/donations/${a.id}/confirm`);
+    expect(msgs.at(-1)).toEqual({ board: { total: null, count: 1, goal: 0, recent: [{ name: "Nguyễn An", amount: null, at: expect.any(String) }] },
+      thank: { name: "Nguyễn An", amount: null } });
+    const board = (await json(await call("none", "GET", "/api/donations/board"))).body;
+    expect(JSON.stringify(board)).not.toContain("250000");
+    expect(JSON.stringify(board)).not.toContain("1000000");
+    const admin = (await json(await call("admin", "GET", "/api/admin/donations?status=all"))).body.board;
+    expect(admin).toMatchObject({ total: 250_000, goal: 1_000_000, recent: [{ amount: 250_000 }] });
   });
 
   it("tìm theo mã / tên / email; bộ lọc", async () => {

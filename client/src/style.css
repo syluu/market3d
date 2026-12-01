@@ -14,12 +14,20 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #dfe7ee; fon
 body { background: transparent; }
 #app, #app canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 
-.topbar { position: fixed; top: 8px; left: 8px; right: 8px; height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 14px; background: var(--panel); border-radius: 12px; backdrop-filter: blur(6px); z-index: 7; } /* trên cột phải (5) để menu tài khoản không bị đè; dưới popup sạp (8) */
+.topbar { position: fixed; top: 8px; left: 8px; right: 8px; height: 48px; display: flex; align-items: center; justify-content: flex-start; gap: 12px; padding: 0 14px; background: var(--panel); border-radius: 12px; backdrop-filter: blur(6px); z-index: 7; } /* trên cột phải (5) để menu tài khoản không bị đè; dưới popup sạp (8) */
 .brand { font-weight: 700; letter-spacing: 0.04em; font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 32vw; }
 .brand span { color: var(--accent); margin-left: 2px; }
-.status { font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Trạng thái gọn 2 dòng chữ nhỏ (chỗ còn lại của thanh dành cho chữ chạy). */
+.status { flex: none; display: flex; flex-direction: column; gap: 1px; font-size: 11.5px; line-height: 1.25; color: var(--muted); white-space: nowrap; }
 .status b { color: var(--text); }
-.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); margin-right: 6px; vertical-align: 1px; }
+.st-line { display: block; }
+/* Chữ chạy (ticker.ts): lời cảm ơn người ủng hộ… chạy ngang giữa thanh, mờ dần hai mép. */
+.ticker { flex: 1 1 auto; min-width: 0; height: 30px; overflow: hidden; position: relative; display: flex; align-items: center;
+  border-radius: 8px; background: rgba(224, 69, 107, 0.16);
+  mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); -webkit-mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); }
+.ticker.hidden { display: none; }
+.ticker-text { position: absolute; left: 0; white-space: nowrap; font-weight: 600; font-size: 14px; color: #ffd166; will-change: transform; }
+.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); margin-right: 5px; vertical-align: 1px; }
 .dot.ok { background: var(--ok); }
 .dot.bad { background: var(--bad); }
 .avatar-badge { width: 32px; height: 32px; border-radius: 50%; background: var(--accent); display: grid; place-items: center; font-weight: 700; flex: none; border: 2px solid transparent; padding: 0; color: #fff; font-family: inherit; font-size: 15px; cursor: pointer; }
@@ -90,7 +98,7 @@ body { background: transparent; }
 
 .hint { position: fixed; right: 8px; bottom: 12px; background: var(--panel); padding: 8px 14px; border-radius: 10px; font-size: 13px; color: var(--muted); z-index: 4; max-width: calc(100% - 392px); text-align: right; line-height: 1.5; }
 @media (max-width: 1000px) { .hint { display: none; } }
-@media (max-width: 760px) { .perf { top: auto; bottom: 64px; width: 170px; } .status { font-size: 12px; } }
+@media (max-width: 760px) { .perf { top: auto; bottom: 64px; width: 170px; } .status { font-size: 11px; } }
 /* Cột phải: các bảng xếp chồng theo đúng chiều cao thật (thu gọn / ẩn bảng nào thì bảng dưới tự nhích lên). */
 .right-col { position: fixed; top: 64px; right: 8px; z-index: 5; display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
   max-height: calc(100vh - 150px); pointer-events: none; }
@@ -99,7 +107,7 @@ body { background: transparent; }
 @media (max-width: 760px) { .right-col > .perf { position: fixed; top: auto; bottom: 64px; right: 8px; } }
 body.customizing .right-col { display: none; }
 
-.top-right { display: flex; align-items: center; gap: 10px; flex: none; }
+.top-right { display: flex; align-items: center; gap: 10px; flex: none; margin-left: auto; } /* trạng thái luôn sát tên chợ, nút sát phải */
 .outfit-btn { background: rgba(255,255,255,0.1); color: var(--text); border: 1px solid var(--panel-line); border-radius: 8px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
 .outfit-btn:hover:not(:disabled) { border-color: var(--accent); }
 .outfit-btn:disabled { opacity: 0.4; cursor: default; }
@@ -168,6 +176,7 @@ body.customizing .hint, body.customizing .where { display: none; }
   .status, .q-label { display: none; }
   .top-right { gap: 6px; }
   .brand { flex: 1 1 auto; min-width: 0; max-width: none; font-size: 17px; letter-spacing: 0.02em; }
+  .topbar.ticking .brand { display: none; } /* đang chạy chữ: nhường chỗ cho chữ chạy */
 }
 
 /* ---- Popup sạp: menu, sản phẩm, ảnh lớn (bước 4) ---- */

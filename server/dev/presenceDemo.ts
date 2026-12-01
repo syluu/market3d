@@ -113,7 +113,7 @@ const NO_BANNERS: MarketSettings["streetBanners"] = Object.fromEntries(
 /** Hòm công đức mẫu có tài khoản quỹ (popup tạo mã cần đăng nhập + DB nên ở demo chỉ xem được giao diện). */
 const DEMO_DONATION: MarketSettings["donation"] = {
   enabled: true, image: "", title: "Quỹ thiện nguyện", message: "Mỗi tấm lòng góp phần xây trường cho trẻ em vùng cao.",
-  payment: { bank: "970436", account: "0011001234567", name: "QUY THIEN NGUYEN" }, goal: 200_000_000,
+  payment: { bank: "970436", account: "0011001234567", name: "QUY THIEN NGUYEN" }, goal: 200_000_000, showTotal: true, showAmounts: true,
 };
 /** Bảng vinh danh giả: /api/demo/donate thêm một lượt "đã xác nhận" và báo room như khi admin bấm Xác nhận. */
 let demoBoard: DonationBoard = { total: 0, count: 0, goal: DEMO_DONATION.goal, recent: [] };
@@ -230,11 +230,12 @@ await startRoomServer({
     app.get("/api/demo/donate", (req, res) => {
       const q = req.query as Record<string, string | undefined>;
       const name = q.anon === "1" ? null : (q.name ?? "Khách Demo").slice(0, 40);
+      const amount = Number(q.amount ?? 100_000);
       demoBoard = {
-        ...demoBoard, total: demoBoard.total + Number(q.amount ?? 100_000), count: demoBoard.count + 1,
-        recent: [{ name, at: new Date().toISOString() }, ...demoBoard.recent].slice(0, 20),
+        ...demoBoard, total: (demoBoard.total ?? 0) + amount, count: demoBoard.count + 1,
+        recent: [{ name, amount, at: new Date().toISOString() }, ...demoBoard.recent].slice(0, 20),
       };
-      donationsChanged({ board: demoBoard, thank: { name } });
+      donationsChanged({ board: demoBoard, thank: { name, amount } });
       res.json(demoBoard);
     });
     // Popup báo đơn cho chủ sạp đang trong chợ (tin "order"): kind=new|claimed, stall=1 (sạp A01 của demo-a).

@@ -14,7 +14,11 @@
 
   <header class="topbar">
     <div class="brand" id="brand">CHỢ<span>3D</span></div>
-    <div class="status"><span class="dot" id="connDot"></span><span id="connText">Đang kết nối…</span> · <b id="ccu">0</b> người đang đi chợ</div>
+    <div class="status">
+      <span class="st-line"><span class="dot" id="connDot"></span><span id="connText">Đang kết nối…</span></span>
+      <span class="st-line"><b id="ccu">0</b> người đang đi chợ</span>
+    </div>
+    <div class="ticker hidden" id="ticker" aria-live="polite" role="status"></div>
     <div class="top-right">
       <button type="button" class="outfit-btn hidden" id="cartBtn">Giỏ (0)</button>
       <button type="button" class="outfit-btn hidden" id="loginBtn">Đăng nhập Google</button>

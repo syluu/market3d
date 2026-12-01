@@ -28,22 +28,27 @@ export async function loadDonationBoard(): Promise<void> {
   try { setBoard(await api<DonationBoard>("/api/donations/board", { auth: false })); } catch (e) { console.warn("[donations] Không tải được bảng vinh danh:", e); }
 }
 
-/** Tin room: bảng mới; có lượt vừa xác nhận thì trả về tên để hiện lời cảm ơn (null = ẩn danh). */
-export function applyDonationMsg(m: DonationMsg): { thank: string } | null {
+/** "Lan · 200.000đ" (hoặc chỉ tên khi admin ẩn số tiền từng lượt). */
+export const donorLabel = (name: string | null, amount: number | null) => boardName(name) + (amount !== null ? ` · ${formatVnd(amount)}` : "");
+
+/** Tin room: bảng mới; có lượt vừa xác nhận thì trả về câu cảm ơn (cho khung chat và chữ chạy). */
+export function applyDonationMsg(m: DonationMsg): { name: string; text: string } | null {
   setBoard(m.board);
-  return m.thank ? { thank: boardName(m.thank.name) } : null;
+  if (!m.thank) return null;
+  const name = boardName(m.thank.name);
+  return { name, text: `♥ Cảm ơn ${name} đã ủng hộ${m.thank.amount !== null ? ` ${formatVnd(m.thank.amount)}` : ""} cho quỹ thiện nguyện!` };
 }
 
 /** Slide cảm ơn cho màn hình LED sân khấu (null = chưa có ai). */
-export function honorSlide(b: DonationBoard, goal: number): { image: string; title: string; caption: string } | null {
+export function honorSlide(b: DonationBoard): { image: string; title: string; caption: string } | null {
   if (!b.count) return null;
-  const names = [...new Set(b.recent.map((r) => boardName(r.name)))].slice(0, 8).join(" · ");
-  const sum = `Đã quyên góp ${formatVnd(b.total)}${goal > 0 ? ` / ${formatVnd(goal)}` : ""}`;
-  return { image: "", title: "♥ Cảm ơn các nhà hảo tâm", caption: `${sum} — ${names}` };
+  const names = b.recent.slice(0, 6).map((r) => donorLabel(r.name, r.amount)).join(" · ");
+  const sum = b.total !== null ? `Đã quyên góp ${formatVnd(b.total)}${b.goal > 0 ? ` / ${formatVnd(b.goal)}` : ""} — ` : "";
+  return { image: "", title: "♥ Cảm ơn các nhà hảo tâm", caption: `${sum}${names}` };
 }
 
 // ---- Bảng vinh danh góc phải ----
-export function mountDonationBoard(column: HTMLElement, open: () => void): { setEnabled(on: boolean, goal: number): void; flash(name: string): void } {
+export function mountDonationBoard(column: HTMLElement, open: () => void): { setEnabled(on: boolean): void; flash(name: string): void } {
   const chip = h("button", { type: "button", class: "ab-chip dn-chip", "aria-expanded": "false", title: "Quỹ thiện nguyện" }, "♥");
   const body = h("div", { class: "dn-body" });
   const head = h("div", { class: "ab-head" }, h("span", {}, "♥ Quỹ thiện nguyện"),
@@ -51,7 +56,7 @@ export function mountDonationBoard(column: HTMLElement, open: () => void): { set
   const box = h("aside", { class: "ab dn", "aria-label": "Quỹ thiện nguyện" }, head, body);
   const root = h("div", { class: "ab-root dn-root hidden" }, chip, box);
   column.append(root);
-  let enabled = false, goal = 0, isOpen = !matchMedia("(max-width: 560px)").matches, fresh = "";
+  let enabled = false, isOpen = !matchMedia("(max-width: 560px)").matches, fresh = "";
   function setOpen(v: boolean) { isOpen = v; chip.setAttribute("aria-expanded", String(v)); paint(); }
   chip.addEventListener("click", () => setOpen(!isOpen));
 
@@ -60,24 +65,25 @@ export function mountDonationBoard(column: HTMLElement, open: () => void): { set
     box.classList.toggle("hidden", !isOpen);
     if (!enabled || !isOpen) return;
     const b = board;
-    const rows: Node[] = [h("div", { class: "dn-total" }, "Đã quyên góp ", h("b", {}, formatVnd(b.total)))];
-    if (goal > 0) {
-      const pct = Math.min(100, Math.round((b.total / goal) * 100));
+    const rows: Node[] = [];
+    if (b.total !== null) rows.push(h("div", { class: "dn-total" }, "Đã quyên góp ", h("b", {}, formatVnd(b.total))));
+    if (b.total !== null && b.goal > 0) {
+      const pct = Math.min(100, Math.round((b.total / b.goal) * 100));
       const bar = h("div", { class: "dn-bar", role: "progressbar", "aria-valuenow": String(pct), "aria-valuemin": "0", "aria-valuemax": "100" });
       bar.append(h("span", { style: `width:${pct}%` }));
-      rows.push(bar, h("small", { class: "dn-goal" }, `${pct}% mục tiêu ${formatVnd(goal)}`));
+      rows.push(bar, h("small", { class: "dn-goal" }, `${pct}% mục tiêu ${formatVnd(b.goal)}`));
     }
     rows.push(h("small", { class: "dn-count" }, b.count ? `${b.count} lượt ủng hộ` : "Hãy là người đầu tiên ủng hộ ♥"));
     if (b.recent.length) {
       rows.push(h("ul", { class: "dn-list" }, ...b.recent.slice(0, 6).map((r, i) =>
-        h("li", { class: i === 0 && fresh && boardName(r.name) === fresh ? "fresh" : "" }, "♥ ", boardName(r.name)))));
+        h("li", { class: i === 0 && fresh && boardName(r.name) === fresh ? "fresh" : "" }, "♥ ", donorLabel(r.name, r.amount)))));
     }
     rows.push(h("button", { type: "button", class: "dn-give", onclick: open }, "Ủng hộ ngay"));
     body.replaceChildren(...rows);
   }
   onBoardChange(paint);
   return {
-    setEnabled(on, g) { enabled = on; goal = g; paint(); },
+    setEnabled(on) { enabled = on; paint(); },
     flash(name) { fresh = name; paint(); setTimeout(() => { if (fresh === name) { fresh = ""; paint(); } }, 6000); },
   };
 }

@@ -17,6 +17,7 @@ import { buildGate, type Gate } from "./gate.ts";
 import { buildAltar } from "./altar.ts";
 import { mountAnnounce } from "./announce.ts";
 import { buildDonationBoxes, type DonationBoxes } from "./donationBox.ts";
+import { mountTicker } from "./ticker.ts";
 import { applyDonationMsg, donationBoard, honorSlide, loadDonationBoard, mountDonationBoard, onBoardChange, openDonationPopup } from "./donations.ts";
 import type { DonationMsg } from "../../shared/donations.ts";
 import { api, ApiError, getConfig, loadCatalog } from "./api.ts";
@@ -145,7 +146,7 @@ const marketKey = (c: Catalog) => JSON.stringify({ rows: c.rows, stalls: c.stall
 let catalogJson = marketKey(catalog);
 /** Cổng chỉ dựng lại khi chủ đề / chữ cổng đổi (bật nhạc, đổi slide không đụng tới cổng). */
 const gateKey = (s: PublicSettings) => JSON.stringify([s.gateTheme, s.gateTitle]);
-const slidesKey = (s: PublicSettings) => JSON.stringify([s.stageSlides, s.stageSlideSeconds, s.gateTitle, s.donation.enabled, s.donation.goal]);
+const slidesKey = (s: PublicSettings) => JSON.stringify([s.stageSlides, s.stageSlideSeconds, s.gateTitle, s.donation.enabled]);
 let gateJson = gateKey(catalog.settings);
 let slidesJson = slidesKey(catalog.settings);
 /** Vùng đi = lối đi chợ + sân trước + bậc + sàn sân khấu (shared/stage.ts), như server. */
@@ -211,10 +212,15 @@ const announce = mountAnnounce($("rightCol"), appConfig.imageBaseUrl);
 const donateCtx = { myName: () => meInfo?.displayName ?? null, signIn: () => { void signInWithGoogle(); } };
 const openDonate = () => openDonationPopup(catalog.settings.donation, appConfig.imageBaseUrl, donateCtx);
 const donationHud = mountDonationBoard($("rightCol"), openDonate);
-let donationBoardLoaded = false;
+/** Chữ chạy trên thanh trên cùng (lời cảm ơn khi có lượt ủng hộ được xác nhận). */
+const showTicker = mountTicker($("ticker"), $("brand").closest(".topbar") as HTMLElement);
+/** Tải lại bảng khi vừa bật hòm hoặc admin đổi mục tiêu / ẩn hiện số tiền (server lọc theo cài đặt). */
+let donationBoardKey = "";
 function applyDonationHud(s: PublicSettings) {
-  donationHud.setEnabled(s.donation.enabled, s.donation.goal);
-  if (s.donation.enabled && !donationBoardLoaded) { donationBoardLoaded = true; void loadDonationBoard(); }
+  donationHud.setEnabled(s.donation.enabled);
+  const key = s.donation.enabled ? JSON.stringify([s.donation.goal, s.donation.showTotal, s.donation.showAmounts]) : "";
+  if (key && key !== donationBoardKey) void loadDonationBoard();
+  donationBoardKey = key;
 }
 announce.set(catalog.settings.announcements);
 /** Tên chợ trên thanh trên cùng (và tab trình duyệt) theo chữ trên cổng chào; chữ cuối tô màu nhấn như logo "CHỢ 3D". */
@@ -233,7 +239,7 @@ function avatarStyleFor(s: PublicSettings): AvatarStyle {
 }
 /** Slide sân khấu: slide admin + slide "Cảm ơn các nhà hảo tâm" khi hòm công đức bật và đã có người ủng hộ. */
 function slideshowFor(s: PublicSettings) {
-  const honor = s.donation.enabled ? honorSlide(donationBoard(), s.donation.goal) : null;
+  const honor = s.donation.enabled ? honorSlide(donationBoard()) : null;
   return new SlideshowContent(honor ? [...s.stageSlides, honor] : s.stageSlides, s.stageSlideSeconds, appConfig.imageBaseUrl, s.gateTitle);
 }
 /** Màn hình LED: vẽ slide hiện tại vào canvas; chỉ khi ở gần sân khấu (stageScreen.ts). */
@@ -979,7 +985,7 @@ async function join() {
   // Admin xác nhận / từ chối lượt ủng hộ: bảng vinh danh mới (+ lời cảm ơn cho mọi người).
   room.onMessage("donations", (m: DonationMsg) => {
     const r = applyDonationMsg(m);
-    if (r) { note(`♥ Cảm ơn ${r.thank} đã ủng hộ quỹ thiện nguyện!`); donationHud.flash(r.thank); }
+    if (r) { note(r.text); donationHud.flash(r.name); showTicker(r.text); }
   });
   room.onMessage("order", (m: OrderNoticeMsg) => {
     showToast(noticeToToast(m));

@@ -54,7 +54,7 @@ export function DonationsTab() {
 
   return html`
     ${board && html`<div class="cards">
-      <div><small class="muted">Đã quyên góp</small><b>${formatVnd(board.total)}</b>${board.goal > 0 && html`<small class="muted">/ ${formatVnd(board.goal)}</small>`}</div>
+      <div><small class="muted">Đã quyên góp</small><b>${formatVnd(board.total ?? 0)}</b>${board.goal > 0 && html`<small class="muted">/ ${formatVnd(board.goal)}</small>`}</div>
       <div><small class="muted">Lượt đã xác nhận</small><b>${board.count}</b></div>
     </div>`}
     <div class="bar wrap">

@@ -1,7 +1,7 @@
 /**
  * Ủng hộ quỹ (hòm công đức): người ủng hộ tạo mã (số tiền, ẩn danh hay không) → chuyển khoản VietQR nội dung `UH<id>` →
  * bấm "Tôi đã chuyển khoản" → admin / cộng tác viên xác nhận → tên lên bảng vinh danh (tên đang dùng trong chợ hoặc
- * "Người ẩn danh"). Bảng vinh danh không hiện số tiền từng người, chỉ tổng quỹ.
+ * "Người ẩn danh"). Admin chọn hiện / ẩn tổng quỹ và số tiền từng lượt (mặc định hiện cả hai).
  */
 import type { PaymentInfo } from "./orders.ts";
 
@@ -54,19 +54,22 @@ export interface DonationView {
 export interface AdminDonation extends DonationView { email: string | null }
 
 export interface DonationBoard {
-  /** Tổng tiền đã xác nhận. */
-  total: number;
+  /** Tổng tiền đã xác nhận; null = admin ẩn tổng. */
+  total: number | null;
   /** Số lượt đã xác nhận. */
   count: number;
-  /** Mục tiêu (0 = không đặt). */
+  /** Mục tiêu (0 = không đặt hoặc đang ẩn tổng). */
   goal: number;
-  /** Lượt đã xác nhận gần nhất (mới trước); name = null là ẩn danh. */
-  recent: { name: string | null; at: string }[];
+  /** Lượt đã xác nhận gần nhất (mới trước); name = null là ẩn danh; amount = null khi admin ẩn số tiền từng lượt. */
+  recent: { name: string | null; amount: number | null; at: string }[];
 }
 
 export const EMPTY_BOARD: DonationBoard = { total: 0, count: 0, goal: 0, recent: [] };
 
-/** Room → mọi người: bảng vinh danh đổi; thank = có lượt vừa được xác nhận (hiện lời cảm ơn). */
-export interface DonationMsg { board: DonationBoard; thank?: { name: string | null } }
+/** Room → mọi người: bảng vinh danh đổi; thank = có lượt vừa được xác nhận (lời cảm ơn + chữ chạy). */
+export interface DonationMsg { board: DonationBoard; thank?: { name: string | null; amount: number | null } }
+
+/** Cài đặt ẩn / hiện số tiền trên bảng vinh danh. */
+export interface BoardVisibility { goal: number; showTotal: boolean; showAmounts: boolean }
 
 export const boardName = (name: string | null) => name ?? ANON_NAME;

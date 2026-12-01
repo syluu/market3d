@@ -4,7 +4,7 @@ import { ValidationError, asObject } from "../validate.ts";
 import type { PaymentInfo } from "../../shared/orders.ts";
 import {
   BOARD_RECENT, DONATION_FILTERS, DONATION_MAX, DONATION_MIN, DONATION_OPEN_MAX, REJECT_REASON_MAX, donationCode,
-  type AdminDonation, type DonationBoard, type DonationFilter, type DonationStatus, type DonationView,
+  type AdminDonation, type BoardVisibility, type DonationBoard, type DonationFilter, type DonationStatus, type DonationView,
 } from "../../shared/donations.ts";
 
 /** Ủng hộ quỹ: tạo mã → báo đã chuyển → admin / cộng tác viên xác nhận hoặc từ chối; bảng vinh danh công khai. */
@@ -117,15 +117,19 @@ export async function decideDonation(
   return { ...toView(r, null), email: u?.email ?? null };
 }
 
-/** Bảng vinh danh: tổng và các lượt đã xác nhận gần nhất (tên hoặc null nếu ẩn danh; không có số tiền từng người). */
-export async function loadBoard(sql: Sql, goal: number): Promise<DonationBoard> {
+/**
+ * Bảng vinh danh: tổng và các lượt đã xác nhận gần nhất (tên hoặc null nếu ẩn danh). Theo cài đặt hòm công đức: ẩn tổng →
+ * total = null, goal = 0; ẩn số tiền từng lượt → amount = null. full = trang admin (luôn đủ số liệu).
+ */
+export async function loadBoard(sql: Sql, v: BoardVisibility, full = false): Promise<DonationBoard> {
   const [{ total, count }] = await sql<{ total: number; count: number }[]>`
     select coalesce(sum(amount), 0)::bigint::float8 as total, count(*)::int as count from donations where status = 'confirmed'`;
-  const rows = await sql<{ display_name: string; anonymous: boolean; decided_at: Date }[]>`
-    select display_name, anonymous, decided_at from donations where status = 'confirmed'
+  const rows = await sql<{ display_name: string; anonymous: boolean; amount: number; decided_at: Date }[]>`
+    select display_name, anonymous, amount, decided_at from donations where status = 'confirmed'
     order by decided_at desc, id desc limit ${BOARD_RECENT}`;
+  const showTotal = full || v.showTotal, showAmounts = full || v.showAmounts;
   return {
-    total, count, goal,
-    recent: rows.map((r) => ({ name: r.anonymous ? null : r.display_name, at: r.decided_at.toISOString() })),
+    total: showTotal ? total : null, count, goal: showTotal ? v.goal : 0,
+    recent: rows.map((r) => ({ name: r.anonymous ? null : r.display_name, amount: showAmounts ? r.amount : null, at: r.decided_at.toISOString() })),
   };
 }

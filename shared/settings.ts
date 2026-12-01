@@ -137,9 +137,15 @@ export interface Donation {
   payment: PaymentInfo | null;
   /** Mục tiêu quyên góp (đồng), 0 = không đặt (bảng vinh danh không có thanh tiến độ). */
   goal: number;
+  /** Bảng vinh danh hiện tổng tiền đã quyên góp (+ thanh tiến độ). */
+  showTotal: boolean;
+  /** Bảng vinh danh / chữ chạy hiện số tiền từng lượt bên cạnh tên. */
+  showAmounts: boolean;
 }
 export const DONATION_GOAL_MAX = 1_000_000_000_000;
-export const DEFAULT_DONATION: Donation = { enabled: false, image: "", title: "Hòm công đức", message: "", payment: null, goal: 0 };
+export const DEFAULT_DONATION: Donation = {
+  enabled: false, image: "", title: "Hòm công đức", message: "", payment: null, goal: 0, showTotal: true, showAmounts: true,
+};
 
 // ---- Box thông báo / quảng cáo góc trên bên phải ----
 
@@ -612,7 +618,7 @@ function parseStreetBanners(v: unknown): ParseResult<StreetBanners> {
 
 function parseDonation(v: unknown): ParseResult<Donation> {
   if (!isObj(v)) return { ok: false, error: "Hòm công đức không hợp lệ" };
-  const bad = onlyKeys(v, ["enabled", "image", "title", "message", "payment", "goal"], "Hòm công đức");
+  const bad = onlyKeys(v, ["enabled", "image", "title", "message", "payment", "goal", "showTotal", "showAmounts"], "Hòm công đức");
   if (bad) return { ok: false, error: bad };
   const enabled = v.enabled ?? false;
   if (typeof enabled !== "boolean") return { ok: false, error: "Bật hòm công đức phải là true/false" };
@@ -634,7 +640,9 @@ function parseDonation(v: unknown): ParseResult<Donation> {
     return { ok: false, error: "Mục tiêu quyên góp phải là số nguyên không âm" };
   }
   if (enabled && !image && !payment) return { ok: false, error: "Cần ảnh QR hoặc tài khoản nhận tiền trước khi bật hòm công đức" };
-  return { ok: true, value: { enabled, image, title: title.value || DEFAULT_DONATION.title, message: message.value, payment, goal } };
+  const showTotal = v.showTotal ?? true, showAmounts = v.showAmounts ?? true;
+  if (typeof showTotal !== "boolean" || typeof showAmounts !== "boolean") return { ok: false, error: "Ẩn / hiện số tiền phải là true/false" };
+  return { ok: true, value: { enabled, image, title: title.value || DEFAULT_DONATION.title, message: message.value, payment, goal, showTotal, showAmounts } };
 }
 
 /** Tên chủ tài khoản như app ngân hàng hiển thị: IN HOA, không dấu (giống tài khoản sạp). */

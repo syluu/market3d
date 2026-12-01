@@ -231,7 +231,7 @@ describe("hòm công đức và bảng độ mượt", () => {
     expect(parseSettingsPatch({ donation: { enabled: true, image: "javascript:alert(1)" } }).ok).toBe(false);
     expect(parseSettingsPatch({ donation: { enabled: true, image: IMG, extra: 1 } }).ok).toBe(false);
     const r = parseSettingsPatch({ donation: { enabled: true, image: IMG, title: "  Quỹ   ấm áp ", message: "Dòng 1  \r\n\n\n\nDòng   2 " } });
-    expect(r).toEqual({ ok: true, value: { donation: { enabled: true, image: IMG, title: "Quỹ ấm áp", message: "Dòng 1\n\nDòng 2", payment: null, goal: 0 } } });
+    expect(r).toEqual({ ok: true, value: { donation: { enabled: true, image: IMG, title: "Quỹ ấm áp", message: "Dòng 1\n\nDòng 2", payment: null, goal: 0, showTotal: true, showAmounts: true } } });
     expect(parseSettingsPatch({ donation: { enabled: false, image: "https://cdn.example.com/qr.png" } })).toMatchObject({ ok: true });
   });
   it("tài khoản nhận ủng hộ (thay cho ảnh QR) và mục tiêu", () => {
@@ -242,7 +242,11 @@ describe("hòm công đức và bảng độ mượt", () => {
     expect(parseSettingsPatch({ donation: { enabled: true, payment: pay, goal: -1 } }).ok).toBe(false);
     expect(parseSettingsPatch({ donation: { enabled: true, payment: pay, goal: 1.5 } }).ok).toBe(false);
     expect(parseSettingsPatch({ donation: { enabled: true, payment: null } }).ok).toBe(false); // không ảnh, không tài khoản
-    expect(normalizeSettings({ donation: { enabled: false, image: "", title: "Cũ", message: "" } }).donation).toMatchObject({ payment: null, goal: 0 });
+    expect(normalizeSettings({ donation: { enabled: false, image: "", title: "Cũ", message: "" } }).donation)
+      .toMatchObject({ payment: null, goal: 0, showTotal: true, showAmounts: true }); // dữ liệu cũ: mặc định hiện số tiền
+    expect(parseSettingsPatch({ donation: { enabled: true, payment: pay, showTotal: false, showAmounts: false } })).toMatchObject({
+      ok: true, value: { donation: { showTotal: false, showAmounts: false } } });
+    expect(parseSettingsPatch({ donation: { enabled: true, payment: pay, showTotal: "no" } }).ok).toBe(false);
   });
   it("tiêu đề trống → mặc định; thông điệp quá dài bị từ chối; showPerf phải là boolean", () => {
     expect(parseSettingsPatch({ donation: { image: IMG, title: "" } })).toMatchObject({ ok: true, value: { donation: { title: DEFAULT_DONATION.title } } });

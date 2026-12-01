@@ -30,7 +30,7 @@ let boardCache: { at: number; board: Promise<DonationBoard> } | null = null;
 export function invalidateBoard() { boardCache = null; }
 function cachedBoard(sql: Sql): Promise<DonationBoard> {
   if (boardCache && Date.now() - boardCache.at < 2000) return boardCache.board;
-  const board = loadSettings(sql).then((s) => loadBoard(sql, s.donation.goal));
+  const board = loadSettings(sql).then((s) => loadBoard(sql, s.donation));
   boardCache = { at: Date.now(), board };
   board.catch(() => { if (boardCache?.board === board) boardCache = null; });
   return board;
@@ -78,14 +78,16 @@ export function adminDonationRoutes(r: Router, d: { sql: Sql; onChanged?: (m: Do
     const q = req.query as Record<string, unknown>;
     const status = typeof q.status === "string" && q.status in DONATION_FILTERS ? (q.status as DonationFilter) : "open";
     const search = typeof q.q === "string" ? q.q.trim().slice(0, 80) : "";
-    res.json({ donations: await listAdmin(d.sql, status, search), board: await loadBoard(d.sql, (await loadSettings(d.sql)).donation.goal) });
+    res.json({ donations: await listAdmin(d.sql, status, search), board: await loadBoard(d.sql, (await loadSettings(d.sql)).donation, true) });
   }));
   const decide = (action: "confirm" | "reject") => handle(async (req, res) => {
     const reason = action === "reject" ? parseRejectReason(req.body) : "";
     const row = await decideDonation(d.sql, idOf(req), action, userOf(req).id, reason);
     invalidateBoard();
-    const board = await loadBoard(d.sql, (await loadSettings(d.sql)).donation.goal);
-    d.onChanged?.({ board, ...(action === "confirm" ? { thank: { name: row.anonymous ? null : row.name } } : {}) });
+    const vis = (await loadSettings(d.sql)).donation;
+    const board = await loadBoard(d.sql, vis);
+    const thank = { name: row.anonymous ? null : row.name, amount: vis.showAmounts ? row.amount : null };
+    d.onChanged?.({ board, ...(action === "confirm" ? { thank } : {}) });
     res.json(row);
   });
   r.post("/donations/:id/confirm", decide("confirm"));

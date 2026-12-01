@@ -219,7 +219,8 @@ function DonationCard({ imageBase }: { imageBase: string }) {
       <p class="muted"><small>Bật thì trong chợ có hai hòm công đức lớn (cạnh sân khấu, đối diện bàn thờ Thần Tài ở cổng) và bảng
         "Quỹ thiện nguyện" ở góc phải. <b>Khai tài khoản nhận</b> để người ủng hộ được tạo mã QR riêng (số tiền + nội dung UH…),
         bấm "Tôi đã chuyển khoản", rồi admin / cộng tác viên xác nhận ở tab <b>Ủng hộ</b> → tên lên bảng vinh danh
-        (hoặc "Người ẩn danh"). Không khai tài khoản thì hòm chỉ hiện ảnh QR tĩnh, không có bảng vinh danh theo tên.</small></p>
+        (hoặc "Người ẩn danh") và chạy chữ cảm ơn trên thanh trên cùng. Không khai tài khoản thì hòm chỉ hiện ảnh QR tĩnh,
+        không có bảng vinh danh theo tên.</small></p>
       <div class="field"><b>Tài khoản nhận ủng hộ</b> <small class="muted">(nên là tài khoản riêng của quỹ)</small></div>
       <label>Ngân hàng
         <select value=${pay.bank} onChange=${(e: Event) => editPay({ bank: val(e) })}>
@@ -230,6 +231,14 @@ function DonationCard({ imageBase }: { imageBase: string }) {
         <input value=${pay.name} onInput=${(e: Event) => editPay({ name: val(e) })} /></label>
       <label>Mục tiêu quyên góp (đồng) <small class="muted">— 0 = không hiện thanh tiến độ</small>
         <input type="number" min="0" step="1000000" value=${form.goal} onInput=${(e: Event) => edit({ goal: Math.max(0, Math.round(Number(val(e)) || 0)) })} /></label>
+      <label class="check">
+        <input type="checkbox" checked=${form.showTotal} onChange=${(e: Event) => edit({ showTotal: (e.currentTarget as HTMLInputElement).checked })} />
+        Hiện tổng tiền đã quyên góp (và thanh tiến độ) trên bảng vinh danh
+      </label>
+      <label class="check">
+        <input type="checkbox" checked=${form.showAmounts} onChange=${(e: Event) => edit({ showAmounts: (e.currentTarget as HTMLInputElement).checked })} />
+        Hiện số tiền từng lượt ủng hộ bên cạnh tên (bảng vinh danh, chữ chạy, màn hình sân khấu)
+      </label>
       <${ImageField} image=${form.image} imageBase=${imageBase} label="Ảnh QR tĩnh (tùy chọn)"
         onChange=${(image: string) => edit({ image })} onMsg=${setMsg} onBusy=${setBusy} />
       <label>Tiêu đề

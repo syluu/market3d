@@ -1,0 +1,72 @@
+/**
+ * Ủng hộ quỹ (hòm công đức): người ủng hộ tạo mã (số tiền, ẩn danh hay không) → chuyển khoản VietQR nội dung `UH<id>` →
+ * bấm "Tôi đã chuyển khoản" → admin / cộng tác viên xác nhận → tên lên bảng vinh danh (tên đang dùng trong chợ hoặc
+ * "Người ẩn danh"). Bảng vinh danh không hiện số tiền từng người, chỉ tổng quỹ.
+ */
+import type { PaymentInfo } from "./orders.ts";
+
+export const DONATION_MIN = 1_000;
+export const DONATION_MAX = 100_000_000;
+/** Mỗi người giữ tối đa chừng này lượt chưa được xác nhận (chờ chuyển / đã báo chuyển). */
+export const DONATION_OPEN_MAX = 3;
+export const DONATION_PRESETS = [20_000, 50_000, 100_000, 200_000, 500_000] as const;
+/** Bảng vinh danh: chừng này lượt gần nhất. */
+export const BOARD_RECENT = 20;
+export const ANON_NAME = "Người ẩn danh";
+export const REJECT_REASON_MAX = 200;
+
+export const DONATION_STATUSES = ["pending", "claimed", "confirmed", "rejected"] as const;
+export type DonationStatus = (typeof DONATION_STATUSES)[number];
+export const DONATION_STATUS_LABEL: Record<DonationStatus, string> = {
+  pending: "Chờ chuyển khoản",
+  claimed: "Đã báo chuyển, chờ xác nhận",
+  confirmed: "Đã xác nhận",
+  rejected: "Không xác nhận",
+};
+
+/** Bộ lọc danh sách ở trang admin. */
+export const DONATION_FILTERS = {
+  open: ["pending", "claimed"],
+  confirmed: ["confirmed"],
+  rejected: ["rejected"],
+  all: null,
+} as const satisfies Record<string, readonly DonationStatus[] | null>;
+export type DonationFilter = keyof typeof DONATION_FILTERS;
+
+export const donationCode = (id: number) => `UH${id}`;
+
+export interface DonationView {
+  id: number;
+  code: string;
+  amount: number;
+  anonymous: boolean;
+  /** Tên lúc ủng hộ (tên đang dùng trong chợ). */
+  name: string;
+  status: DonationStatus;
+  createdAt: string;
+  claimedAt: string | null;
+  decidedAt: string | null;
+  rejectReason: string | null;
+  /** Tài khoản nhận (từ cài đặt hòm công đức); null = admin chưa khai. */
+  payment: PaymentInfo | null;
+}
+
+export interface AdminDonation extends DonationView { email: string | null }
+
+export interface DonationBoard {
+  /** Tổng tiền đã xác nhận. */
+  total: number;
+  /** Số lượt đã xác nhận. */
+  count: number;
+  /** Mục tiêu (0 = không đặt). */
+  goal: number;
+  /** Lượt đã xác nhận gần nhất (mới trước); name = null là ẩn danh. */
+  recent: { name: string | null; at: string }[];
+}
+
+export const EMPTY_BOARD: DonationBoard = { total: 0, count: 0, goal: 0, recent: [] };
+
+/** Room → mọi người: bảng vinh danh đổi; thank = có lượt vừa được xác nhận (hiện lời cảm ơn). */
+export interface DonationMsg { board: DonationBoard; thank?: { name: string | null } }
+
+export const boardName = (name: string | null) => name ?? ANON_NAME;

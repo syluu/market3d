@@ -125,13 +125,21 @@ export const DONATION_MESSAGE_MAX = 400;
  */
 export interface Donation {
   enabled: boolean;
-  /** "" = chưa có ảnh QR (không bật được). */
+  /** Ảnh QR tĩnh (tùy chọn, dùng khi chưa khai tài khoản). "" = không có. */
   image: string;
   title: string;
   /** Thông điệp, giữ xuống dòng. */
   message: string;
+  /**
+   * Tài khoản nhận ủng hộ: có thì người ủng hộ được tạo mã VietQR riêng (số tiền + nội dung UH…) và lên bảng vinh danh khi
+   * admin xác nhận. null = chỉ hiện ảnh QR tĩnh. Bật hòm cần ảnh QR hoặc tài khoản.
+   */
+  payment: PaymentInfo | null;
+  /** Mục tiêu quyên góp (đồng), 0 = không đặt (bảng vinh danh không có thanh tiến độ). */
+  goal: number;
 }
-export const DEFAULT_DONATION: Donation = { enabled: false, image: "", title: "Hòm công đức", message: "" };
+export const DONATION_GOAL_MAX = 1_000_000_000_000;
+export const DEFAULT_DONATION: Donation = { enabled: false, image: "", title: "Hòm công đức", message: "", payment: null, goal: 0 };
 
 // ---- Box thông báo / quảng cáo góc trên bên phải ----
 
@@ -248,6 +256,8 @@ export interface MarketSettings {
   sellerWebhooks: boolean;
   /** Webhook chung cho đơn của mọi sạp khi sellerWebhooks = false (null = không gửi). */
   marketWebhook: string | null;
+  /** Ủng hộ: người ủng hộ báo đã chuyển khoản → tin Google Chat vào đây (null = không gửi). */
+  donationWebhook: string | null;
   /** Email cộng tác viên (chữ thường): vào trang quản trị như admin trừ Cài đặt và Cộng tác viên. Chỉ admin xem / sửa. */
   collaborators: string[];
 }
@@ -263,12 +273,12 @@ export const DEFAULT_SETTINGS: MarketSettings = {
   avatarStyle: "chibi", effects: DEFAULT_EFFECTS, showPerf: true, nameTagBox: true, donation: DEFAULT_DONATION, announcements: DEFAULT_ANNOUNCEMENTS,
   streetBanners: DEFAULT_STREET_BANNERS,
   auctionPayment: null, auctionChain: DEFAULT_AUCTION_CHAIN, auctionResultSec: RESULT_SEC.default, auctionWebhook: null,
-  sellerWebhooks: true, marketWebhook: null,
+  sellerWebhooks: true, marketWebhook: null, donationWebhook: null,
   collaborators: [],
 };
 
 /** Các cài đặt không công khai (không có trong catalog): thư viện nhạc, cài đặt đấu giá. */
-export type PrivateSettingName = "stageTracks" | "auctionPayment" | "auctionChain" | "auctionResultSec" | "auctionWebhook" | "sellerWebhooks" | "marketWebhook" | "collaborators";
+export type PrivateSettingName = "stageTracks" | "auctionPayment" | "auctionChain" | "auctionResultSec" | "auctionWebhook" | "sellerWebhooks" | "marketWebhook" | "donationWebhook" | "collaborators";
 /** Phần gửi cho mọi người (trong catalog): bỏ các cài đặt không công khai. */
 export type PublicSettings = Omit<MarketSettings, PrivateSettingName>;
 
@@ -602,7 +612,7 @@ function parseStreetBanners(v: unknown): ParseResult<StreetBanners> {
 
 function parseDonation(v: unknown): ParseResult<Donation> {
   if (!isObj(v)) return { ok: false, error: "Hòm công đức không hợp lệ" };
-  const bad = onlyKeys(v, ["enabled", "image", "title", "message"], "Hòm công đức");
+  const bad = onlyKeys(v, ["enabled", "image", "title", "message", "payment", "goal"], "Hòm công đức");
   if (bad) return { ok: false, error: bad };
   const enabled = v.enabled ?? false;
   if (typeof enabled !== "boolean") return { ok: false, error: "Bật hòm công đức phải là true/false" };
@@ -613,8 +623,18 @@ function parseDonation(v: unknown): ParseResult<Donation> {
   if (!title.ok) return title;
   const message = parseMessage(v.message ?? "", "Thông điệp", DONATION_MESSAGE_MAX);
   if (!message.ok) return message;
-  if (enabled && !image) return { ok: false, error: "Cần tải ảnh QR lên trước khi bật hòm công đức" };
-  return { ok: true, value: { enabled, image, title: title.value || DEFAULT_DONATION.title, message: message.value } };
+  let payment: PaymentInfo | null = null;
+  if (v.payment !== undefined && v.payment !== null) {
+    const p = parseAuctionPayment(v.payment);
+    if (!p.ok) return { ok: false, error: `Hòm công đức: ${p.error.toLowerCase()}` };
+    payment = p.value;
+  }
+  const goal = v.goal ?? 0;
+  if (typeof goal !== "number" || !Number.isInteger(goal) || goal < 0 || goal > DONATION_GOAL_MAX) {
+    return { ok: false, error: "Mục tiêu quyên góp phải là số nguyên không âm" };
+  }
+  if (enabled && !image && !payment) return { ok: false, error: "Cần ảnh QR hoặc tài khoản nhận tiền trước khi bật hòm công đức" };
+  return { ok: true, value: { enabled, image, title: title.value || DEFAULT_DONATION.title, message: message.value, payment, goal } };
 }
 
 /** Tên chủ tài khoản như app ngân hàng hiển thị: IN HOA, không dấu (giống tài khoản sạp). */
@@ -708,6 +728,7 @@ export const SETTING_FIELDS: { [K in keyof MarketSettings]: FieldDef<K> } = {
   auctionWebhook: { key: "auction_webhook", public: false, parse: parseChatWebhook },
   sellerWebhooks: { key: "seller_webhooks", public: false, parse: parseBool("Cho người bán tự khai webhook") },
   marketWebhook: { key: "market_webhook", public: false, parse: parseChatWebhook },
+  donationWebhook: { key: "donation_webhook", public: false, parse: parseChatWebhook },
   collaborators: { key: "collaborators", public: false, parse: parseCollaborators },
 };
 

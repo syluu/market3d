@@ -388,6 +388,18 @@ Người bán đăng nhập Google bằng đúng email mà admin đã gán cho s
 - **Đổi người bán / gỡ sạp:** banner thuộc về người bán, không thuộc về ô. Admin gán email người bán khác (kể cả bỏ trống) hoặc gỡ sạp thì banner đang hiện, bản chờ duyệt và lý do từ chối đều bị xóa, file trong Storage cũng bị xóa. Gán lại đúng người bán đang có, hoặc chỉ đổi tên/màu/ô, thì giữ banner.
 - **Dọn file:** mỗi 24 giờ server cũng xóa file trong `pending/stalls/` cũ hơn 24 giờ mà không còn là bản chờ duyệt của sạp nào.
 
+### Tên hiển thị (chọn một lần)
+
+- Lần đầu đăng nhập, màn hình vào chợ cho chọn **Dùng tên Google** (giữ tên thật) hoặc **Tự đặt tên khác** (có cảnh báo và hỏi lại trước khi lưu). Chọn xong thì `users.name_confirmed = true` và tên **không đổi được nữa**: `PATCH /api/me` đổi tên → 409 (chặn ngay trong câu UPDATE `and not name_confirmed`, hai yêu cầu cùng lúc cũng chỉ một cái được). Menu tài khoản không còn mục đổi tên.
+
+### Ủng hộ quỹ và bảng vinh danh
+
+- **Admin** (Cài đặt → Hòm công đức): khai **tài khoản nhận ủng hộ** (nên là tài khoản riêng của quỹ), **mục tiêu** (0 = không có thanh tiến độ), tiêu đề, thông điệp, bật hòm; webhook Google Chat riêng cho ủng hộ ở thẻ ngay dưới. Không khai tài khoản thì hòm chỉ hiện ảnh QR tĩnh như trước.
+- **Người ủng hộ** (đã đăng nhập) bấm vào hòm công đức: chọn số tiền (20k / 50k / 100k / 200k / 500k hoặc tự nhập, 1.000đ – 100 triệu), tùy chọn **ẩn danh** → **Tạo mã QR** (VietQR có sẵn số tiền, nội dung `UH<id>`) → chuyển khoản → **Tôi đã chuyển khoản** (tin Google Chat cho ban tổ chức). Tối đa 3 lượt chưa xác nhận mỗi người; danh sách "Lượt ủng hộ của bạn" để mở lại mã QR.
+- **Admin / cộng tác viên** (tab **Ủng hộ**): lượt đã báo chuyển lên đầu (nền vàng); tìm theo mã / tên / email; **Xác nhận** (kể cả lượt người ủng hộ quên bấm "đã chuyển") hoặc **Từ chối** (kể cả lượt đã xác nhận nhầm, kèm lý do người ủng hộ thấy). Tổng đã quyên góp và số lượt ở đầu tab.
+- **Mọi người thấy:** bảng **♥ Quỹ thiện nguyện** ở cột góc phải (tổng, thanh tiến độ nếu có mục tiêu, số lượt, 6 tên gần nhất, nút "Ủng hộ ngay"; màn hẹp là nút ♥), slide **"♥ Cảm ơn các nhà hảo tâm"** chạy cùng slide sân khấu trên màn hình LED, và lời cảm ơn trong khung chat khi có lượt vừa được xác nhận. Tên là tên đang dùng trong chợ lúc ủng hộ hoặc **"Người ẩn danh"**; **không hiện số tiền từng người**, chỉ tổng quỹ.
+- **Kỹ thuật:** bảng `donations` (migration 013); `GET /api/donations/board` công khai (memo 2 giây); xác nhận / từ chối → room gửi tin `donations` (bảng mới + tên cần cảm ơn) cho mọi người, không cần hỏi lại. Server demo: `curl 'http://localhost:2567/api/demo/donate?name=Lan&amount=200000'` (anon=1: ẩn danh) giả lập admin xác nhận.
+
 ### Mua hàng và thanh toán (VietQR)
 
 - Người mua thêm món vào giỏ (mỗi giỏ một sạp), đặt hàng rồi nhận **mã VietQR** có sẵn số tiền và nội dung là mã đơn (`M3D…`). Hàng được giữ **15 phút**; quá hạn mà chưa báo chuyển khoản thì đơn hết hạn và hàng về kho.

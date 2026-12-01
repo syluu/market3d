@@ -1,15 +1,12 @@
 import * as THREE from "three";
 import { DONATION_GATE } from "../../shared/config.ts";
 import { donationStageSpot } from "../../shared/stage.ts";
-import type { Donation } from "../../shared/settings.ts";
 import { Parts, unit } from "./meshParts.ts";
-import { h, openModal } from "./modal.ts";
-import { slideImageUrl } from "./stageScreen.ts";
 
 /**
  * Hòm công đức (chỉ dựng khi admin bật settings.donation): hai hòm lớn sơn son, viền vàng, bảng chữ trên cao —
  * một cái cạnh sân khấu (donationStageSpot), một cái đối diện bàn thờ Thần Tài ở đầu chợ (DONATION_GATE).
- * Bấm vào hòm (thử tia với hộp bao) → popup ảnh QR + thông điệp.
+ * Bấm vào hòm (thử tia với hộp bao) → popup ủng hộ (donations.ts).
  *
  * Chi phí: 3 draw call mỗi hòm (khối gộp màu đỉnh, bảng chữ trên cao, chữ "CÔNG ĐỨC" mặt trước); geometry và
  * texture dùng chung cho cả hai hòm.
@@ -136,14 +133,3 @@ export function buildDonationBoxes(rows: number, title: string): DonationBoxes {
 }
 
 /** Popup hòm công đức: ảnh QR (bấm mở ảnh gốc ở tab mới để lưu / quét) + thông điệp. */
-export function openDonationPopup(d: Donation, imageBase: string) {
-  const m = openModal(d.title);
-  const url = slideImageUrl(d.image, imageBase);
-  m.body.classList.add("donation");
-  if (url) {
-    m.body.append(h("a", { href: url, target: "_blank", rel: "noopener", class: "donation-qr", title: "Mở ảnh gốc" },
-      h("img", { src: url, alt: "Mã QR ủng hộ" })));
-  }
-  if (d.message) m.body.append(h("p", { class: "donation-msg" }, d.message));
-  m.body.append(h("p", { class: "muted donation-note" }, "Quét mã QR bằng app ngân hàng / ví điện tử để ủng hộ. Xin cảm ơn tấm lòng của bạn!"));
-}

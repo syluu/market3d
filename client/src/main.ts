@@ -16,7 +16,9 @@ import { Ambience } from "./ambience.ts";
 import { buildGate, type Gate } from "./gate.ts";
 import { buildAltar } from "./altar.ts";
 import { mountAnnounce } from "./announce.ts";
-import { buildDonationBoxes, openDonationPopup, type DonationBoxes } from "./donationBox.ts";
+import { buildDonationBoxes, type DonationBoxes } from "./donationBox.ts";
+import { applyDonationMsg, donationBoard, honorSlide, loadDonationBoard, mountDonationBoard, onBoardChange, openDonationPopup } from "./donations.ts";
+import type { DonationMsg } from "../../shared/donations.ts";
 import { api, ApiError, getConfig, loadCatalog } from "./api.ts";
 import { clampWalk, groundHeight, nextWaypoint, stageCameraClip, walkRects } from "../../shared/stage.ts";
 import type { AvatarStyle, PublicSettings } from "../../shared/settings.ts";
@@ -143,7 +145,7 @@ const marketKey = (c: Catalog) => JSON.stringify({ rows: c.rows, stalls: c.stall
 let catalogJson = marketKey(catalog);
 /** Cổng chỉ dựng lại khi chủ đề / chữ cổng đổi (bật nhạc, đổi slide không đụng tới cổng). */
 const gateKey = (s: PublicSettings) => JSON.stringify([s.gateTheme, s.gateTitle]);
-const slidesKey = (s: PublicSettings) => JSON.stringify([s.stageSlides, s.stageSlideSeconds, s.gateTitle]);
+const slidesKey = (s: PublicSettings) => JSON.stringify([s.stageSlides, s.stageSlideSeconds, s.gateTitle, s.donation.enabled, s.donation.goal]);
 let gateJson = gateKey(catalog.settings);
 let slidesJson = slidesKey(catalog.settings);
 /** Vùng đi = lối đi chợ + sân trước + bậc + sàn sân khấu (shared/stage.ts), như server. */
@@ -202,8 +204,18 @@ const applyPerfBox = (s: PublicSettings) => $("perf").classList.toggle("hidden",
 /** Nền + viền tên trên đầu nhân vật (cài đặt admin): labels tạo ở dưới, nên gọi lại sau khi tạo. */
 const applyNameTags = (s: PublicSettings) => labels?.setBoxed(s.nameTagBox);
 applyPerfBox(catalog.settings);
+applyDonationHud(catalog.settings);
 /** Box thông báo / quảng cáo góc trên phải (announce.ts), dưới bảng Độ mượt, trên bảng đấu giá. */
 const announce = mountAnnounce($("rightCol"), appConfig.imageBaseUrl);
+/** Ủng hộ quỹ (donations.ts): bảng vinh danh ở cột phải, popup hòm công đức; tải bảng khi hòm công đức bật. */
+const donateCtx = { myName: () => meInfo?.displayName ?? null, signIn: () => { void signInWithGoogle(); } };
+const openDonate = () => openDonationPopup(catalog.settings.donation, appConfig.imageBaseUrl, donateCtx);
+const donationHud = mountDonationBoard($("rightCol"), openDonate);
+let donationBoardLoaded = false;
+function applyDonationHud(s: PublicSettings) {
+  donationHud.setEnabled(s.donation.enabled, s.donation.goal);
+  if (s.donation.enabled && !donationBoardLoaded) { donationBoardLoaded = true; void loadDonationBoard(); }
+}
 announce.set(catalog.settings.announcements);
 /** Tên chợ trên thanh trên cùng (và tab trình duyệt) theo chữ trên cổng chào; chữ cuối tô màu nhấn như logo "CHỢ 3D". */
 function applyBrand(s: PublicSettings) {
@@ -219,11 +231,17 @@ applyBrand(catalog.settings);
 function avatarStyleFor(s: PublicSettings): AvatarStyle {
   return quality === "high" ? s.avatarStyle : "box";
 }
-const slideshowFor = (s: PublicSettings) => new SlideshowContent(s.stageSlides, s.stageSlideSeconds, appConfig.imageBaseUrl, s.gateTitle);
+/** Slide sân khấu: slide admin + slide "Cảm ơn các nhà hảo tâm" khi hòm công đức bật và đã có người ủng hộ. */
+function slideshowFor(s: PublicSettings) {
+  const honor = s.donation.enabled ? honorSlide(donationBoard(), s.donation.goal) : null;
+  return new SlideshowContent(honor ? [...s.stageSlides, honor] : s.stageSlides, s.stageSlideSeconds, appConfig.imageBaseUrl, s.gateTitle);
+}
 /** Màn hình LED: vẽ slide hiện tại vào canvas; chỉ khi ở gần sân khấu (stageScreen.ts). */
 /** Có món đấu giá (đang đấu / vừa chốt / sắp mở) thì màn hình sang chế độ đấu giá, còn lại là slide (auction/screenContent.ts). */
 const screenContent = new AuctionScreenContent(slideshowFor(catalog.settings), auctionState, appConfig.imageBaseUrl);
 const stageScreen = new StageScreen(screenContent, Math.min(4, renderer.capabilities.getMaxAnisotropy()));
+// Bảng vinh danh đổi → slide cảm ơn trên màn hình LED đổi theo.
+onBoardChange(() => { screenContent.setSlides(slideshowFor(catalog.settings)); stageScreen.setContent(screenContent); });
 stageScreen.setTarget((t) => stage?.setScreenTexture(t));
 /** Lớp phủ màn hình sân khấu: video YouTube / slide GIF (stageOverlay.ts). */
 const stageOverlay = new StageOverlay($("ytFrame"));
@@ -344,6 +362,7 @@ async function reloadCatalog() {
     avatars.setStyle(avatarStyleFor(next.settings));
     ambience.setEffects(next.settings.effects);
     applyPerfBox(next.settings);
+    applyDonationHud(next.settings);
     applyNameTags(next.settings);
     announce.set(next.settings.announcements);
     applyBrand(next.settings);
@@ -570,7 +589,6 @@ async function loadMe() {
 function renderUserBox() {
   $("loginBtn").classList.toggle("hidden", !authEnabled() || meInfo !== null || meBlocked);
   $("userBox").classList.toggle("hidden", meInfo === null);
-  $("userName").classList.toggle("hidden", meInfo === null);
   $("logoutBtn").classList.toggle("hidden", meInfo === null);
   renderMenuHead();
   $("sellerLink").classList.toggle("hidden", meInfo?.stallId == null);
@@ -665,22 +683,6 @@ $("joinLoginBtn").addEventListener("click", () => { void signInWithGoogle(); });
 // Đăng xuất: tải lại trang → về màn hình đăng nhập (cách đơn giản và chắc chắn đúng nhất).
 $("logoutBtn").addEventListener("click", async () => { clearCart(); await signOut(); location.reload(); });
 $("joinLogoutBtn").addEventListener("click", async () => { clearCart(); await signOut(); location.reload(); });
-// Bấm vào tên trên thanh trên cùng để đổi tên hiển thị.
-$("userName").addEventListener("click", async () => {
-  if (!meInfo) return;
-  const raw = prompt(`Tên hiển thị trong chợ (tối đa ${NAME_MAX_LEN} ký tự):`, meInfo.displayName);
-  if (raw === null) return;
-  const name = raw.replace(/\s+/g, " ").trim();
-  if (!name || name === meInfo.displayName) return;
-  try {
-    meInfo = await api<MeView>("/api/me", { method: "PATCH", body: JSON.stringify({ displayName: name }) });
-    renderUserBox();
-    if (room) note("Đã đổi tên — mọi người trong chợ thấy tên mới ngay.");
-  } catch (e) {
-    alert(`Không đổi được tên: ${(e as Error).message}`);
-  }
-});
-
 // ---------- Mua hàng ----------
 const renderCartBtn = () => {
   const n = cartCount() + unpaidWonCount(); // món đấu giá đã thắng, chưa thanh toán cũng nằm trong giỏ
@@ -760,16 +762,32 @@ function showJoin(view: JoinView, err = "") {
   $("joinStatus").classList.toggle("hidden", !status[view]);
   $("joinIntro").classList.toggle("hidden", view !== "guest");
   const askName = view === "guest" || view === "confirm";
-  $("nameLabel").classList.toggle("hidden", view !== "confirm");
-  $("nameInput").classList.toggle("hidden", !askName);
-  ($("nameInput") as HTMLInputElement).required = askName;
+  $("nameChoice").classList.toggle("hidden", view !== "confirm");
+  $("nameWarn").classList.toggle("hidden", view !== "confirm");
+  renderNameChoice();
   $("joinBtn").textContent = view === "confirm" ? "Vào chợ" : view === "replaced" ? "Vào chợ ở tab này" : "Đi dạo";
   $("joinBtn").classList.toggle("hidden", !askName && view !== "replaced");
   $("joinLoginBtn").classList.toggle("hidden", view !== "login");
   $("joinLogoutBtn").classList.toggle("hidden", view !== "blocked");
   $("joinErr").textContent = err;
-  if (askName) $("nameInput").focus();
+  if (view === "guest") $("nameInput").focus();
 }
+
+/**
+ * Lần đầu đăng nhập: chọn "Dùng tên Google" (không có ô nhập) hoặc "Tự đặt tên khác" (hiện ô nhập). Khách (không đăng nhập)
+ * chỉ có ô nhập như trước.
+ */
+function nameMode(): string {
+  return (document.querySelector('input[name="nameMode"]:checked') as HTMLInputElement | null)?.value ?? "google";
+}
+function renderNameChoice() {
+  const custom = joinView === "confirm" && nameMode() === "custom";
+  const show = joinView === "guest" || custom;
+  $("nameInput").classList.toggle("hidden", !show);
+  ($("nameInput") as HTMLInputElement).required = show;
+  if (custom) $("nameInput").focus();
+}
+for (const r of document.querySelectorAll('input[name="nameMode"]')) r.addEventListener("change", renderNameChoice);
 
 /** Đã biết trạng thái đăng nhập → chưa đăng nhập: nút Google; lần đầu: hỏi tên; còn lại: vào luôn. */
 function proceedLoggedIn() {
@@ -778,7 +796,8 @@ function proceedLoggedIn() {
   if (meInfo.look) confirmedLook = meInfo.look;
   else if (confirmedLook) saveLookToAccount(confirmedLook); // trang phục chọn trước khi có tài khoản
   if (!meInfo.nameConfirmed) {
-    ($("nameInput") as HTMLInputElement).value = meInfo.displayName.slice(0, NAME_MAX_LEN);
+    $("googleName").textContent = meInfo.displayName;
+    ($("nameInput") as HTMLInputElement).value = "";
     showJoin("confirm");
     return;
   }
@@ -820,11 +839,15 @@ $("joinForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (joinView === "replaced") { void startJoin(); return; } // vào lại ở tab này (tab kia sẽ bị ngắt)
   const name = ($("nameInput") as HTMLInputElement).value.replace(/\s+/g, " ").trim().slice(0, NAME_MAX_LEN);
-  if (!name) return;
-  if (joinView === "guest") { guestName = name; void startJoin(); return; }
+  if (joinView === "guest") { if (name) { guestName = name; void startJoin(); } return; }
   if (joinView !== "confirm" || !meInfo) return;
-  // Lần đầu: giữ tên Google (confirmName) hoặc đổi tên — cả hai đều không hỏi lại lần sau.
-  const body = name === meInfo.displayName ? { confirmName: true } : { displayName: name };
+  // Lần đầu: giữ tên Google hoặc tự đặt tên — chọn một lần, server khóa luôn (không đổi được nữa).
+  let body: { confirmName: true } | { displayName: string };
+  if (nameMode() === "custom") {
+    if (!name) { $("joinErr").textContent = "Nhập tên bạn muốn dùng"; return; }
+    if (!confirm(`Dùng tên "${name}" trong chợ?\n\nTên chỉ chọn được một lần, sau khi vào chợ sẽ không đổi được nữa.`)) return;
+    body = name === meInfo.displayName ? { confirmName: true } : { displayName: name };
+  } else body = { confirmName: true };
   ($("joinBtn") as HTMLButtonElement).disabled = true;
   try {
     meInfo = await api<MeView>("/api/me", { method: "PATCH", body: JSON.stringify(body) });
@@ -953,6 +976,11 @@ async function join() {
     playCashRegister(0.15 + 0.85 * near * near, pan);
   });
   // Chỉ chủ sạp nhận (server lọc theo tài khoản): popup giữ tới khi tắt / bấm; tab Đơn hàng đang mở thì tải lại ngay.
+  // Admin xác nhận / từ chối lượt ủng hộ: bảng vinh danh mới (+ lời cảm ơn cho mọi người).
+  room.onMessage("donations", (m: DonationMsg) => {
+    const r = applyDonationMsg(m);
+    if (r) { note(`♥ Cảm ơn ${r.thank} đã ủng hộ quỹ thiện nguyện!`); donationHud.flash(r.thank); }
+  });
   room.onMessage("order", (m: OrderNoticeMsg) => {
     showToast(noticeToToast(m));
     dispatchEvent(new Event(ORDERS_REFRESH));
@@ -1403,7 +1431,7 @@ canvas.addEventListener("pointerup", (e) => {
     // Bấm/chạm (không kéo) vào bảng menu hoặc món trên quầy: mở popup, không đi tới đó.
     const pick = pickAt(e.clientX, e.clientY);
     if (pick) openOrApproach(pick);
-    else if (donationAt(e.clientX, e.clientY)) openDonationPopup(catalog.settings.donation, appConfig.imageBaseUrl);
+    else if (donationAt(e.clientX, e.clientY)) openDonate();
     else {
       const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
       raycaster.setFromCamera(ndc, camera);
@@ -1541,6 +1569,8 @@ const perf = { fps: 0, frameP95: 0, drawCalls: 0, triangles: 0, ping: NaN, playe
 // Dùng cho test tự động: trạng thái server nhìn thấy (đã đồng bộ) của mình và người khác.
 (window as any).__game = {
   get customizing() { return customizing; },
+  /** Mở popup hòm công đức như khi bấm vào hòm (test / chụp màn hình). */
+  openDonate: () => openDonate(),
   /** Băng rôn đang dựng: số mesh, có trong cảnh không (null = không có băng rôn nào đang hiện). */
   get streetBanners() { return streetBanners ? { meshes: streetBanners.group.children.length, inScene: !!streetBanners.group.parent } : null; },
   get myServerLook() { return room ? toLook(room.state.players.get(myKey)?.look ?? {}) : null; },

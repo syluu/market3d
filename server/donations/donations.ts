@@ -1,0 +1,131 @@
+import type { Sql } from "../db/index.ts";
+import { ConflictError, NotFoundError } from "../admin/errors.ts";
+import { ValidationError, asObject } from "../validate.ts";
+import type { PaymentInfo } from "../../shared/orders.ts";
+import {
+  BOARD_RECENT, DONATION_FILTERS, DONATION_MAX, DONATION_MIN, DONATION_OPEN_MAX, REJECT_REASON_MAX, donationCode,
+  type AdminDonation, type DonationBoard, type DonationFilter, type DonationStatus, type DonationView,
+} from "../../shared/donations.ts";
+
+/** Ủng hộ quỹ: tạo mã → báo đã chuyển → admin / cộng tác viên xác nhận hoặc từ chối; bảng vinh danh công khai. */
+
+interface Row {
+  id: number; user_id: string | null; display_name: string; anonymous: boolean; amount: number; status: DonationStatus;
+  created_at: Date; claimed_at: Date | null; decided_at: Date | null; reject_reason: string | null; email?: string | null;
+}
+
+const iso = (d: Date | null) => (d ? d.toISOString() : null);
+
+function toView(r: Row, payment: PaymentInfo | null): DonationView {
+  return {
+    id: r.id, code: donationCode(r.id), amount: r.amount, anonymous: r.anonymous, name: r.display_name, status: r.status,
+    createdAt: r.created_at.toISOString(), claimedAt: iso(r.claimed_at), decidedAt: iso(r.decided_at), rejectReason: r.reject_reason,
+    payment,
+  };
+}
+
+export interface DonationInput { amount: number; anonymous: boolean }
+
+export function parseDonationInput(body: unknown): DonationInput {
+  const b = asObject(body);
+  const amount = b.amount;
+  if (typeof amount !== "number" || !Number.isInteger(amount) || amount < DONATION_MIN || amount > DONATION_MAX) {
+    throw new ValidationError(`Số tiền ủng hộ từ ${DONATION_MIN.toLocaleString("vi-VN")}đ đến ${DONATION_MAX.toLocaleString("vi-VN")}đ`);
+  }
+  const anonymous = b.anonymous ?? false;
+  if (typeof anonymous !== "boolean") throw new ValidationError("Ẩn danh phải là true/false");
+  return { amount, anonymous };
+}
+
+export function parseRejectReason(body: unknown): string {
+  const r = (body && typeof body === "object" ? (body as { reason?: unknown }).reason : undefined) ?? "";
+  if (typeof r !== "string") throw new ValidationError("Lý do không hợp lệ");
+  const t = r.replace(/\s+/g, " ").trim();
+  if (t.length > REJECT_REASON_MAX) throw new ValidationError(`Lý do tối đa ${REJECT_REASON_MAX} ký tự`);
+  return t;
+}
+
+/** Tạo lượt ủng hộ (chờ chuyển khoản). Tên lấy theo tên đang dùng trong chợ lúc này. */
+export async function createDonation(
+  sql: Sql, user: { id: string; displayName: string }, input: DonationInput, payment: PaymentInfo | null,
+): Promise<DonationView> {
+  if (!payment) throw new ConflictError("Ban tổ chức chưa khai tài khoản nhận ủng hộ");
+  return sql.begin(async (tx) => {
+    // Khóa theo người dùng để hai yêu cầu cùng lúc không vượt giới hạn.
+    await tx`select pg_advisory_xact_lock(hashtext(${"donation:" + user.id}))`;
+    const [{ n }] = await tx<{ n: number }[]>`
+      select count(*)::int as n from donations where user_id = ${user.id} and status in ('pending', 'claimed')`;
+    if (n >= DONATION_OPEN_MAX) {
+      throw new ConflictError(`Bạn đang có ${n} lượt ủng hộ chờ xác nhận — chuyển khoản / chờ ban tổ chức xác nhận trước khi tạo thêm`);
+    }
+    const [r] = await tx<Row[]>`
+      insert into donations (user_id, display_name, anonymous, amount)
+      values (${user.id}, ${user.displayName.slice(0, 40)}, ${input.anonymous}, ${input.amount}) returning *`;
+    return toView(r, payment);
+  });
+}
+
+/** Lượt ủng hộ của mình (mới trước). */
+export async function listMine(sql: Sql, userId: string, payment: PaymentInfo | null): Promise<DonationView[]> {
+  const rows = await sql<Row[]>`select * from donations where user_id = ${userId} order by id desc limit 20`;
+  return rows.map((r) => toView(r, payment));
+}
+
+/** Người ủng hộ báo đã chuyển: pending → claimed (đúng một lần). changed = lần này thật sự đổi (để gửi thông báo). */
+export async function claimDonation(
+  sql: Sql, userId: string, id: number, payment: PaymentInfo | null,
+): Promise<{ view: DonationView; changed: boolean }> {
+  const [r] = await sql<Row[]>`
+    update donations set status = 'claimed', claimed_at = now()
+    where id = ${id} and user_id = ${userId} and status = 'pending' returning *`;
+  if (r) return { view: toView(r, payment), changed: true };
+  const [cur] = await sql<Row[]>`select * from donations where id = ${id} and user_id = ${userId}`;
+  if (!cur) throw new NotFoundError("Không có lượt ủng hộ này");
+  if (cur.status === "rejected") throw new ConflictError("Lượt ủng hộ này đã bị từ chối");
+  return { view: toView(cur, payment), changed: false };
+}
+
+export async function listAdmin(sql: Sql, filter: DonationFilter, q = ""): Promise<AdminDonation[]> {
+  const statuses = DONATION_FILTERS[filter];
+  const like = `%${q.replace(/[%_\\]/g, (c) => "\\" + c)}%`;
+  const rows = await sql<Row[]>`
+    select d.*, u.email from donations d left join users u on u.id = d.user_id
+    where ${statuses ? sql`d.status = any(${statuses as unknown as string[]})` : sql`true`}
+      and (${q === ""} or ('UH' || d.id) ilike ${like} or d.display_name ilike ${like} or coalesce(u.email, '') ilike ${like})
+    order by (d.status = 'claimed') desc, d.id desc limit 300`;
+  return rows.map((r) => ({ ...toView(r, null), email: r.email ?? null }));
+}
+
+/**
+ * Admin / cộng tác viên xác nhận (pending | claimed → confirmed; người ủng hộ quên bấm "đã chuyển" vẫn xác nhận được)
+ * hoặc từ chối (pending | claimed | confirmed → rejected; từ chối cả lượt đã xác nhận nhầm). Trả về lượt sau khi đổi.
+ */
+export async function decideDonation(
+  sql: Sql, id: number, action: "confirm" | "reject", actorId: string, reason = "",
+): Promise<AdminDonation> {
+  const from = action === "confirm" ? ["pending", "claimed"] : ["pending", "claimed", "confirmed"];
+  const [r] = await sql<Row[]>`
+    update donations set status = ${action === "confirm" ? "confirmed" : "rejected"}, decided_at = now(), decided_by = ${actorId},
+      reject_reason = ${action === "reject" ? reason || null : null}
+    where id = ${id} and status = any(${from}) returning *`;
+  if (!r) {
+    const [cur] = await sql<Row[]>`select * from donations where id = ${id}`;
+    if (!cur) throw new NotFoundError("Không có lượt ủng hộ này");
+    throw new ConflictError(action === "confirm" ? "Lượt này đã được xác nhận hoặc đã bị từ chối" : "Lượt này đã bị từ chối");
+  }
+  const [u] = r.user_id ? await sql<{ email: string }[]>`select email from users where id = ${r.user_id}` : [];
+  return { ...toView(r, null), email: u?.email ?? null };
+}
+
+/** Bảng vinh danh: tổng và các lượt đã xác nhận gần nhất (tên hoặc null nếu ẩn danh; không có số tiền từng người). */
+export async function loadBoard(sql: Sql, goal: number): Promise<DonationBoard> {
+  const [{ total, count }] = await sql<{ total: number; count: number }[]>`
+    select coalesce(sum(amount), 0)::bigint::float8 as total, count(*)::int as count from donations where status = 'confirmed'`;
+  const rows = await sql<{ display_name: string; anonymous: boolean; decided_at: Date }[]>`
+    select display_name, anonymous, decided_at from donations where status = 'confirmed'
+    order by decided_at desc, id desc limit ${BOARD_RECENT}`;
+  return {
+    total, count, goal,
+    recent: rows.map((r) => ({ name: r.anonymous ? null : r.display_name, at: r.decided_at.toISOString() })),
+  };
+}

@@ -97,22 +97,37 @@ describe("public API", () => {
     }
   });
 
-  it("PATCH /api/me: tên Google mặc định chưa xác nhận; confirmName giữ tên", async () => {
+  it("PATCH /api/me: tên Google mặc định chưa xác nhận; confirmName giữ tên → khóa, không đổi được nữa", async () => {
     const before = await (await fetch(base + "/api/me", { headers: { Authorization: await bearerFor("00000000-0000-0000-0000-000000000077", "me@x.vn", "Nguyễn Văn Mê") } })).json();
     expect(before).toMatchObject({ displayName: "Nguyễn Văn Mê", nameConfirmed: false });
     const r = await patchMe({ confirmName: true });
     expect(await r.json()).toMatchObject({ displayName: "Nguyễn Văn Mê", nameConfirmed: true });
+    const again = await patchMe({ displayName: "Tên Khác" });
+    expect(again.status).toBe(409);
+    expect((await again.json()).error).toMatch(/không đổi được/);
+    // Gửi lại đúng tên đang dùng (hoặc chỉ đổi trang phục) vẫn được.
+    expect((await patchMe({ displayName: "Nguyễn Văn Mê", look: LOOK })).status).toBe(200);
   });
 
-  it("PATCH /api/me: đổi tên (gom khoảng trắng) → nameConfirmed; lưu trang phục", async () => {
-    const r = await patchMe({ displayName: "  Cô   Ba  ", look: LOOK });
+  it("PATCH /api/me: tự đặt tên (gom khoảng trắng) một lần → nameConfirmed, khóa; lưu trang phục", async () => {
+    const auth = await bearerFor("00000000-0000-0000-0000-000000000079", "tu@x.vn", "Nguyễn Tư");
+    const r = await patchMe({ displayName: "  Cô   Ba  ", look: LOOK }, auth);
     expect(r.status).toBe(200);
     expect(await r.json()).toMatchObject({ displayName: "Cô Ba", nameConfirmed: true, look: LOOK });
-    const [u] = await db.sql`select display_name, look, name_confirmed from users where email = 'me@x.vn'`;
+    const [u] = await db.sql`select display_name, look, name_confirmed from users where email = 'tu@x.vn'`;
     expect(u).toEqual({ display_name: "Cô Ba", look: LOOK, name_confirmed: true });
-    // Đăng nhập lại: tên đã đổi không bị tên Google ghi đè.
-    const me = await (await fetch(base + "/api/me", { headers: { Authorization: await bearerFor("00000000-0000-0000-0000-000000000077", "me@x.vn", "Nguyễn Văn Mê") } })).json();
+    // Đăng nhập lại: tên đã đặt không bị tên Google ghi đè; đổi lần hai → 409.
+    const me = await (await fetch(base + "/api/me", { headers: { Authorization: auth } })).json();
     expect(me).toMatchObject({ displayName: "Cô Ba", look: LOOK, nameConfirmed: true });
+    expect((await patchMe({ displayName: "Cô Năm" }, auth)).status).toBe(409);
+    expect((await db.sql`select display_name from users where email = 'tu@x.vn'`)[0].display_name).toBe("Cô Ba");
+  });
+
+  it("PATCH /api/me: hai yêu cầu đặt tên cùng lúc → chỉ một cái được", async () => {
+    const auth = await bearerFor("00000000-0000-0000-0000-000000000080", "song@x.vn", "Song Song");
+    await fetch(base + "/api/me", { headers: { Authorization: auth } });
+    const rs = await Promise.all([patchMe({ displayName: "Tên Một" }, auth), patchMe({ displayName: "Tên Hai" }, auth)]);
+    expect(rs.map((x) => x.status).sort()).toEqual([200, 409]);
   });
 
   it("PATCH /api/me: người bán đổi tên → catalog có tên mới", async () => {

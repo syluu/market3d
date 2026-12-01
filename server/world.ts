@@ -4,6 +4,7 @@ import type { Auth } from "./auth.ts";
 import { SellerHeartbeats } from "./presence.ts";
 import type { AuctionMessage } from "../shared/auction.ts";
 import type { OrderNoticeMsg } from "../shared/notify.ts";
+import type { DonationMsg } from "../shared/donations.ts";
 
 /** Sạp đã có người bán: ô (để tính ghế) và user id của người bán. Chỉ ở server, không gửi ra ngoài. */
 export interface StallOwner { slot: number; userId: string }
@@ -105,6 +106,18 @@ export function onOrderNotice(fn: (m: OrderNoticeMsg) => void): () => void {
 
 export function orderNotice(m: OrderNoticeMsg) {
   for (const fn of noticeListeners) fn(m);
+}
+
+// ---- Ủng hộ: bảng vinh danh đổi (admin xác nhận / từ chối) → room gửi cho mọi người ----
+const donationListeners = new Set<(m: DonationMsg) => void>();
+
+export function onDonationsChanged(fn: (m: DonationMsg) => void): () => void {
+  donationListeners.add(fn);
+  return () => { donationListeners.delete(fn); };
+}
+
+export function donationsChanged(m: DonationMsg) {
+  for (const fn of donationListeners) fn(m);
 }
 
 // ---- Đổi tên hiển thị (PATCH /api/me) → room đổi tên nhân vật đang ở trong chợ ngay ----

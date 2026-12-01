@@ -1,0 +1,93 @@
+import express, { type Application, type Request, type Router } from "express";
+import type { Auth, AuthedRequest } from "../auth.ts";
+import type { Sql } from "../db/index.ts";
+import { parseId, ValidationError } from "../validate.ts";
+import { loadSettings } from "../settings.ts";
+import { RateLimiter, rateLimit } from "../rateLimit.ts";
+import { handle } from "./handle.ts";
+import { notifyChat, publicOrigin, type FetchFn } from "../notify/chat.ts";
+import {
+  claimDonation, createDonation, decideDonation, listAdmin, listMine, loadBoard, parseDonationInput, parseRejectReason,
+} from "../donations/donations.ts";
+import { DONATION_FILTERS, type DonationBoard, type DonationFilter, type DonationMsg, type DonationView } from "../../shared/donations.ts";
+import { formatVnd } from "../../shared/notify.ts";
+
+export interface DonationDeps {
+  auth: Auth;
+  sql: Sql;
+  /** Bảng vinh danh đổi (admin xác nhận / từ chối): room gửi cho mọi người. */
+  onChanged?: (m: DonationMsg) => void;
+  fetch?: FetchFn;
+  /** Test truyền giới hạn riêng. Mặc định 10 lần tạo mã / phút mỗi người. */
+  limits?: { create?: RateLimiter };
+}
+
+const userOf = (req: Request) => (req as AuthedRequest).user;
+const idOf = (req: Request) => parseId(String(req.params.id));
+
+// Memo 2 giây cho bảng vinh danh công khai (nhiều người mở chợ cùng lúc không đập DB); đổi thì xoá.
+let boardCache: { at: number; board: Promise<DonationBoard> } | null = null;
+export function invalidateBoard() { boardCache = null; }
+function cachedBoard(sql: Sql): Promise<DonationBoard> {
+  if (boardCache && Date.now() - boardCache.at < 2000) return boardCache.board;
+  const board = loadSettings(sql).then((s) => loadBoard(sql, s.donation.goal));
+  boardCache = { at: Date.now(), board };
+  board.catch(() => { if (boardCache?.board === board) boardCache = null; });
+  return board;
+}
+
+function donationText(v: DonationView, email: string, origin: string): string {
+  return [
+    `♥ *Ủng hộ ${v.code} cần kiểm tra chuyển khoản*`,
+    `${v.anonymous ? `${v.name} (${email}) — muốn *ẩn danh* trên bảng vinh danh` : `*${v.name}* (${email})`} báo đã chuyển *${formatVnd(v.amount)}* (nội dung: ${v.code}).`,
+    `Kiểm tra tài khoản quỹ rồi xác nhận ở tab Ủng hộ: <${origin}/admin/|Quản trị chợ>`,
+  ].join("\n");
+}
+
+/** Route công khai (bảng vinh danh) và của người đã đăng nhập (tạo mã, xem lượt của mình, báo đã chuyển). */
+export function donationApiRoutes(app: Application, d: DonationDeps) {
+  app.get("/api/donations/board", handle(async (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json(await cachedBoard(d.sql));
+  }));
+
+  const r = express.Router();
+  r.use(d.auth.required, express.json({ limit: "4kb" }));
+  const createLimit = rateLimit(d.limits?.create ?? new RateLimiter(10));
+  r.post("/", createLimit, handle(async (req, res) => {
+    const s = await loadSettings(d.sql);
+    if (!s.donation.enabled) throw new ValidationError("Hòm công đức đang tắt");
+    res.status(201).json(await createDonation(d.sql, userOf(req), parseDonationInput(req.body), s.donation.payment));
+  }));
+  r.get("/mine", handle(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ donations: await listMine(d.sql, userOf(req).id, (await loadSettings(d.sql)).donation.payment) });
+  }));
+  r.post("/:id/claim", handle(async (req, res) => {
+    const s = await loadSettings(d.sql);
+    const { view, changed } = await claimDonation(d.sql, userOf(req).id, idOf(req), s.donation.payment);
+    if (changed) notifyChat(s.donationWebhook, donationText(view, userOf(req).email, publicOrigin(req)), d.fetch);
+    res.json(view);
+  }));
+  app.use("/api/donations", r);
+}
+
+/** Gắn vào router /api/admin (đã có auth.required + requireStaff + express.json): admin và cộng tác viên xác nhận. */
+export function adminDonationRoutes(r: Router, d: { sql: Sql; onChanged?: (m: DonationMsg) => void }) {
+  r.get("/donations", handle(async (req, res) => {
+    const q = req.query as Record<string, unknown>;
+    const status = typeof q.status === "string" && q.status in DONATION_FILTERS ? (q.status as DonationFilter) : "open";
+    const search = typeof q.q === "string" ? q.q.trim().slice(0, 80) : "";
+    res.json({ donations: await listAdmin(d.sql, status, search), board: await loadBoard(d.sql, (await loadSettings(d.sql)).donation.goal) });
+  }));
+  const decide = (action: "confirm" | "reject") => handle(async (req, res) => {
+    const reason = action === "reject" ? parseRejectReason(req.body) : "";
+    const row = await decideDonation(d.sql, idOf(req), action, userOf(req).id, reason);
+    invalidateBoard();
+    const board = await loadBoard(d.sql, (await loadSettings(d.sql)).donation.goal);
+    d.onChanged?.({ board, ...(action === "confirm" ? { thank: { name: row.anonymous ? null : row.name } } : {}) });
+    res.json(row);
+  });
+  r.post("/donations/:id/confirm", decide("confirm"));
+  r.post("/donations/:id/reject", decide("reject"));
+}

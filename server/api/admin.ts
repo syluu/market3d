@@ -10,6 +10,8 @@ import { parseId, parseSettingsInput, parseStallInput, parseUserPatch, parseUuid
 import { loadSettings, saveSettings } from "../settings.ts";
 import { parseChatWebhook } from "../../shared/notify.ts";
 import { sendTest, type FetchFn } from "../notify/chat.ts";
+import { adminDonationRoutes } from "./donations.ts";
+import type { DonationMsg } from "../../shared/donations.ts";
 import { userGoogleId } from "../notify/store.ts";
 import { COLLAB_SETTINGS, mergeTrackEdits, resolveStageMusic, stageMusicTrackProblem, type MarketSettings } from "../../shared/settings.ts";
 import { handle } from "./handle.ts";
@@ -39,6 +41,8 @@ export interface AdminDeps {
   limits?: { stageUploads?: RateLimiter; stageAudioUploads?: RateLimiter; auctionUploads?: RateLimiter };
   /** Test thay fetch khi gửi thử Google Chat. */
   fetch?: FetchFn;
+  /** Bảng vinh danh ủng hộ đổi (xác nhận / từ chối) → room báo mọi người. */
+  onDonations?: (m: DonationMsg) => void;
   /** Đấu giá (/api/admin/auctions). Không truyền → không có route đấu giá. */
   auctionHub?: AuctionHub;
 }
@@ -151,14 +155,16 @@ export function adminApiRoutes(app: Application, d: AdminDeps) {
   // Link trong body; để trống thì dùng link đã lưu. Tin tag chính admin đang bấm để thấy tag có hoạt động.
   r.post("/notify/test", adminOnly, handle(async (req, res) => {
     const body = (req.body ?? {}) as { webhook?: unknown; target?: unknown };
-    const target = body.target === "market" ? "market" : "auction";
+    const target = body.target === "market" ? "market" : body.target === "donation" ? "donation" : "auction";
     const p = parseChatWebhook(body.webhook);
     if (!p.ok) throw new ValidationError(p.error);
     const settings = await loadSettings(d.sql);
-    const url = p.value ?? (target === "market" ? settings.marketWebhook : settings.auctionWebhook);
+    const saved = { market: settings.marketWebhook, donation: settings.donationWebhook, auction: settings.auctionWebhook }[target];
+    const url = p.value ?? saved;
     if (!url) throw new ValidationError("Chưa có link webhook");
     const mention = await userGoogleId(d.sql, (req as AuthedRequest).user.id);
-    await sendTest(url, target === "market" ? "đơn hàng của các sạp" : "đấu giá", settings.gateTitle, mention, d.fetch);
+    const where = { market: "đơn hàng của các sạp", donation: "ủng hộ quỹ", auction: "đấu giá" }[target];
+    await sendTest(url, where, settings.gateTitle, mention, d.fetch);
     res.status(204).end();
   }));
 
@@ -190,6 +196,7 @@ export function adminApiRoutes(app: Application, d: AdminDeps) {
 
   adminBannerRoutes(r, { sql: d.sql, catalog: d.catalog, images: d.images ?? null, imageBase: d.imageBase ?? "" });
   adminOrderRoutes(r, d.sql);
+  adminDonationRoutes(r, { sql: d.sql, onChanged: d.onDonations });
   adminRentRoutes(r, { sql: d.sql, changed });
   if (d.auctionHub) adminAuctionRoutes(r, { sql: d.sql, hub: d.auctionHub, images: d.images ?? null, uploads: d.limits?.auctionUploads });
   app.use("/api/admin", r);

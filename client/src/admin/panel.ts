@@ -9,15 +9,16 @@ import { StageTab } from "./stage.ts";
 import { AuctionsTab } from "./auctions.ts";
 import { AnnouncementsTab } from "./announcements.ts";
 import { StreetBannersCard } from "./streetBanners.ts";
+import { DonationsTab } from "./donations.ts";
 import { CollabsTab } from "./collabs.ts";
 import { RentalsTab } from "./rentals.ts";
 import type { Staff } from "../../../shared/catalog.ts";
 
 /** Các tab quản trị — dùng chung cho trang /admin/ và ngăn kéo trong chợ (dashboard.ts). */
-export type AdminTab = "stalls" | "rentals" | "orders" | "revenue" | "users" | "banners" | "stage" | "auctions" | "announcements" | "settings" | "collabs";
+export type AdminTab = "stalls" | "rentals" | "orders" | "revenue" | "users" | "banners" | "stage" | "auctions" | "donations" | "announcements" | "settings" | "collabs";
 export const ADMIN_TABS: [AdminTab, string][] = [
   ["stalls", "Sạp"], ["rentals", "Thuê sạp"], ["orders", "Đơn hàng"], ["revenue", "Doanh thu"], ["users", "Người dùng"],
-  ["banners", "Duyệt banner"], ["stage", "Sân khấu"], ["auctions", "Đấu giá"], ["announcements", "Thông báo"], ["settings", "Cài đặt"],
+  ["banners", "Duyệt banner"], ["stage", "Sân khấu"], ["auctions", "Đấu giá"], ["donations", "Ủng hộ"], ["announcements", "Thông báo"], ["settings", "Cài đặt"],
   ["collabs", "Cộng tác viên"],
 ];
 /** Tab chỉ admin thấy; cộng tác viên thấy các tab còn lại (server cũng chặn các thao tác này). */
@@ -36,6 +37,7 @@ export function AdminTabView(p: { tab: AdminTab; meId: string; imageBase: string
     case "banners": return html`<${BannersTab} />`;
     case "stage": return html`<${StageTab} imageBase=${p.imageBase} />`;
     case "auctions": return html`<${AuctionsTab} imageBase=${p.imageBase} />`;
+    case "donations": return html`<${DonationsTab} />`;
     case "announcements": return html`<${AnnouncementsTab} imageBase=${p.imageBase} /><${StreetBannersCard} imageBase=${p.imageBase} />`;
     case "settings": return html`<${SettingsTab} imageBase=${p.imageBase} />`;
     case "collabs": return html`<${CollabsTab} />`;

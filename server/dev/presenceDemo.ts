@@ -21,6 +21,7 @@
  *   curl 'http://localhost:2567/api/demo/set?music=on&cors=0&volume=0.5'
  *   curl 'http://localhost:2567/api/demo/set?music=on&url=https%3A%2F%2Fyoutu.be%2FID'   → nhạc từ link YouTube (hoặc link .mp3 bất kỳ)
  *   curl 'http://localhost:2567/api/demo/set?music=on&track=1'  → "bài trong thư viện nhạc" (stage-audio/….wav, như file admin tải lên)
+ *   curl 'http://localhost:2567/api/demo/donate?name=Lan&amount=200000'  → giả lập admin xác nhận một lượt ủng hộ (anon=1: ẩn danh)
  *   curl 'http://localhost:2567/api/demo/set?banners=0'         → tắt hết băng rôn mẫu (banners=1 để bật lại)
  *   curl 'http://localhost:2567/api/demo/order?kind=new'        → popup "Đơn mới" cho chủ sạp A01 (mở ?devToken=demo-a); kind=claimed&id=101 → đơn 101 báo đã chuyển khoản
  */
@@ -33,7 +34,8 @@ import { DEFAULT_SETTINGS, parseSettingsPatch, type MarketSettings, type StageSl
 import { apiFallbacks, publicRoutes } from "../api/public.ts";
 import { CatalogStore } from "../catalog.ts";
 import { startRoomServer } from "../test/roomServer.ts";
-import { catalogChanged, orderNotice, sellerPing, setRows } from "../world.ts";
+import { catalogChanged, donationsChanged, orderNotice, sellerPing, setRows } from "../world.ts";
+import type { DonationBoard } from "../../shared/donations.ts";
 
 const LOOK_A: Look = { hairStyle: 1, hairColor: 2, skin: 1, topType: 1, topColor: 10, pattern: 4, patternColor: 0, bottomType: 0, bottomColor: 8, shoeColor: 3, bag: 0, eyes: 1, blush: 1, mouth: 2, accessory: 1 };
 const LOOK_C: Look = { hairStyle: 4, hairColor: 0, skin: 3, topType: 0, topColor: 5, pattern: 1, patternColor: 0, bottomType: 1, bottomColor: 1, shoeColor: 1, bag: 0, eyes: 0, blush: 0, mouth: 0, accessory: 3 };
@@ -108,8 +110,16 @@ const DEMO_STREET_BANNERS: MarketSettings["streetBanners"] = {
 const NO_BANNERS: MarketSettings["streetBanners"] = Object.fromEntries(
   Object.entries(DEMO_STREET_BANNERS).map(([k, v]) => [k, { ...v, enabled: false }])) as MarketSettings["streetBanners"];
 
+/** Hòm công đức mẫu có tài khoản quỹ (popup tạo mã cần đăng nhập + DB nên ở demo chỉ xem được giao diện). */
+const DEMO_DONATION: MarketSettings["donation"] = {
+  enabled: true, image: "", title: "Quỹ thiện nguyện", message: "Mỗi tấm lòng góp phần xây trường cho trẻ em vùng cao.",
+  payment: { bank: "970436", account: "0011001234567", name: "QUY THIEN NGUYEN" }, goal: 200_000_000,
+};
+/** Bảng vinh danh giả: /api/demo/donate thêm một lượt "đã xác nhận" và báo room như khi admin bấm Xác nhận. */
+let demoBoard: DonationBoard = { total: 0, count: 0, goal: DEMO_DONATION.goal, recent: [] };
+
 let settings: MarketSettings = {
-  ...DEFAULT_SETTINGS, stageSlides: demoSlides(4), stageSlideSeconds: 6, streetBanners: DEMO_STREET_BANNERS, ...(envSettings.ok ? envSettings.value : {}),
+  ...DEFAULT_SETTINGS, stageSlides: demoSlides(4), stageSlideSeconds: 6, streetBanners: DEMO_STREET_BANNERS, donation: DEMO_DONATION, ...(envSettings.ok ? envSettings.value : {}),
 };
 const currentCatalog = (): Catalog => ({ rows: rowsForStalls(stalls), stalls, settings });
 
@@ -214,6 +224,18 @@ await startRoomServer({
       }
       await store.reload();
       res.json({ rows: store.current.catalog.rows, stalls: stalls.length, settings });
+    });
+    app.get("/api/donations/board", (_req, res) => { res.json(demoBoard); });
+    // Giả lập admin xác nhận một lượt ủng hộ: name=…&amount=…; anon=1 → "Người ẩn danh".
+    app.get("/api/demo/donate", (req, res) => {
+      const q = req.query as Record<string, string | undefined>;
+      const name = q.anon === "1" ? null : (q.name ?? "Khách Demo").slice(0, 40);
+      demoBoard = {
+        ...demoBoard, total: demoBoard.total + Number(q.amount ?? 100_000), count: demoBoard.count + 1,
+        recent: [{ name, at: new Date().toISOString() }, ...demoBoard.recent].slice(0, 20),
+      };
+      donationsChanged({ board: demoBoard, thank: { name } });
+      res.json(demoBoard);
     });
     // Popup báo đơn cho chủ sạp đang trong chợ (tin "order"): kind=new|claimed, stall=1 (sạp A01 của demo-a).
     let demoOrder = 100;

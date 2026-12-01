@@ -15,7 +15,7 @@ type Settings = { settings: MarketSettings };
 const getSettings = async () => (await api<Settings>("/api/admin/settings")).settings;
 const putSettings = async (body: Partial<MarketSettings>) =>
   (await api<Settings>("/api/admin/settings", { method: "PUT", body: JSON.stringify(body) })).settings;
-const testHook = (target: "auction" | "market") => (url: string) =>
+const testHook = (target: "auction" | "market" | "donation") => (url: string) =>
   api<void>("/api/admin/notify/test", { method: "POST", body: JSON.stringify({ webhook: url, target }) });
 
 /** Webhook Google Chat cho đấu giá: người thắng báo đã chuyển khoản → tin vào Space của công ty. */
@@ -200,32 +200,56 @@ function useSettingForm<K extends "donation">(key: K) {
 }
 
 /**
- * Hòm công đức: admin tải ảnh QR, nhập tiêu đề + thông điệp rồi bật.
- * Bật thì trong chợ hiện hai hòm lớn (cạnh sân khấu, đối diện bàn thờ Thần Tài); bấm vào hòm hiện popup QR.
+ * Hòm công đức: tài khoản nhận ủng hộ (có thì người ủng hộ được tạo mã VietQR riêng và lên bảng vinh danh khi được xác nhận
+ * ở tab Ủng hộ), mục tiêu quỹ, hoặc chỉ ảnh QR tĩnh như trước; tiêu đề + thông điệp rồi bật.
+ * Bật thì trong chợ hiện hai hòm lớn (cạnh sân khấu, đối diện bàn thờ Thần Tài) và bảng "Quỹ thiện nguyện" ở góc phải.
  */
 function DonationCard({ imageBase }: { imageBase: string }) {
   const { form, msg, setMsg, busy, setBusy, edit, save } = useSettingForm("donation");
   if (!form) return html`<div class="card"><h3>Hòm công đức</h3><p class=${msg ? "err" : "muted"}>${msg?.text ?? "Đang tải…"}</p></div>`;
+  const pay = form.payment ?? { bank: BANKS[0].bin, account: "", name: "" };
+  const editPay = (p: Partial<PaymentInfo>) => {
+    const next = { ...pay, ...p };
+    edit({ payment: next.account.trim() || next.name.trim() ? next : null });
+  };
+  const canEnable = !!form.image || !!form.payment;
   return html`
     <form class="card" onSubmit=${save}>
-      <h3>Hòm công đức (QR ủng hộ)</h3>
-      <p class="muted"><small>Bật thì trong chợ có hai hòm công đức lớn: cạnh sân khấu và đối diện bàn thờ Thần Tài ở cổng.
-        Người chơi bấm vào hòm để xem mã QR và thông điệp.</small></p>
-      <${ImageField} image=${form.image} imageBase=${imageBase} label="Ảnh QR"
-        onChange=${(image: string) => edit(image ? { image } : { image, enabled: false })} onMsg=${setMsg} onBusy=${setBusy} />
+      <h3>Hòm công đức (ủng hộ quỹ)</h3>
+      <p class="muted"><small>Bật thì trong chợ có hai hòm công đức lớn (cạnh sân khấu, đối diện bàn thờ Thần Tài ở cổng) và bảng
+        "Quỹ thiện nguyện" ở góc phải. <b>Khai tài khoản nhận</b> để người ủng hộ được tạo mã QR riêng (số tiền + nội dung UH…),
+        bấm "Tôi đã chuyển khoản", rồi admin / cộng tác viên xác nhận ở tab <b>Ủng hộ</b> → tên lên bảng vinh danh
+        (hoặc "Người ẩn danh"). Không khai tài khoản thì hòm chỉ hiện ảnh QR tĩnh, không có bảng vinh danh theo tên.</small></p>
+      <div class="field"><b>Tài khoản nhận ủng hộ</b> <small class="muted">(nên là tài khoản riêng của quỹ)</small></div>
+      <label>Ngân hàng
+        <select value=${pay.bank} onChange=${(e: Event) => editPay({ bank: val(e) })}>
+          ${BANKS.map((b) => html`<option value=${b.bin}>${b.name}</option>`)}
+        </select></label>
+      <label>Số tài khoản <input inputmode="numeric" value=${pay.account} onInput=${(e: Event) => editPay({ account: val(e) })} /></label>
+      <label>Tên chủ tài khoản <small class="muted">(tự viết hoa, bỏ dấu)</small>
+        <input value=${pay.name} onInput=${(e: Event) => editPay({ name: val(e) })} /></label>
+      <label>Mục tiêu quyên góp (đồng) <small class="muted">— 0 = không hiện thanh tiến độ</small>
+        <input type="number" min="0" step="1000000" value=${form.goal} onInput=${(e: Event) => edit({ goal: Math.max(0, Math.round(Number(val(e)) || 0)) })} /></label>
+      <${ImageField} image=${form.image} imageBase=${imageBase} label="Ảnh QR tĩnh (tùy chọn)"
+        onChange=${(image: string) => edit({ image })} onMsg=${setMsg} onBusy=${setBusy} />
       <label>Tiêu đề
         <input value=${form.title} maxLength=${DONATION_TITLE_MAX} onInput=${(e: Event) => edit({ title: val(e) })} /></label>
       <label>Thông điệp
         <textarea rows="4" maxLength=${DONATION_MESSAGE_MAX} value=${form.message}
           onInput=${(e: Event) => edit({ message: (e.currentTarget as HTMLTextAreaElement).value })}></textarea></label>
       <label class="check">
-        <input type="checkbox" checked=${form.enabled} disabled=${!form.image}
+        <input type="checkbox" checked=${form.enabled} disabled=${!canEnable && !form.enabled}
           onChange=${(e: Event) => edit({ enabled: (e.currentTarget as HTMLInputElement).checked })} />
-        Bật hòm công đức trong chợ
+        Bật hòm công đức trong chợ ${!canEnable && html`<small class="muted">(cần tài khoản hoặc ảnh QR)</small>`}
       </label>
       <div class="row"><button class="primary" disabled=${busy}>Lưu</button></div>
       ${msg && html`<p class=${msg.ok ? "ok" : "err"}>${msg.text}</p>`}
-    </form>`;
+    </form>
+    <${WebhookCard} title="Ủng hộ: thông báo qua Google Chat"
+      hint=${"Khi người ủng hộ bấm \u201CTôi đã chuyển khoản\u201D, chợ gửi tin (mã UH…, số tiền, tên, email) vào Space này để kiểm tra tài khoản quỹ rồi xác nhận ở tab Ủng hộ."}
+      load=${async () => (await getSettings()).donationWebhook}
+      save=${async (url: string | null) => (await putSettings({ donationWebhook: url })).donationWebhook}
+      test=${testHook("donation")} />`;
 }
 
 /**

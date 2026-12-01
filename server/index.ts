@@ -18,10 +18,12 @@ import { expireOrders } from "./orders/orders.ts";
 import { SupabaseImageStore } from "./imageStore.ts";
 import { sellerApiRoutes } from "./api/seller.ts";
 import { startOrphanCleanup } from "./seller/cleanup.ts";
-import { catalogChanged, orderNotice, purchased, renamed, setRows, setStallOwners, setStallSlots, world } from "./world.ts";
+import { catalogChanged, donationsChanged, orderNotice, purchased, renamed, setRows, setStallOwners, setStallSlots, world } from "./world.ts";
 import type { StallOwner } from "./world.ts";
 import { AuctionHub } from "./auctions/hub.ts";
 import { auctionApiRoutes } from "./api/auctions.ts";
+import { donationApiRoutes } from "./api/donations.ts";
+import { EMPTY_BOARD } from "../shared/donations.ts";
 import { EMPTY_AUCTION } from "../shared/auction.ts";
 
 /** Render (và đa số PaaS) truyền cổng qua biến môi trường PORT. */
@@ -121,17 +123,19 @@ const server = defineServer({
     });
     if (auth && sql) {
       adminApiRoutes(app, {
-        auth, sql, catalog, images, imageBase: IMG_BASE, auctionHub: auctionHub!,
+        auth, sql, catalog, images, imageBase: IMG_BASE, auctionHub: auctionHub!, onDonations: donationsChanged,
         stats: async () => ({ online: await ccu(), visibleAvg: roomStats.aoiVisibleAvg }),
       });
       const seller = sellerApiRoutes(app, { auth, sql, catalog, images });
       orderApiRoutes(app, { auth, sql, seller, onOrder: purchased, onNotice: orderNotice });
       auctionApiRoutes(app, { auth, sql, hub: auctionHub! });
+      donationApiRoutes(app, { auth, sql, onChanged: donationsChanged });
       rentRoutes(app, { auth, sql, catalog });
     } else {
       // Không có DB / đăng nhập: chợ vẫn chạy, không có đấu giá.
       app.get("/api/auctions", (_req, res) => { res.json(EMPTY_AUCTION); });
-      app.use(["/api/admin", "/api/seller", "/api/uploads", "/api/orders", "/api/auctions", "/api/rent"], (_req, res) => {
+      app.get("/api/donations/board", (_req, res) => { res.json(EMPTY_BOARD); });
+      app.use(["/api/admin", "/api/seller", "/api/uploads", "/api/orders", "/api/auctions", "/api/rent", "/api/donations"], (_req, res) => {
         res.status(503).json({ error: "Cần DATABASE_URL và SUPABASE_URL" });
       });
     }

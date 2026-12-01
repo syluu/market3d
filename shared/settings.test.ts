@@ -42,7 +42,7 @@ describe("normalizeSettings / publicSettings", () => {
   it("phần công khai có chủ đề và tên cổng; không có thư viện nhạc, cài đặt đấu giá, danh sách cộng tác viên", () => {
     const track = { path: "stage-audio/0b7a3c1e-1234-4abc-8def-0123456789ab.mp3", title: "Bài A", size: 10 };
     const all = { ...DEFAULT_SETTINGS, gateTheme: "tet" as const, gateTitle: "X", stageTracks: [track], collaborators: ["ctv@x.vn"] };
-    const { stageTracks: _, auctionPayment: _p, auctionChain: _c, auctionResultSec: _r, auctionWebhook: _w, sellerWebhooks: _sw, marketWebhook: _mw, collaborators: _cv, ...rest } = all;
+    const { stageTracks: _, auctionPayment: _p, auctionChain: _c, auctionResultSec: _r, auctionWebhook: _w, sellerWebhooks: _sw, marketWebhook: _mw, donationWebhook: _dw, collaborators: _cv, ...rest } = all;
     expect(publicSettings(all)).toEqual(rest);
     expect(normalizeSettings(publicSettings(all)).stageTracks).toEqual([]);
   });
@@ -231,8 +231,18 @@ describe("hòm công đức và bảng độ mượt", () => {
     expect(parseSettingsPatch({ donation: { enabled: true, image: "javascript:alert(1)" } }).ok).toBe(false);
     expect(parseSettingsPatch({ donation: { enabled: true, image: IMG, extra: 1 } }).ok).toBe(false);
     const r = parseSettingsPatch({ donation: { enabled: true, image: IMG, title: "  Quỹ   ấm áp ", message: "Dòng 1  \r\n\n\n\nDòng   2 " } });
-    expect(r).toEqual({ ok: true, value: { donation: { enabled: true, image: IMG, title: "Quỹ ấm áp", message: "Dòng 1\n\nDòng 2" } } });
+    expect(r).toEqual({ ok: true, value: { donation: { enabled: true, image: IMG, title: "Quỹ ấm áp", message: "Dòng 1\n\nDòng 2", payment: null, goal: 0 } } });
     expect(parseSettingsPatch({ donation: { enabled: false, image: "https://cdn.example.com/qr.png" } })).toMatchObject({ ok: true });
+  });
+  it("tài khoản nhận ủng hộ (thay cho ảnh QR) và mục tiêu", () => {
+    const pay = { bank: "970436", account: "0011001234567", name: "Quỹ Thiện Nguyện" };
+    const r = parseSettingsPatch({ donation: { enabled: true, payment: pay, goal: 200_000_000 } });
+    expect(r.ok && r.value.donation).toMatchObject({ enabled: true, image: "", payment: { ...pay, name: "QUY THIEN NGUYEN" }, goal: 200_000_000 });
+    expect(parseSettingsPatch({ donation: { enabled: true, payment: { ...pay, account: "12" } } }).ok).toBe(false);
+    expect(parseSettingsPatch({ donation: { enabled: true, payment: pay, goal: -1 } }).ok).toBe(false);
+    expect(parseSettingsPatch({ donation: { enabled: true, payment: pay, goal: 1.5 } }).ok).toBe(false);
+    expect(parseSettingsPatch({ donation: { enabled: true, payment: null } }).ok).toBe(false); // không ảnh, không tài khoản
+    expect(normalizeSettings({ donation: { enabled: false, image: "", title: "Cũ", message: "" } }).donation).toMatchObject({ payment: null, goal: 0 });
   });
   it("tiêu đề trống → mặc định; thông điệp quá dài bị từ chối; showPerf phải là boolean", () => {
     expect(parseSettingsPatch({ donation: { image: IMG, title: "" } })).toMatchObject({ ok: true, value: { donation: { title: DEFAULT_DONATION.title } } });

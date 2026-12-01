@@ -4,6 +4,7 @@ import { toMeView, type Auth, type AuthedRequest } from "../auth.ts";
 import { etagOf, loadStallDetail, type CatalogStore } from "../catalog.ts";
 import type { Sql } from "../db/index.ts";
 import { updateMe } from "../me.ts";
+import { ConflictError } from "../admin/errors.ts";
 import { parseMePatch, ValidationError } from "../validate.ts";
 
 export interface PublicDeps {
@@ -69,6 +70,7 @@ export function publicRoutes(app: Application, d: PublicDeps) {
         res.json(toMeView(user));
       } catch (e) {
         if (e instanceof ValidationError) { res.status(400).json({ error: e.message }); return; }
+        if (e instanceof ConflictError) { res.status(409).json({ error: e.message }); return; }
         next(e);
       }
     });

@@ -214,6 +214,8 @@ describe("Thư viện nhạc: POST /api/admin/stage/audio/uploads (+ /confirm)",
     expect(m4a.path).toMatch(/\.m4a$/);
     expect(m4a.contentType).toBe("audio/mp4");
     expect((await ticket({ name: "b.wav", size: 10, type: "" })).contentType).toBe("audio/wav");
+    // Luật upload ký cho kho S3/MinIO: đúng MIME chuẩn của vé, tối đa 20 MB.
+    expect(store.rules.get(`${PUBLIC_BUCKET}/${m4a.path}`)).toEqual({ maxBytes: STAGE_AUDIO_MAX_BYTES, contentType: "audio/mp4" });
   });
 
   it("xác nhận: chưa PUT → 400; không phải file nhạc → 400 và xóa; quá 20 MB → 413 và xóa; đúng → vào thư viện (không công khai)", async () => {

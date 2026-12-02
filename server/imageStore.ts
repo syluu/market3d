@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { IMAGE_MAX_BYTES } from "../shared/seller.ts";
+import { IMAGE_MAX_BYTES, thumbPath, type UploadTicket } from "../shared/seller.ts";
 import { STAGE_AUDIO_MAX_BYTES, STAGE_AUDIO_MIMES } from "../shared/stageAudio.ts";
 
 export const PUBLIC_BUCKET = "public-images";
@@ -11,10 +11,42 @@ const PAGE = 1000;
 
 export interface StoredObject { path: string; size: number; createdAt: Date }
 
-/** Kho ảnh. Bản thật là Supabase Storage (khóa service role, chỉ ở server); test dùng MemoryImageStore. */
+/**
+ * Luật cho một lần upload: cỡ tối đa và đúng một MIME. Supabase đã chặn ở bucket (allowedMimeTypes, fileSizeLimit) nên
+ * bỏ qua; S3/MinIO không có luật theo bucket nên ghi vào POST policy (server MinIO từ chối file sai ngay khi nhận).
+ */
+export interface UploadRules { maxBytes: number; contentType: string }
+
+/**
+ * Vé upload cho trình duyệt.
+ *  - Không có `fields` (Supabase): PUT multipart lên `url` (token nằm sẵn trong URL), xem client/src/ui/upload.ts.
+ *  - Có `fields` (S3/MinIO presigned POST): POST multipart lên `url` gồm mọi field này rồi tới field `file`.
+ */
+export interface SignedUpload { url: string; fields?: Record<string, string> }
+
+/** Hạn của vé upload (giây). */
+export const UPLOAD_TTL_S = 2 * 3600;
+
+/** Ảnh nào cũng được client nén thành WebP ≤ 2 MB (client/src/ui/imageResize.ts). */
+export const IMAGE_RULES: UploadRules = { maxBytes: IMAGE_MAX_BYTES, contentType: "image/webp" };
+
+/** Vé upload ảnh: bản lớn ở `path` và bản nhỏ ở `thumbPath(path)`. */
+export async function imageTicket(store: ImageStore, bucket: Bucket, path: string): Promise<UploadTicket> {
+  const [full, thumb] = await Promise.all([
+    store.createSignedUpload(bucket, path, IMAGE_RULES),
+    store.createSignedUpload(bucket, thumbPath(path), IMAGE_RULES),
+  ]);
+  return {
+    path, uploadUrl: full.url, thumbUploadUrl: thumb.url,
+    ...(full.fields ? { uploadFields: full.fields } : {}),
+    ...(thumb.fields ? { thumbUploadFields: thumb.fields } : {}),
+  };
+}
+
+/** Kho ảnh. Bản thật là Supabase Storage hoặc S3/MinIO (khóa chỉ ở server); test dùng MemoryImageStore. */
 export interface ImageStore {
-  /** URL để trình duyệt PUT file (hạn 2 giờ, không ghi đè file đã có). Token nằm sẵn trong URL. */
-  createSignedUpload(bucket: Bucket, path: string): Promise<{ url: string }>;
+  /** Vé để trình duyệt upload thẳng lên kho (hạn 2 giờ). */
+  createSignedUpload(bucket: Bucket, path: string, rules: UploadRules): Promise<SignedUpload>;
   /** Kích thước file (byte); null nếu không có file. */
   size(bucket: Bucket, path: string): Promise<number | null>;
   copy(fromBucket: Bucket, from: string, toBucket: Bucket, to: string): Promise<void>;
@@ -64,7 +96,8 @@ export class SupabaseImageStore implements ImageStore {
     }
   }
 
-  async createSignedUpload(bucket: Bucket, path: string) {
+  /** `rules` bỏ qua: bucket Supabase đã giới hạn cỡ / MIME (ensureBuckets). Không ghi đè file đã có. */
+  async createSignedUpload(bucket: Bucket, path: string, _rules: UploadRules): Promise<SignedUpload> {
     const { data, error } = await this.bucket(bucket).createSignedUploadUrl(path);
     if (error) throw error;
     return { url: data.signedUrl };

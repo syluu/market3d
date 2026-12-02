@@ -26,6 +26,8 @@ export interface AudioUploadTicket {
   uploadUrl: string;
   /** MIME chuẩn để gửi kèm file (bucket chỉ nhận các loại đã khai báo). */
   contentType: string;
+  /** Chỉ có khi kho là S3/MinIO: field của presigned POST. */
+  uploadFields?: Record<string, string>;
 }
 
 /** Kiểm tra body xin vé upload. Quá cỡ → TooLargeError (413). */
@@ -47,8 +49,8 @@ export async function createStageAudioUpload(sql: Sql, store: ImageStore, body: 
     throw new ValidationError(`Thư viện nhạc đã đủ ${STAGE_TRACKS_MAX} bài, xóa bớt bài cũ trước`);
   }
   const path = `${STAGE_AUDIO_DIR}${randomUUID()}.${t.ext}`;
-  const { url } = await store.createSignedUpload(PUBLIC_BUCKET, path);
-  return { path, uploadUrl: url, contentType: t.mime };
+  const { url, fields } = await store.createSignedUpload(PUBLIC_BUCKET, path, { maxBytes: STAGE_AUDIO_MAX_BYTES, contentType: t.mime });
+  return { path, uploadUrl: url, contentType: t.mime, ...(fields ? { uploadFields: fields } : {}) };
 }
 
 function parseConfirm(body: unknown): { path: string; title: string | null; durationSec?: number } {

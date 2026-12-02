@@ -15,7 +15,8 @@ import { publicRoutes, apiFallbacks } from "./api/public.ts";
 import { adminApiRoutes } from "./api/admin.ts";
 import { orderApiRoutes } from "./api/orders.ts";
 import { expireOrders } from "./orders/orders.ts";
-import { SupabaseImageStore } from "./imageStore.ts";
+import { SupabaseImageStore, type ImageStore } from "./imageStore.ts";
+import { S3ImageStore, s3ImageBaseUrl } from "./s3ImageStore.ts";
 import { sellerApiRoutes } from "./api/seller.ts";
 import { startOrphanCleanup } from "./seller/cleanup.ts";
 import { catalogChanged, donationsChanged, orderNotice, purchased, renamed, setRows, setStallOwners, setStallSlots, world } from "./world.ts";
@@ -38,7 +39,7 @@ async function ccu() {
 
 const sql = env.databaseUrl ? connect(env.databaseUrl) : null;
 if (!sql) console.warn("[db] Chưa đặt DATABASE_URL → chợ chạy không có sạp (tất cả ô 'Cho thuê')");
-const IMG_BASE = imageBaseUrl(env.supabaseUrl);
+const IMG_BASE = env.s3 ? s3ImageBaseUrl(env.s3.publicUrl) : imageBaseUrl(env.supabaseUrl);
 // Migration chạy trong loader cho tới khi thành công một lần; CatalogStore tự thử lại mỗi 30s nếu lỗi.
 let migrated = false;
 /** Chủ sạp của lần nạp gần nhất; áp vào world trong onChange (cùng lúc với catalog). */
@@ -77,16 +78,20 @@ world.auth = auth;
 world.allowGuests = env.allowGuests;
 if (auth && env.allowGuests) console.warn("[auth] ALLOW_GUESTS=1 → khách không đăng nhập vẫn vào được chợ (chỉ dùng cho load test)");
 
-// Ảnh sản phẩm/menu: cần khóa service role (chỉ ở server). Thiếu khóa → /api/uploads trả 503, sản phẩm vẫn sửa được.
-let images: SupabaseImageStore | null = null;
-if (env.supabaseUrl && env.supabaseServiceRoleKey) {
-  const store = new SupabaseImageStore(env.supabaseUrl, env.supabaseServiceRoleKey);
+// Kho file (ảnh, nhạc sân khấu): S3/MinIO nếu đặt S3_*, không thì Supabase Storage (cần khóa service role, chỉ ở server).
+// Không có kho → /api/uploads trả 503, sản phẩm vẫn sửa được.
+let images: ImageStore | null = null;
+const store = env.s3 ? new S3ImageStore(env.s3)
+  : env.supabaseUrl && env.supabaseServiceRoleKey ? new SupabaseImageStore(env.supabaseUrl, env.supabaseServiceRoleKey)
+  : null;
+if (store) {
   images = store;
+  const kind = env.s3 ? `S3 (${env.s3.endpoint})` : "Supabase Storage";
   const ensure = (): void => {
     store.ensureBuckets().then(
-      () => console.log("[storage] Bucket public-images và pending đã sẵn sàng"),
+      () => console.log(`[storage] ${kind}: bucket public-images và pending đã sẵn sàng`),
       (e) => {
-        console.warn(`[storage] Chưa tạo/cập nhật được bucket (${(e as Error).message}), thử lại sau 60s`);
+        console.warn(`[storage] ${kind}: chưa tạo/cập nhật được bucket (${(e as Error).message}), thử lại sau 60s`);
         setTimeout(ensure, 60_000).unref();
       },
     );
@@ -94,7 +99,7 @@ if (env.supabaseUrl && env.supabaseServiceRoleKey) {
   ensure();
   if (sql && env.imageCleanup) startOrphanCleanup(sql, store);
 } else {
-  console.warn("[storage] Chưa đặt SUPABASE_SERVICE_ROLE_KEY → tắt upload ảnh (sản phẩm vẫn sửa được)");
+  console.warn("[storage] Chưa đặt S3_* hoặc SUPABASE_SERVICE_ROLE_KEY → tắt upload ảnh (sản phẩm vẫn sửa được)");
 }
 
 // Đấu giá: bộ lập lịch mở / chốt món theo giờ (mỗi giây, chỉ đọc DB khi tới giờ); chạy sau khi migration xong.

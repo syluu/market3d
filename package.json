@@ -13,6 +13,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:db": "docker run -d --rm --name market3d-pg -e POSTGRES_PASSWORD=test -p 54329:5432 postgres:16",
+    "test:minio": "docker run -d --rm --name market3d-minio -e MINIO_ROOT_USER=minio -e MINIO_ROOT_PASSWORD=minio-test-secret -p 59000:9000 minio/minio:RELEASE.2025-06-13T11-33-47Z server /data",
     "db:seed": "tsx server/db/seed.ts",
     "demo:presence": "tsx server/dev/presenceDemo.ts"
   },
@@ -24,6 +25,7 @@
     "express": "^5.3.0",
     "htm": "^3.1.1",
     "jose": "^6.2.18",
+    "minio": "^8.0.7",
     "postgres": "^4.1.1",
     "preact": "^11.2.0",
     "qrcode": "^1.5.4",

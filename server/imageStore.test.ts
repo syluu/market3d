@@ -31,7 +31,7 @@ describe("SupabaseImageStore", () => {
       c.method === "POST" && c.path === "/storage/v1/object/upload/sign/public-images/stalls/1/menu/a.webp"
         ? ok({ url: "/object/upload/sign/public-images/stalls/1/menu/a.webp?token=tok" })
         : NOT_FOUND);
-    expect(await store.createSignedUpload("public-images", "stalls/1/menu/a.webp"))
+    expect(await store.createSignedUpload("public-images", "stalls/1/menu/a.webp", { maxBytes: 100, contentType: "image/webp" }))
       .toEqual({ url: `${BASE}/storage/v1/object/upload/sign/public-images/stalls/1/menu/a.webp?token=tok` });
   });
 

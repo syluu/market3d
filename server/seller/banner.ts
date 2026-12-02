@@ -5,7 +5,7 @@ import {
   BANNER_PREVIEW_TTL_S, IMAGE_MAX_BYTES, thumbPath,
   type BannerStatus, type SellerBanner, type UploadTicket,
 } from "../../shared/seller.ts";
-import { PENDING_BUCKET, PUBLIC_BUCKET, type Bucket, type ImageStore } from "../imageStore.ts";
+import { PENDING_BUCKET, PUBLIC_BUCKET, type Bucket, imageTicket, type ImageStore } from "../imageStore.ts";
 import { ConflictError, NotFoundError } from "../admin/errors.ts";
 import { ValidationError } from "../validate.ts";
 import type { Tx } from "./products.ts";
@@ -104,11 +104,7 @@ export async function getSellerBanner(sql: Sql, store: ImageStore | null, stallI
 /** Vé upload banner: đường dẫn mới và hai signed URL trong bucket pending (riêng tư). */
 export async function createBannerUpload(store: ImageStore, stallId: number): Promise<UploadTicket> {
   const path = newBannerPath(stallId);
-  const [full, thumb] = await Promise.all([
-    store.createSignedUpload(PENDING_BUCKET, path),
-    store.createSignedUpload(PENDING_BUCKET, thumbPath(path)),
-  ]);
-  return { path, uploadUrl: full.url, thumbUploadUrl: thumb.url };
+  return imageTicket(store, PENDING_BUCKET, path);
 }
 
 /**

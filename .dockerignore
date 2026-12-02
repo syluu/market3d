@@ -1,0 +1,11 @@
+node_modules
+.git
+.worktrees
+client/dist
+client/demo
+bots/results
+docs
+deploy
+.env*
+.playwright-mcp
+*.log

@@ -1,4 +1,4 @@
-import type { Bucket, ImageStore, StoredObject } from "../imageStore.ts";
+import type { Bucket, ImageStore, StoredObject, UploadRules } from "../imageStore.ts";
 
 /** ImageStore trong RAM cho test: không gọi Supabase. `put` giả lập trình duyệt PUT file qua signed URL. */
 export class MemoryImageStore implements ImageStore {
@@ -14,7 +14,11 @@ export class MemoryImageStore implements ImageStore {
     return this.files.has(this.key(bucket, path));
   }
 
-  async createSignedUpload(bucket: Bucket, path: string) {
+  /** Luật upload cuối cùng được xin, theo đường dẫn (để test kiểm tra MIME / cỡ đã ký). */
+  readonly rules = new Map<string, UploadRules>();
+
+  async createSignedUpload(bucket: Bucket, path: string, rules: UploadRules) {
+    this.rules.set(this.key(bucket, path), rules);
     return { url: `https://storage.test/upload/sign/${bucket}/${path}?token=t` };
   }
 

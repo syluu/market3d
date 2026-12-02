@@ -109,4 +109,7 @@ export interface UploadTicket {
   path: string;
   uploadUrl: string;
   thumbUploadUrl: string;
+  /** Chỉ có khi kho là S3/MinIO: field của presigned POST (xem putFile ở client/src/ui/upload.ts). */
+  uploadFields?: Record<string, string>;
+  thumbUploadFields?: Record<string, string>;
 }

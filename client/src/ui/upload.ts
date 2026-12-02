@@ -10,23 +10,42 @@ export function configureUploads(anonKey: string): void {
   publicKey = anonKey;
 }
 
-/** PUT một file lên signed upload URL của Supabase Storage. onProgress nhận số byte đã gửi. */
-export function putFile(url: string, blob: Blob, onProgress: (sent: number) => void, timeoutMs = 120_000): Promise<void> {
+export interface UploadRequest { method: "PUT" | "POST"; body: FormData; headers: Record<string, string> }
+
+/**
+ * Request gửi một file theo vé upload của server:
+ *  - không có `fields` (Supabase Storage): PUT multipart như supabase-js (cacheControl + file), header apikey / x-upsert;
+ *  - có `fields` (S3/MinIO presigned POST): POST multipart, mọi field của vé trước rồi mới tới file (S3 bắt buộc file
+ *    đứng cuối). Không thêm header: kho S3 chỉ tin policy đã ký trong field.
+ */
+export function uploadRequest(blob: Blob, fields?: Record<string, string>): UploadRequest {
+  const form = new FormData();
+  if (fields) {
+    for (const [k, v] of Object.entries(fields)) form.append(k, v);
+    form.append("file", blob);
+    return { method: "POST", body: form, headers: {} };
+  }
+  // Tên file là uuid, nội dung không bao giờ đổi → cache 1 năm ở CDN và trình duyệt.
+  form.append("cacheControl", "31536000");
+  form.append("", blob);
+  return { method: "PUT", body: form, headers: { "x-upsert": "false", ...(publicKey ? { apikey: publicKey } : {}) } };
+}
+
+/** Gửi một file theo vé upload (xem uploadRequest). onProgress nhận số byte đã gửi. */
+export function putFile(
+  url: string, blob: Blob, onProgress: (sent: number) => void, timeoutMs = 120_000, fields?: Record<string, string>,
+): Promise<void> {
   return new Promise((resolve, reject) => {
-    const form = new FormData();
-    // Tên file là uuid, nội dung không bao giờ đổi → cache 1 năm ở CDN và trình duyệt.
-    form.append("cacheControl", "31536000");
-    form.append("", blob);
+    const req = uploadRequest(blob, fields);
     const xhr = new XMLHttpRequest();
-    xhr.open("PUT", url);
+    xhr.open(req.method, url);
     xhr.timeout = timeoutMs;
-    xhr.setRequestHeader("x-upsert", "false");
-    if (publicKey) xhr.setRequestHeader("apikey", publicKey);
+    for (const [k, v] of Object.entries(req.headers)) xhr.setRequestHeader(k, v);
     xhr.upload.onprogress = (e) => onProgress(e.loaded);
     xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`Upload lỗi (HTTP ${xhr.status})`)));
     xhr.onerror = () => reject(new Error("Mất kết nối khi upload"));
     xhr.ontimeout = () => reject(new Error("Upload quá lâu, thử lại"));
-    xhr.send(form);
+    xhr.send(req.body);
   });
 }
 
@@ -34,8 +53,8 @@ export function putFile(url: string, blob: Blob, onProgress: (sent: number) => v
 async function putPair(t: UploadTicket, img: ResizedImage, onProgress: (f: number) => void): Promise<void> {
   const total = img.thumb.size + img.full.size;
   const report = (sent: number) => onProgress(Math.min(1, sent / total));
-  await putFile(t.thumbUploadUrl, img.thumb, report);
-  await putFile(t.uploadUrl, img.full, (n) => report(img.thumb.size + n));
+  await putFile(t.thumbUploadUrl, img.thumb, report, undefined, t.thumbUploadFields);
+  await putFile(t.uploadUrl, img.full, (n) => report(img.thumb.size + n), undefined, t.uploadFields);
 }
 
 /**
@@ -122,10 +141,10 @@ export async function uploadStageAudio(file: File, onProgress: (f: number) => vo
   if (file.size > STAGE_AUDIO_MAX_BYTES) throw new Error(`File lớn hơn ${formatBytes(STAGE_AUDIO_MAX_BYTES)} (file này ${formatBytes(file.size)})`);
   onProgress(0);
   const duration = audioDuration(file);
-  const t = await api<{ path: string; uploadUrl: string; contentType: string }>("/api/admin/stage/audio/uploads", {
+  const t = await api<{ path: string; uploadUrl: string; contentType: string; uploadFields?: Record<string, string> }>("/api/admin/stage/audio/uploads", {
     method: "POST", body: JSON.stringify({ name: file.name, size: file.size, type: file.type }),
   });
-  await putFile(t.uploadUrl, new Blob([file], { type: t.contentType }), (sent) => onProgress(Math.min(0.99, sent / file.size)), 15 * 60_000);
+  await putFile(t.uploadUrl, new Blob([file], { type: t.contentType }), (sent) => onProgress(Math.min(0.99, sent / file.size)), 15 * 60_000, t.uploadFields);
   const r = await api<{ track: StageTrack; tracks: StageTrack[] }>("/api/admin/stage/audio/uploads/confirm", {
     method: "POST", body: JSON.stringify({ path: t.path, title: trackTitleFromFilename(file.name), durationSec: await duration }),
   });

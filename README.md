@@ -15,7 +15,7 @@ Không có `DATABASE_URL` thì chợ vẫn chạy, nhưng mọi ô là "Cho thu�
 
 Khi đã cấu hình Supabase (`SUPABASE_URL` + `DATABASE_URL`), **phải đăng nhập Google mới vào được chợ**: client gửi token khi vào phòng, server kiểm tra trong `onAuth` và từ chối nếu thiếu/sai token hoặc tài khoản bị khóa. Tên trên đầu nhân vật mặc định là tên Google; lần đầu vào chợ được hỏi có muốn đổi không, sau đó bấm vào tên trên thanh trên cùng để đổi. Tên và trang phục lưu trong DB (`users.display_name`, `users.look`) nên đi theo tài khoản.
 
-**Test:** `npm run test:db` (một lần, cần Docker — Postgres 16 ở cổng 54329) rồi `npm test`. Dev với DB local: `DATABASE_URL=postgres://postgres:test@localhost:54329/postgres npm run db:seed` để có 24 sạp mẫu (chợ thành 12 hàng).
+**Test:** `npm run test:db` và `npm run test:minio` (một lần, cần Docker — Postgres 16 ở cổng 54329, MinIO ở cổng 59000) rồi `npm test`. Dev với DB local: `DATABASE_URL=postgres://postgres:test@localhost:54329/postgres npm run db:seed` để có 24 sạp mẫu (chợ thành 12 hàng).
 
 - **WASD / phím mũi tên**: đi · **chạm/nhấp mặt đất**: đi tới đó · **kéo**: xoay camera · **cuộn chuột** (điện thoại: **chụm/mở hai ngón**): zoom gần/xa · **Enter**: chat với người đứng gần (≤ 14 m) · **bấm bảng MENU / món trên quầy**: xem hàng (≤ 8 m)
 - **Zoom camera:** từ sát sau vai (lùi ≈ 3.4 m, cao ≈ 2 m) tới nhìn rộng (lùi 13.5 m, cao ≈ 7.9 m); mặc định như trước (lùi 7.5 m, cao 4.4 m). Khoảng lùi và độ cao đổi cùng tỉ lệ nên góc nhìn xuống giữ nguyên; camera không bao giờ thấp hơn 1.6 m (đang ngồi trong sạp: 2.6 m). Zoom chạy mượt tới mức mới, dùng được cả khi đứng lẫn khi ngồi trong sạp, và được nhớ trong `localStorage` (`cho3d-cam-zoom`). Chỉ cuộn trên khung cảnh mới zoom: cuộn trong khung chat, popup, bảng chọn vẫn như thường; popup/modal đang mở hoặc đang chọn trang phục thì cuộn không đổi zoom. Nhãn tên vẫn chỉ cho người cách mình ≤ 22 m, nhân vật vẫn theo AOI của server (≤ 26 m), nên zoom xa không tốn thêm gì (người ở xa hơn hiện như trước, không có nhãn).
@@ -98,6 +98,10 @@ Bản cũ (15 Hz, không AOI) với 200 bot: 200/200 vào được, RTT p95 ~37 
 **Trình duyệt** (Chrome desktop, 101 người trong chợ, có trang phục): **60 FPS**, frame p95 16.8 ms, ~50–55 draw call. Vẫn 60 FPS khi giả lập CPU chậm 4× và mạng Fast 4G.
 
 > Số trên đo ở localhost nên RTT gần như bằng 0. Để biết độ trễ thật, chạy bot từ máy khác tới server thật.
+
+## Deploy lên server riêng (Docker: Postgres + MinIO)
+
+Xem [`docs/deploy-docker.md`](docs/deploy-docker.md): `deploy/docker-compose.yml` chạy app, Postgres 16, MinIO (ảnh, nhạc), nginx (một cổng cho trang, WebSocket và kho file) và job sao lưu DB hằng ngày. Đăng nhập Google vẫn qua Supabase Auth. Server chọn kho file theo biến môi trường: đủ `S3_ENDPOINT`, `S3_PUBLIC_URL`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` thì dùng S3/MinIO, không thì dùng Supabase Storage như trên Render.
 
 ## Deploy lên Render (Free)
 

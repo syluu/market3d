@@ -14,3 +14,6 @@ client/demo/
 
 # Ảnh chụp / snapshot của Playwright MCP khi kiểm tra giao diện
 .playwright-mcp/
+
+# Sao lưu DB khi chạy deploy/docker-compose.yml
+deploy/backups/

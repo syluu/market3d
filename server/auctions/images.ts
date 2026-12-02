@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Sql } from "../db/index.ts";
 import { IMAGE_MAX_BYTES, thumbPath, type UploadTicket } from "../../shared/seller.ts";
 import { AUCTION_DIR, AUCTION_IMAGE_RE } from "../../shared/auction.ts";
-import { PUBLIC_BUCKET, type ImageStore } from "../imageStore.ts";
+import { PUBLIC_BUCKET, imageTicket, type ImageStore } from "../imageStore.ts";
 import { ValidationError } from "../validate.ts";
 import { withThumbs } from "../seller/paths.ts";
 
@@ -15,11 +15,7 @@ export const isAuctionPath = (p: unknown): p is string => typeof p === "string" 
 
 export async function createAuctionUpload(store: ImageStore): Promise<UploadTicket> {
   const path = `${AUCTION_DIR}${randomUUID()}.webp`;
-  const [full, thumb] = await Promise.all([
-    store.createSignedUpload(PUBLIC_BUCKET, path),
-    store.createSignedUpload(PUBLIC_BUCKET, thumbPath(path)),
-  ]);
-  return { path, uploadUrl: full.url, thumbUploadUrl: thumb.url };
+  return imageTicket(store, PUBLIC_BUCKET, path);
 }
 
 /** Trình duyệt đã PUT xong hai file: kiểm tra đủ và ≤ 2 MB (quá thì xóa). */

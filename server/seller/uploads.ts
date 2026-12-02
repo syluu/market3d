@@ -3,7 +3,7 @@ import {
   IMAGE_MAX_BYTES, MENU_IMAGES_MAX, PRODUCT_IMAGES_MAX, thumbPath,
   type UploadConfirm, type UploadTarget, type UploadTicket,
 } from "../../shared/seller.ts";
-import { PUBLIC_BUCKET, type ImageStore } from "../imageStore.ts";
+import { PUBLIC_BUCKET, imageTicket, type ImageStore } from "../imageStore.ts";
 import { ConflictError, NotFoundError } from "../admin/errors.ts";
 import { ValidationError } from "../validate.ts";
 import { bumpVersion, lockStall, type Tx } from "./products.ts";
@@ -33,11 +33,7 @@ export async function createUpload(sql: Sql, store: ImageStore, stallId: number,
   // Kiểm tra sớm để khỏi upload vô ích; confirm sẽ kiểm tra lại.
   if ((await currentPaths(sql, stallId, t)).length >= maxOf(t)) throw limitError(t);
   const path = newImagePath(stallId, t);
-  const [full, thumb] = await Promise.all([
-    store.createSignedUpload(PUBLIC_BUCKET, path),
-    store.createSignedUpload(PUBLIC_BUCKET, thumbPath(path)),
-  ]);
-  return { path, uploadUrl: full.url, thumbUploadUrl: thumb.url };
+  return imageTicket(store, PUBLIC_BUCKET, path);
 }
 
 /** Trình duyệt đã PUT xong hai file: kiểm tra rồi thêm ảnh vào cuối danh sách. Gọi lại với cùng path thì không thêm trùng. */

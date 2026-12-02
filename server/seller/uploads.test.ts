@@ -31,6 +31,13 @@ describe("createUpload", () => {
     expect(t.path).toMatch(new RegExp(`^stalls/${stall}/products/${pid}/[0-9a-f-]{36}\\.webp$`));
     expect(t.uploadUrl).toContain(t.path);
     expect(t.thumbUploadUrl).toContain(thumbPath(t.path));
+    // Kho S3/MinIO dựa vào luật này để chặn file khác WebP hoặc > 2 MB (Supabase chặn ở bucket).
+    for (const p of [t.path, thumbPath(t.path)]) {
+      expect(store.rules.get(`${PUBLIC_BUCKET}/${p}`)).toEqual({ maxBytes: IMAGE_MAX_BYTES, contentType: "image/webp" });
+    }
+    // Kho Supabase không có field → vé không có uploadFields (client cũ / Render chạy như trước).
+    expect(t.uploadFields).toBeUndefined();
+    expect(t.thumbUploadFields).toBeUndefined();
   });
 
   it("sản phẩm của sạp khác → NotFound; menu đã đủ 5 ảnh → Conflict", async () => {

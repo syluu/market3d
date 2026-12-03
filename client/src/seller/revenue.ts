@@ -42,7 +42,7 @@ export function SellerRevenueTab() {
         <tbody>${s.byProduct.map((p) => html`<tr key=${p.productId}>
           <td>${p.name}${p.stock === null && html` <small class="muted">(đã xoá)</small>`}</td>
           <td>${p.qty}</td>
-          <td>${formatVnd(p.revenue)}</td>
+          <td class="money">${formatVnd(p.revenue)}</td>
           <td>${p.stock === null ? "—" : html`
             <form class="row" onSubmit=${(e: Event) => { e.preventDefault(); void saveStock(p.productId); }}>
               <input class="stock" type="number" min="0" max=${MAX_STOCK} aria-label=${`Tồn kho ${p.name}`}

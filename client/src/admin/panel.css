@@ -60,8 +60,10 @@
 .dash .table-wrap { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; margin-bottom: 12px; border-radius: 12px; }
 .dash .table-wrap > table { margin: 0; }
 @media (max-width: 640px) {
-  /* Email / tên dài không ngắt được làm bảng rộng hơn màn hình (mất cột nút) → cho ngắt ở bất kỳ đâu khi cần. */
-  .dash td { overflow-wrap: anywhere; }
+  /* Bảng đã cuộn ngang trong .table-wrap → không ngắt giữa chữ (trước đây "Xá c nhậ n", "30 0.0 00 đ"); chỉ từ quá dài
+     (email) mới ngắt. Nút và số tiền giữ một dòng. */
+  .dash td { overflow-wrap: break-word; word-break: normal; }
+  .dash td button, .dash td .btn, .dash td.money { white-space: nowrap; }
   .dash td:first-child { overflow-wrap: normal; white-space: nowrap; } /* mã ô A01, mã đơn: không ngắt */
   .dash th.hide-sm, .dash td.hide-sm { display: none; }
   .dash td.act { white-space: normal; }

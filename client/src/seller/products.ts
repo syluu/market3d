@@ -98,7 +98,7 @@ export function ProductsTab(p: { data: SellerView; imageBase: string; reload: ()
                     onChange=${(e: Event) => toggleCounter(x, (e.currentTarget as HTMLInputElement).checked)} />
                   ${x.onCounter ? "Đang bày" : !x.onCounter && onCounter >= COUNTER_MAX ? `Không bày (đã đủ ${COUNTER_MAX} món)` : "Không bày"}
                 </label></td>
-              <td>${formatVnd(x.price)}</td>
+              <td class="money">${formatVnd(x.price)}</td>
               <td>
                 <form class="stock-edit" onSubmit=${(e: Event) => { e.preventDefault(); saveStock(x); }}>
                   <input type="number" inputMode="numeric" min="0" max=${MAX_STOCK} step="1" aria-label=${`Số còn bán của ${x.name}`}

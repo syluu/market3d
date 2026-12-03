@@ -52,6 +52,11 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   "banner.approve": "Duyệt banner", "banner.reject": "Từ chối banner",
   "rental.approve": "Duyệt thuê sạp", "rental.reject": "Từ chối thuê sạp",
   "stage.confirm": "Thêm nhạc / ảnh sân khấu",
+  "auction.create": "Tạo món đấu giá", "auction.update": "Sửa món đấu giá", "auction.remove": "Xóa món đấu giá",
+  "auction.order": "Sắp xếp món đấu giá", "auction.schedule": "Lên lịch đấu giá", "auction.unschedule": "Bỏ lịch đấu giá",
+  "auction.start": "Bắt đầu đấu giá", "auction.cancel": "Hủy phiên đấu giá", "auction.relist": "Đấu lại",
+  "auction.pay": "Đổi trạng thái thanh toán đấu giá", "auction.void": "Hủy kết quả đấu giá",
+  "auction.offer": "Mời người giá cao thứ hai",
 };
 
 export interface AdminUser {

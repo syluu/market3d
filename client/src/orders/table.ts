@@ -42,7 +42,7 @@ export function OrderTable(p: { orders: OrderView[]; staff: StaffApi; showStall:
           ${p.showStall && html`<td>${o.stall.code}<br /><small class="muted">${o.stall.name}</small></td>`}
           <td>${o.buyer.name}<br /><small class="muted">${o.buyer.email}</small></td>
           <td>${o.items.map((i) => html`<div>${i.name} × ${i.qty}</div>`)}${o.note && html`<small class="muted">“${o.note}”</small>`}</td>
-          <td>${formatVnd(o.total)}</td>
+          <td class="money">${formatVnd(o.total)}</td>
           <td>${ORDER_STATUS_LABEL[o.status]}${o.cancelReason && html`<br /><small class="muted">${o.cancelReason}</small>`}</td>
           <td class="act">
             ${isOpen(o) && html`<button class="primary" disabled=${busy === o.id} onClick=${() => confirmPaid(o)}>Đã nhận tiền</button>`}

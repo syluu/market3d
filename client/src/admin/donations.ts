@@ -75,7 +75,7 @@ export function DonationsTab() {
         <tbody>${rows.map((d) => html`<tr key=${d.id} class=${d.status === "claimed" ? "claimed" : ""}>
           <td><b>${d.code}</b><br /><small class="muted">${when(d.claimedAt ?? d.createdAt)}</small></td>
           <td>${d.name}${d.anonymous && html` <small class="muted">(ẩn danh)</small>`}<br /><small class="muted">${d.email ?? ""}</small></td>
-          <td>${formatVnd(d.amount)}</td>
+          <td class="money">${formatVnd(d.amount)}</td>
           <td>${DONATION_STATUS_LABEL[d.status]}${d.rejectReason && html`<br /><small class="muted">${d.rejectReason}</small>`}</td>
           <td class="act">
             ${(d.status === "pending" || d.status === "claimed") && html`<button class="primary" disabled=${busy === d.id} onClick=${() => { void act(d, "confirm"); }}>Xác nhận</button>`}

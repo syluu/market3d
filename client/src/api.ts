@@ -1,6 +1,7 @@
 import { EMPTY_CATALOG, type AppConfig, type Catalog, type MeView } from "../../shared/catalog.ts";
 import { normalizeSettings } from "../../shared/settings.ts";
 import { accessToken } from "./auth.ts";
+import { MSG_OFFLINE, apiErrorMessage } from "./apiError.ts";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -27,11 +28,17 @@ export async function api<T>(path: string, init: RequestInit & { auth?: boolean 
   const token = auth ? await accessToken() : null;
   if (token) headers.set("Authorization", `Bearer ${token}`);
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-  const res = await fetch(path, { ...init, headers });
+  let res: Response;
+  try {
+    res = await fetch(path, { ...init, headers });
+  } catch (e) {
+    if ((e as Error)?.name === "AbortError") throw e;
+    throw new ApiError(0, MSG_OFFLINE); // "Failed to fetch": mất mạng / server không trả lời
+  }
   syncClock(res);
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new ApiError(res.status, body.error ?? `HTTP ${res.status}`);
+    const body: unknown = await res.json().catch(() => ({}));
+    throw new ApiError(res.status, apiErrorMessage(res.status, body));
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;

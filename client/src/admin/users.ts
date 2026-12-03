@@ -33,13 +33,13 @@ export function UsersTab(p: { meId: string; staff: Staff }) {
     </form>
     ${err && html`<p class="err">${err}</p>`}
     ${!users ? html`<p class="muted">Đang tải…</p>` : html`
-      <table>
-        <thead><tr><th>Người dùng</th><th>Vai trò</th><th>Sạp</th><th>Trạng thái</th><th></th></tr></thead>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Người dùng</th><th>Vai trò</th><th class="hide-sm">Sạp</th><th>Trạng thái</th><th></th></tr></thead>
         <tbody>
           ${users.map((u) => html`<tr key=${u.id} class=${u.disabled ? "vacant" : ""}>
             <td>${u.displayName}<br /><small class="muted">${u.email}</small></td>
             <td>${ROLE_LABEL[u.role]}</td>
-            <td>${u.stallCode ?? "—"}</td>
+            <td class="hide-sm">${u.stallCode ?? "—"}</td>
             <td>${u.disabled ? "Đã khóa" : "Hoạt động"}</td>
             <td class="act">${u.id === p.meId ? html`<i class="muted">Bạn</i>` : !full && u.role === "admin" ? html`<i class="muted">—</i>` : html`
               ${full && html`<button onClick=${() => { void patch(u, { role: u.role === "admin" ? "user" : "admin" }); }}>
@@ -49,7 +49,7 @@ export function UsersTab(p: { meId: string; staff: Staff }) {
             </td>
           </tr>`)}
         </tbody>
-      </table>
+      </table></div>
       ${users.length === 50 && html`<p class="muted"><small>Hiện 50 người mới nhất — tìm để thu hẹp.</small></p>`}`}
     <p class="muted"><small>
       Vai trò "Người bán" do việc gán sạp quyết định (tab Sạp). Email trong biến môi trường ADMIN_EMAILS

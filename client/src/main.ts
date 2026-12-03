@@ -1,3 +1,5 @@
+// Bắt lỗi khởi động: phải import ĐẦU TIÊN để lắng nghe lỗi trước khi các module khác chạy (bootGuard.ts).
+import { BootError, WEBGL_MSG, bootDone, watchContextLoss, webglAvailable } from "./bootGuard.ts";
 import * as THREE from "three";
 import {
   INTERP_DELAY_MS, JOIN_AUTH_REJECTED, JOIN_REPLACED, LOOK_KEYS, MSG_REPLACED, NAME_MAX_LEN, NO_STALL, POSE_DANCE, POSE_SIT, POSE_STAND,
@@ -28,7 +30,7 @@ import { buildStreetBanners, type StreetBannerView } from "./streetBanners.ts";
 import { SlideshowContent, StageScreen } from "./stageScreen.ts";
 import { StageAudio } from "./stageMusic.ts";
 import { beatAt, newBeatState } from "./stageSync.ts";
-import { accessToken, authEnabled, initAuth, onAuthChange, signInWithGoogle, signOut } from "./auth.ts";
+import { accessToken, authEnabled, inAppBrowser, initAuth, onAuthChange, signInWithGoogle, signOut } from "./auth.ts";
 import type { Catalog, MeView, StallDetail } from "../../shared/catalog.ts";
 import { AvatarSystem, type Avatar } from "./avatars.ts";
 import { ChatBubbles, NameLabels, type LabelEntry } from "./labels.ts";
@@ -56,6 +58,8 @@ import { cartCount, clearCart, onCartChange } from "./cart.ts";
 import { buyButton } from "./buyButton.ts";
 import { openCheckout } from "./checkout.ts";
 import { openMyOrders } from "./myOrders.ts";
+import { applyUserNotice, mountBuyerNotices, syncBuyerNotices } from "./buyerNotices.ts";
+import type { UserNotice } from "../../shared/userNotice.ts";
 import { applyAuctionMessage, auctionState, loadAuction, loadWon, onAuctionEvent, onWonChange, unpaidWonCount, vnd } from "./auction/store.ts";
 import { configureAuctionUi } from "./auction/lotModal.ts";
 import { mountAuctionBoard, mountQuickBid, resultLine } from "./auction/board.ts";
@@ -68,6 +72,9 @@ import { PICK_FAR, atStall, chooseViewSpot, faceStallYaw, preSpot, type XZ } fro
 import { StageOverlay } from "./stageOverlay.ts";
 import { isGifUrl } from "./stageOverlayMath.ts";
 import { selfieCamera, selfieZoomForAspect, shotPixelRatio, turnToward } from "./photo/shot.ts";
+import { SlowWatch, hintedThisSession, loadQuality, saveQuality, showLowQualityHint, type Quality } from "./quality.ts";
+import { openTutorial, tutorialDone } from "./tutorial.ts";
+import { openStallDirectory, stallByCode, stallEntries } from "./stallDirectory.ts";
 
 /** Chép Look từ schema (đối tượng có getter) sang object thường. */
 function toLook(src: any): Look {
@@ -109,14 +116,21 @@ const SERVER_URL: string = import.meta.env.VITE_SERVER_URL ?? (() => {
 
 // ---------- Renderer & cảnh ----------
 // alpha: chỗ màn hình sân khấu được khoét trong suốt để thấy lớp phủ HTML (video YouTube / GIF) đặt sau canvas.
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance", alpha: true });
-let quality: "high" | "low" = "high";
+// Không có WebGL (tắt tăng tốc phần cứng, máy / trình duyệt cũ): báo lỗi rõ ràng thay vì đứng mãi ở "Đang tải…".
+const renderer = (() => {
+  if (!webglAvailable()) throw new BootError(WEBGL_MSG);
+  try { return new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance", alpha: true }); }
+  catch (e) { throw new BootError(WEBGL_MSG, e); }
+})();
+watchContextLoss(renderer.domElement);
+/** Chất lượng người dùng đã chọn lần trước (quality.ts), mặc định Cao. */
+let quality: Quality = loadQuality();
 /**
  * Tỉ lệ điểm ảnh: Cao ≤ 1.5, Thấp 0.85 — nhưng không vẽ quá MAX_DRAW_PIXELS điểm ảnh. Màn hình rất lớn (2560 px trở lên)
  * ở 1.5× là ~7 triệu điểm ảnh, cộng các bộ đệm hậu kỳ (glow, viền tối) đủ làm GPU tích hợp của laptop nghẽn.
  */
 const MAX_DRAW_PIXELS = 2_400_000;
-const pixelRatioFor = (q: "high" | "low") => {
+const pixelRatioFor = (q: Quality) => {
   const want = Math.min(devicePixelRatio, q === "high" ? 1.5 : 0.85);
   return Math.min(want, Math.sqrt(MAX_DRAW_PIXELS / Math.max(1, innerWidth * innerHeight)));
 };
@@ -608,6 +622,7 @@ function renderUserBox() {
   dashboardMeChanged(meInfo); // ngăn kéo đang mở: theo quyền mới (mất quyền thì tự đóng)
   syncWon(); // món đấu giá đã thắng (giỏ hàng) theo tài khoản
   void summarizeOpenOrders();
+  syncBuyerNotices(); // chip "Đơn chờ" theo tài khoản
 }
 
 // ---------- Popup báo đơn cho chủ sạp (orderToast.ts) ----------
@@ -685,9 +700,35 @@ function note(text: string) {
   const div = document.createElement("div");
   div.className = "note";
   div.textContent = text;
-  $("chatLog").append(div);
-  while ($("chatLog").children.length > 6) $("chatLog").firstElementChild!.remove();
+  pushChatLine(div);
 }
+
+/**
+ * Khung chat giữ CHAT_HISTORY dòng gần nhất (dòng cũ mờ dần như trước; đang gõ chat thì hiện lại cả lịch sử, cuộn được).
+ * Đang xem ở cuối thì tự cuộn xuống dòng mới; đang cuộn lên đọc lại thì không kéo xuống.
+ */
+const CHAT_HISTORY = 50;
+function pushChatLine(div: HTMLElement) {
+  const log = $("chatLog");
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
+  log.append(div);
+  while (log.children.length > CHAT_HISTORY) log.firstElementChild!.remove();
+  if (atBottom) log.scrollTop = log.scrollHeight;
+}
+/** "Ẩn tin người này" (theo phiên trong chợ, mất khi tải lại trang): bấm tên trong khung chat để ẩn / hiện lại. */
+const mutedChat = new Set<string>();
+// Bấm vào khung chat không làm ô chat mất focus (lịch sử chỉ hiện khi đang gõ chat).
+$("chatLog").addEventListener("mousedown", (e) => e.preventDefault());
+$("chatLog").addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>("b[data-from]");
+  const from = b?.dataset.from;
+  if (!b || !from || from === myKey) return;
+  const who = (b.textContent ?? "").replace(/:$/, "");
+  if (mutedChat.has(from)) { mutedChat.delete(from); note(`Đã hiện lại tin của ${who}`); return; }
+  if (!confirm(`Ẩn tin của ${who}?\n\nChỉ ẩn ở máy bạn, tới khi tải lại trang. Bấm lại tên này để hiện lại.`)) return;
+  mutedChat.add(from);
+  note(`Đã ẩn tin của ${who}`);
+});
 
 $("loginBtn").addEventListener("click", () => { void signInWithGoogle(); });
 $("joinLoginBtn").addEventListener("click", () => { void signInWithGoogle(); });
@@ -702,6 +743,8 @@ const renderCartBtn = () => {
 };
 onCartChange(renderCartBtn);
 onWonChange(renderCartBtn);
+// Người mua: chip "🧾 Đơn chờ (N)" cạnh nút Giỏ + nhắc món đấu giá đã thắng chưa thanh toán (buyerNotices.ts).
+mountBuyerNotices({ meId: () => meInfo?.id ?? null, anchor: $("cartBtn") });
 renderCartBtn();
 
 // ---------- Đấu giá ----------
@@ -764,7 +807,8 @@ function showJoin(view: JoinView, err = "") {
   $("join").classList.remove("hidden");
   const status: Partial<Record<JoinView, string>> = {
     checking: "Đang kiểm tra đăng nhập…",
-    login: "Đăng nhập bằng Google để vào chợ",
+    // Webview Zalo / Facebook…: Google chặn đăng nhập ở đây → nút bên dưới mở hướng dẫn mở bằng Chrome / Safari (auth.ts).
+    login: inAppBrowser() ? `Google không cho đăng nhập trong ${inAppBrowser()!.app} — hãy mở chợ bằng Chrome / Safari.` : "Đăng nhập bằng Google để vào chợ",
     blocked: "Tài khoản này không vào được chợ",
     joining: "Đang vào chợ…",
     replaced: MSG_REPLACED,
@@ -779,6 +823,7 @@ function showJoin(view: JoinView, err = "") {
   $("joinBtn").textContent = view === "confirm" ? "Vào chợ" : view === "replaced" ? "Vào chợ ở tab này" : "Đi dạo";
   $("joinBtn").classList.toggle("hidden", !askName && view !== "replaced");
   $("joinLoginBtn").classList.toggle("hidden", view !== "login");
+  $("joinLoginBtn").textContent = inAppBrowser() ? "Mở bằng Chrome / Safari" : "Đăng nhập Google";
   $("joinLogoutBtn").classList.toggle("hidden", view !== "blocked");
   $("joinErr").textContent = err;
   if (view === "guest") $("nameInput").focus();
@@ -992,21 +1037,28 @@ async function join() {
     const r = applyDonationMsg(m);
     if (r) { note(r.text); donationHud.flash(r.name); refreshTicker(true); } // lượt mới: chạy lại từ đầu
   });
+  // Tin riêng cho tài khoản này: đơn của mình đổi trạng thái, admin đổi thanh toán / hủy / mời mua món đấu giá.
+  room.onMessage("notice", (m: UserNotice) => applyUserNotice(m));
   room.onMessage("order", (m: OrderNoticeMsg) => {
     showToast(noticeToToast(m));
     dispatchEvent(new Event(ORDERS_REFRESH));
     if (m.kind === "claimed") playCashRegister(0.6, 0);
   });
   room.onMessage("chat", (m: ChatMsg) => {
+    if (mutedChat.has(m.from)) return; // đã "Ẩn tin người này"
     const who = m.from === myKey ? myName : remotes.get(m.from)?.name ?? "?";
     bubbles.show(m.from, m.text, performance.now());
     const div = document.createElement("div");
     div.innerHTML = `<b></b> `;
-    div.querySelector("b")!.textContent = who + ":";
+    const b = div.querySelector("b")!;
+    b.textContent = who + ":";
+    b.dataset.from = m.from;
+    if (m.from !== myKey) b.title = "Bấm để ẩn tin người này";
     div.append(m.text);
-    $("chatLog").append(div);
-    while ($("chatLog").children.length > 6) $("chatLog").firstElementChild!.remove();
+    pushChatLine(div);
   });
+  // Server bỏ tin gửi dồn / lặp lại: báo nhẹ trong khung chat.
+  room.onMessage("chatDenied", (text: string) => note(text));
   // Rớt mạng ngắn: SDK tự kết nối lại vào ĐÚNG phòng cũ (server giữ chỗ RECONNECT_SECONDS giây).
   room.onDrop(() => setConn("wait", "Mất kết nối, đang thử lại…"));
   room.onReconnect(() => setConn("ok", "Đã kết nối"));
@@ -1017,6 +1069,8 @@ async function join() {
     resetWorld();
     // Cùng tài khoản vừa vào chợ ở tab khác: không tự vào lại (sẽ giành qua giành lại).
     if (code === JOIN_REPLACED) { setConn("bad", MSG_REPLACED); showJoin("replaced"); return; }
+    // Admin vừa khóa tài khoản: server ngắt ngay, không tự vào lại.
+    if (code === JOIN_AUTH_REJECTED) { setConn("bad", "Tài khoản đã bị khóa"); showJoin("blocked", "Tài khoản đã bị khóa"); return; }
     void rejoin();
   });
 
@@ -1073,6 +1127,7 @@ async function startJoin() {
       await join();
       $("join").classList.add("hidden");
       $("joinErr").textContent = "";
+      afterFirstJoin();
       return;
     } catch (e: any) {
       if (isAuthRejection(e)) { authRejected(e); return; }
@@ -1128,7 +1183,8 @@ $("chatForm").addEventListener("submit", (e) => {
   const cmd = emoteFromCommand(text);
   if (cmd) doEmote(cmd.id);
   else if (cmd === undefined) note("Lệnh động tác: " + EMOTES.map((x) => "/" + x.cmds[0]).join(" "));
-  else if (text && room) room.send("chat", text);
+  else if (text && !room?.connection.isOpen) { note("Chưa gửi được: đang mất kết nối, thử lại sau ít giây"); return; } // giữ chữ đã gõ
+  else if (text) room.send("chat", text);
   input.value = "";
   input.blur();
 });
@@ -1560,16 +1616,54 @@ function updateApproach() {
   } else if (moveTarget !== approach.target) approach = null;
 }
 
-function setPerfCollapsed(c: boolean) {
+/** Bảng Độ mượt mặc định thu gọn thành một dòng (tiêu đề + FPS) để cột phải còn chỗ cho bảng đấu giá; nhớ lựa chọn. */
+const PERF_KEY = "cho3d-perf-collapsed";
+function setPerfCollapsed(c: boolean, save = false) {
   $("perf").classList.toggle("collapsed", c);
   $("perfToggle").textContent = c ? "+" : "–";
   $("perfToggle").setAttribute("aria-label", c ? "Mở rộng" : "Thu gọn");
+  $("perfToggle").setAttribute("aria-expanded", String(!c));
+  if (save) try { localStorage.setItem(PERF_KEY, c ? "1" : "0"); } catch { /* chế độ riêng tư */ }
 }
-$("perfToggle").addEventListener("click", () => setPerfCollapsed(!$("perf").classList.contains("collapsed")));
-// Điện thoại: bảng Độ mượt thu gọn sẵn (chỉ còn tiêu đề) để không che cảnh chợ; bấm "+" để mở.
-if (matchMedia("(max-width: 760px)").matches) setPerfCollapsed(true);
-// Chất lượng luôn bắt đầu ở Cao cho mọi người; chỉ đổi khi người dùng tự bấm (không tự hạ theo FPS).
-$("qBtn").addEventListener("click", () => { quality = quality === "high" ? "low" : "high"; applyQuality(); });
+$("perfToggle").addEventListener("click", () => setPerfCollapsed(!$("perf").classList.contains("collapsed"), true));
+setPerfCollapsed((() => { try { return localStorage.getItem(PERF_KEY) !== "0"; } catch { return true; } })());
+// Chất lượng: nhớ lựa chọn (quality.ts). Không tự hạ theo FPS; máy giật kéo dài thì chỉ gợi ý (updateHud).
+$("qBtn").addEventListener("click", () => { quality = quality === "high" ? "low" : "high"; saveQuality(quality); applyQuality(); });
+const slowWatch = new SlowWatch();
+
+// ---------- Hướng dẫn, danh bạ sạp, link ?sap= ----------
+$("helpBtn").addEventListener("click", () => openTutorial());
+/** Mở popup menu của sạp (danh bạ sạp, link ?sap=). */
+function openStallMenu(stallId: number) {
+  openStallPopup({ stallId, title: catalogStall(stallId)?.name, load: (id) => stallCache.get(id, catalogStall(id)?.version ?? 0) });
+}
+/** Tự đi tới trước sạp như khi bấm bảng MENU của sạp đó (tới nơi thì mở menu). */
+function walkToStall(stallId: number) {
+  const board = market.pickables.find((s) => s.stallId === stallId)?.items.find((i) => i.productId === null);
+  if (board && me) openOrApproach(board); else openStallMenu(stallId);
+}
+$("stallDirBtn").addEventListener("click", () => openStallDirectory(catalog.stalls, { menu: openStallMenu, go: walkToStall }));
+/** Sau lần vào chợ đầu tiên: mở sạp trong link (?sap=A03), rồi hướng dẫn lần đầu — chờ bảng chọn trang phục / popup đóng. */
+let afterJoinDone = false;
+function afterFirstJoin() {
+  if (afterJoinDone) return;
+  afterJoinDone = true;
+  // Dòng gợi ý phím ở góc dưới: ẩn sau 30 giây (nút "?" xem lại).
+  setTimeout(() => $("hint").classList.add("gone"), 30_000);
+  const code = new URLSearchParams(location.search).get("sap");
+  let deepLink = !!code;
+  const t = setInterval(() => {
+    if (!me || customizing || uiLocked()) return;
+    if (deepLink) {
+      deepLink = false;
+      const s = stallByCode(stallEntries(catalog.stalls), code!);
+      if (s) { openStallMenu(s.id); return; }
+      note(`Không tìm thấy sạp ${code!.toUpperCase()}.`);
+    }
+    clearInterval(t);
+    if (!tutorialDone()) openTutorial();
+  }, 500);
+}
 
 // ---------- Đo hiệu năng ----------
 const frameTimes: number[] = [];
@@ -1658,6 +1752,11 @@ function updateHud(now: number) {
   });
   $("pFps").textContent = fps.toFixed(0); grade($("pFps"), fps, 55, 30);
   $("pFrame").textContent = p95.toFixed(1) + " ms"; grade($("pFrame"), p95, 20, 34, false);
+  $("perfMini").textContent = `${fps.toFixed(0)} FPS`; grade($("perfMini"), fps, 55, 30); $("perfMini").classList.add("perf-mini");
+  // Máy giật kéo dài (~10 giây liên tục p95 > 34 ms) khi đang ở chất lượng Cao: gợi ý chuyển Thấp, mỗi phiên một lần.
+  if (quality === "high" && me && !document.hidden && !hintedThisSession() && slowWatch.push(p95)) {
+    showLowQualityHint(() => { quality = "low"; saveQuality(quality); applyQuality(); });
+  }
   $("pCalls").textContent = String(perf.drawCalls);
   $("pTris").textContent = (perf.triangles / 1000).toFixed(0) + "k";
   $("pPing").textContent = Number.isFinite(pingMs) ? pingMs.toFixed(0) + " ms" : "-";
@@ -1895,3 +1994,4 @@ function frame(now: number) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+bootDone(); // khởi động xong (bootGuard.ts): lỗi về sau không còn là "không mở được chợ"

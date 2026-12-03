@@ -8,8 +8,10 @@ export type Sql = postgres.Sql;
 const MIGRATIONS_DIR = fileURLToPath(new URL("./migrations", import.meta.url));
 
 export function connect(url: string, options: postgres.Options<{}> = {}): Sql {
-  // prepare:false: an toàn với pooler của Supabase.
-  return postgres(url, { max: 5, idle_timeout: 20, connect_timeout: 10, prepare: false, onnotice: () => {}, ...options });
+  // prepare:false: an toàn với pooler của Supabase. DB_POOL_MAX: số kết nối tối đa (mặc định 5; giờ cao điểm đấu giá nên 10–15,
+  // không vượt giới hạn pooler).
+  const max = Math.max(1, Math.min(50, Number(process.env.DB_POOL_MAX) || 5));
+  return postgres(url, { max, idle_timeout: 20, connect_timeout: 10, prepare: false, onnotice: () => {}, ...options });
 }
 
 /** Chạy các file .sql chưa chạy, theo thứ tự tên. Mỗi file chạy trong một transaction. */

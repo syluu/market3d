@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import express from "express";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
@@ -165,5 +165,59 @@ describe("/api/admin/aoi", () => {
     expect(aoiSettings.enabled).toBe(false);
     expect((await call("POST", "/api/admin/aoi", adminH, { max: 9999 })).status).toBe(400);
     await call("POST", "/api/admin/aoi", adminH, { enabled: true, max: 30 });
+  });
+});
+
+describe("/api/admin/settings: phiên bản (hai admin sửa cùng lúc)", () => {
+  it("GET trả versions; PUT kèm _versions cũ → 409, không ghi; đúng phiên bản → lưu, trả phiên bản mới; không gửi → không kiểm tra", async () => {
+    const g = await (await call("GET", "/api/admin/settings", adminH)).json();
+    expect(typeof g.versions.announcements).toBe("string");
+    const v0 = g.versions.stageSlideSeconds as string;
+
+    const a = await call("PUT", "/api/admin/settings", adminH, { stageSlideSeconds: 11, _versions: { stageSlideSeconds: v0 } });
+    expect(a.status).toBe(200);
+    const v1 = (await a.json()).versions.stageSlideSeconds as string;
+    expect(v1).not.toBe(v0);
+
+    // Admin thứ hai còn giữ phiên bản cũ.
+    const b = await call("PUT", "/api/admin/settings", adminH, { stageSlideSeconds: 20, _versions: { stageSlideSeconds: v0 } });
+    expect(b.status).toBe(409);
+    expect((await b.json()).error).toBe("Người khác vừa sửa cài đặt này — hãy tải lại.");
+    expect((await (await call("GET", "/api/admin/settings", adminH)).json()).settings.stageSlideSeconds).toBe(11);
+
+    // Phiên bản của khóa khác không liên quan; giá trị phiên bản hỏng bị bỏ qua.
+    expect((await call("PUT", "/api/admin/settings", adminH, { stageSlideSeconds: 12, _versions: { stageSlideSeconds: v1, gateTitle: "1" } })).status).toBe(200);
+    expect((await call("PUT", "/api/admin/settings", adminH, { stageSlideSeconds: 13, _versions: { stageSlideSeconds: "abc" } })).status).toBe(200);
+    expect((await call("PUT", "/api/admin/settings", adminH, { stageSlideSeconds: 14 })).status).toBe(200);
+  });
+});
+
+describe("/api/admin/pending-counts và nhật ký", () => {
+  it("đếm việc đang chờ", async () => {
+    const r = await call("GET", "/api/admin/pending-counts", adminH);
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ banners: 0, rentals: 0, donations: 0, orders: 0, auctions: 0 });
+    expect((await call("GET", "/api/admin/pending-counts", userH)).status).toBe(403);
+  });
+
+  it("thao tác ghi thành công vào nhật ký (kèm người làm); lỗi thì không; lọc theo thao tác và người làm", async () => {
+    const s = await (await call("POST", "/api/admin/stalls", adminH, { name: "NHẬT KÝ", slot: 40 })).json();
+    await call("PATCH", `/api/admin/stalls/${s.id}`, adminH, { name: "NHẬT KÝ 2" });
+    expect((await call("PATCH", `/api/admin/stalls/${s.id}`, adminH, { name: "" })).status).toBe(400);
+    await call("PUT", "/api/admin/settings", adminH, { gateTitle: "CHỢ NHẬT KÝ", marketWebhook: null });
+    await call("DELETE", `/api/admin/stalls/${s.id}`, adminH);
+    const actions = async () => (await (await call("GET", "/api/admin/audit", adminH)).json()).entries.map((e: { action: string }) => e.action);
+    await vi.waitFor(async () => expect(await actions()).toEqual(expect.arrayContaining(["stall.create", "stall.update", "settings.update", "stall.remove"])));
+    const all = (await (await call("GET", "/api/admin/audit", adminH)).json());
+    expect(all.entries.filter((e: { action: string; target: string }) => e.action === "stall.update" && e.target.includes("NHẬT KÝ"))).toHaveLength(1);
+    expect(all.entries[0]).toMatchObject({ action: "stall.remove", actor: "boss@x.vn", target: "A21 · NHẬT KÝ 2" });
+    const set = all.entries.find((e: { action: string }) => e.action === "settings.update");
+    expect(set.detail).toMatchObject({ keys: ["gateTitle", "marketWebhook"], values: { gateTitle: "CHỢ NHẬT KÝ", marketWebhook: null } });
+    expect(all.actions).toEqual(expect.arrayContaining(["stall.create", "stall.remove"]));
+
+    const only = await (await call("GET", "/api/admin/audit?action=stall.", adminH)).json();
+    expect(only.entries.every((e: { action: string }) => e.action.startsWith("stall."))).toBe(true);
+    expect((await (await call("GET", "/api/admin/audit?actor=khong-co", adminH)).json()).entries).toEqual([]);
+    expect((await call("GET", "/api/admin/audit", userH)).status).toBe(403);
   });
 });

@@ -3,8 +3,11 @@ import type { NextFunction, Request, Response } from "express";
 import { sanitizeLook, type Look } from "../shared/config.ts";
 import type { MeView, Role, Staff } from "../shared/catalog.ts";
 import type { Sql } from "./db/index.ts";
+import { env } from "./env.ts";
 
 export class AuthError extends Error {}
+/** Email không thuộc tên miền được phép (ALLOWED_EMAIL_DOMAINS). message hiện thẳng cho người dùng. */
+export class EmailDomainError extends AuthError {}
 /** Email đã gắn với tài khoản (sub) khác. */
 export class AccountConflictError extends Error {}
 
@@ -27,6 +30,8 @@ export interface AuthDeps {
   /** `${SUPABASE_URL}/auth/v1` */
   issuer: string;
   adminEmails: Set<string>;
+  /** ALLOWED_EMAIL_DOMAINS: chỉ email thuộc các tên miền này đăng nhập được. Rỗng / không truyền = ai cũng được. */
+  allowedDomains?: ReadonlySet<string>;
   /** Gọi sau khi một sạp vừa được nối với người bán (để nạp lại catalog). */
   onLinked?: () => void;
 }
@@ -45,6 +50,35 @@ interface Claims {
 export function googleIdOf(meta: Record<string, unknown>): string | null {
   const v = [meta.provider_id, meta.sub].find((x) => typeof x === "string" && /^[0-9]{1,32}$/.test(x));
   return (v as string | undefined) ?? null;
+}
+
+/** Tên miền của email (phần sau @ cuối cùng), chữ thường. */
+export function emailDomain(email: string): string {
+  return email.slice(email.lastIndexOf("@") + 1).trim().toLowerCase();
+}
+
+/** Email thuộc danh sách tên miền? Danh sách rỗng = không giới hạn (true). So khớp đúng tên miền, không tính tên miền con. */
+export function emailDomainAllowed(email: string, domains: ReadonlySet<string>): boolean {
+  if (domains.size === 0) return true;
+  return email.includes("@") && domains.has(emailDomain(email));
+}
+
+/** "Chợ chỉ dành cho email @a.com" (nhiều tên miền: "@a.com, @b.vn"). */
+export function domainMessage(domains: ReadonlySet<string>, what = "Chợ chỉ dành cho"): string {
+  return `${what} email ${[...domains].map((d) => "@" + d).join(", ")}`;
+}
+
+/**
+ * Được trả giá đấu giá / ủng hộ không (BID_EMAIL_DOMAINS; trống = ai đăng nhập cũng được).
+ * Dùng ở route đấu giá / ủng hộ: `if (!canBid(user.email)) → 403 bidDeniedMessage()`.
+ */
+export function canBid(email: string, domains: ReadonlySet<string> = env.bidEmailDomains): boolean {
+  return emailDomainAllowed(email, domains);
+}
+
+/** Lời từ chối cho người không được trả giá / ủng hộ, vd. "Đấu giá và ủng hộ chỉ dành cho email @smartosc.com". */
+export function bidDeniedMessage(domains: ReadonlySet<string> = env.bidEmailDomains): string {
+  return domainMessage(domains, "Đấu giá và ủng hộ chỉ dành cho");
 }
 
 export class Auth {
@@ -72,6 +106,8 @@ export class Auth {
     if (app.provider !== "google" && !(Array.isArray(app.providers) && app.providers.includes("google"))) {
       throw new AuthError("Chỉ hỗ trợ đăng nhập Google");
     }
+    const allowed = this.d.allowedDomains;
+    if (allowed && !emailDomainAllowed(email.toLowerCase(), allowed)) throw new EmailDomainError(domainMessage(allowed));
     const meta = (payload.user_metadata ?? {}) as Record<string, unknown>;
     const raw = [meta.full_name, meta.name].find((v) => typeof v === "string" && v.trim()) as string | undefined;
     const lower = email.toLowerCase();
@@ -149,6 +185,7 @@ export class Auth {
       if (e instanceof AccountConflictError) {
         res.status(409).json({ error: "Email này đã gắn với một tài khoản khác. Liên hệ admin." }); return;
       }
+      if (e instanceof EmailDomainError) { res.status(403).json({ error: e.message }); return; }
       if (e instanceof AuthError) { res.status(401).json({ error: "Phiên đăng nhập không hợp lệ" }); return; }
       console.error("[auth] Không kiểm tra được đăng nhập:", e);
       res.status(503).json({ error: "Không kiểm tra được đăng nhập, thử lại sau" });

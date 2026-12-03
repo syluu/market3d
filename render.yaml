@@ -26,3 +26,13 @@ services:
         sync: false
       - key: ADMIN_EMAILS
         sync: false
+      # Tùy chọn (bỏ # để Render hỏi giá trị). Trống = như trước, mọi tài khoản Google.
+      # ALLOWED_EMAIL_DOMAINS: chỉ email thuộc các tên miền này đăng nhập được, vd. "smartosc.com" (một tên miền → gợi ý hd khi đăng nhập Google).
+      # BID_EMAIL_DOMAINS: chỉ các tên miền này được trả giá đấu giá và ủng hộ; người khác vẫn dạo, mua hàng.
+      # PUBLIC_URL: địa chỉ chợ cho link trong tin Google Chat (Render tự đặt RENDER_EXTERNAL_URL nên thường không cần).
+      # - key: ALLOWED_EMAIL_DOMAINS
+      #   sync: false
+      # - key: BID_EMAIL_DOMAINS
+      #   sync: false
+      # - key: PUBLIC_URL
+      #   sync: false

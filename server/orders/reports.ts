@@ -11,22 +11,28 @@ const TZ = "Asia/Ho_Chi_Minh";
 /** 00:00 giờ VN của ngày `day` */
 const dayStart = (day: string) => new Date(`${day}T00:00:00+07:00`);
 const like = (s: string) => "%" + s.replace(/[\\%_]/g, "\\$&") + "%";
+/** Số đơn tối đa mỗi lần xem danh sách (trang sẽ báo "chỉ hiện N đơn" khi chạm mức này). */
+export const ORDER_LIST_LIMIT = 200;
+/** Đơn của sạp từ lúc người bán hiện tại nhận sạp (đổi người bán → người mới không thấy đơn / doanh thu của người cũ). */
+const sinceSeller = (sql: Sql, stallId: number) =>
+  sql`and o.created_at >= coalesce((select seller_since from stalls where id = ${stallId}), '-infinity'::timestamptz)`;
 
 export async function listOrders(sql: Sql, f: OrderFilter): Promise<OrderView[]> {
   const rows = await sql<OrderRow[]>`${orderSelect(sql)} where true
     ${f.stallId ? sql`and o.stall_id = ${f.stallId}` : sql``}
+    ${f.stallId && f.currentSeller ? sinceSeller(sql, f.stallId) : sql``}
     ${f.statuses ? sql`and o.status = any(${[...f.statuses]})` : sql``}
     ${f.range ? sql`and o.created_at >= ${dayStart(f.range.from)} and o.created_at < ${dayStart(addDays(f.range.to, 1))}` : sql``}
     ${f.q ? sql`and (o.code ilike ${like(f.q)} or u.email ilike ${like(f.q)} or u.display_name ilike ${like(f.q)})` : sql``}
     order by (o.status in ('pending', 'claimed')) desc, o.id desc
-    limit ${f.limit ?? 200}`;
+    limit ${f.limit ?? ORDER_LIST_LIMIT}`;
   return rows.map(toView);
 }
 
-/** Điều kiện "đơn đã trả tiền trong khoảng" (theo paid_at). Tạo mới mỗi lần dùng. */
+/** Điều kiện "đơn đã trả tiền trong khoảng" (theo paid_at). Có stallId (trang người bán) → chỉ đơn từ lúc người bán hiện tại nhận sạp. */
 function paidIn(sql: Sql, r: StatsRange, stallId?: number) {
   return sql`o.status in ('paid', 'completed') and o.paid_at >= ${dayStart(r.from)} and o.paid_at < ${dayStart(addDays(r.to, 1))}
-    ${stallId ? sql`and o.stall_id = ${stallId}` : sql``}`;
+    ${stallId ? sql`and o.stall_id = ${stallId} ${sinceSeller(sql, stallId)}` : sql``}`;
 }
 
 async function totals(sql: Sql, r: StatsRange, stallId?: number): Promise<StatsTotals> {
@@ -36,7 +42,7 @@ async function totals(sql: Sql, r: StatsRange, stallId?: number): Promise<StatsT
     where ${paidIn(sql, r, stallId)}`;
   const [w] = await sql<{ n: number; amount: number }[]>`
     select count(*)::int as n, coalesce(sum(o.total), 0)::float8 as amount from orders o
-    where o.status in ('pending', 'claimed') ${stallId ? sql`and o.stall_id = ${stallId}` : sql``}`;
+    where o.status in ('pending', 'claimed') ${stallId ? sql`and o.stall_id = ${stallId} ${sinceSeller(sql, stallId)}` : sql``}`;
   return { revenue: t.revenue, orders: t.orders, itemsSold: t.items_sold, openOrders: w.n, openAmount: w.amount };
 }
 

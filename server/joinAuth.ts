@@ -1,6 +1,6 @@
 import type { Look } from "../shared/config.ts";
 import type { Role } from "../shared/catalog.ts";
-import { AccountConflictError, AuthError, type Auth } from "./auth.ts";
+import { AccountConflictError, AuthError, EmailDomainError, type Auth } from "./auth.ts";
 
 /** Người đã đăng nhập vào chợ: tên + trang phục lấy từ DB (theo tài khoản), không tin options của client. */
 export interface JoinIdentity {
@@ -41,6 +41,8 @@ export async function authorizeJoin(token: unknown, deps: JoinAuthDeps): Promise
   try {
     u = await deps.auth.userFromToken(token);
   } catch (e) {
+    // Email ngoài tên miền được phép: báo đúng lý do ("Chợ chỉ dành cho email @…"), không phải "phiên hỏng".
+    if (e instanceof EmailDomainError) throw new JoinRejectedError(e.message);
     if (e instanceof AuthError) throw new JoinRejectedError(MSG_INVALID);
     if (e instanceof AccountConflictError) throw new JoinRejectedError(MSG_CONFLICT);
     console.error("[room] Không kiểm tra được đăng nhập:", e);

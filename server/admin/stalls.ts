@@ -4,7 +4,7 @@ import { slotPosition } from "../../shared/catalog.ts";
 import type { AdminStall } from "../../shared/admin.ts";
 import type { StallInput } from "../validate.ts";
 import { MAX_SLOT } from "../../shared/admin.ts";
-import { ConflictError, NotFoundError } from "./errors.ts";
+import { ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
 
 type Tx = postgres.TransactionSql<{}>;
 
@@ -30,13 +30,29 @@ async function clearBanner(tx: Tx, stallId: number): Promise<ClearedBanner> {
 }
 interface Row {
   id: number; slot: number; name: string; awning_color: number;
-  seller_email: string | null; seller_name: string | null;
+  seller_email: string | null; seller_name: string | null; open_orders: number;
 }
 
 const toAdminStall = (r: Row): AdminStall => ({
   id: r.id, slot: r.slot, code: slotPosition(r.slot).code, name: r.name, awningColor: r.awning_color,
-  sellerEmail: r.seller_email, sellerName: r.seller_name,
+  sellerEmail: r.seller_email, sellerName: r.seller_name, openOrders: r.open_orders,
 });
+
+/**
+ * Đơn chưa xong của sạp: chờ chuyển khoản (chưa hết hạn), người mua đã báo chuyển khoản, hoặc đã trả tiền nhưng chưa giao.
+ * Tiền của các đơn này vào tài khoản của người bán hiện tại → không đổi người bán / gỡ sạp khi còn đơn.
+ */
+const OPEN_ORDERS = `(select count(*)::int from orders o where o.stall_id = s.id
+  and (o.status in ('claimed', 'paid') or (o.status = 'pending' and o.expires_at > now())))`;
+
+export async function openOrderCount(q: Sql | Tx, stallId: number): Promise<number> {
+  const [r] = await q<{ n: number }[]>`select ${q.unsafe(OPEN_ORDERS)} as n from stalls s where s.id = ${stallId}`;
+  return r?.n ?? 0;
+}
+
+const openOrdersMsg = (n: number, what: string) =>
+  `Sạp đang có ${n} đơn chưa xong (chờ chuyển khoản, chờ xác nhận hoặc đã trả tiền chưa giao). ` +
+  `Hãy xác nhận / giao / huỷ hết các đơn này ở tab Đơn hàng rồi mới ${what}.`;
 
 /** Lỗi unique của Postgres → ConflictError có thông báo dễ hiểu. */
 function mapUnique(e: unknown): never {
@@ -52,7 +68,7 @@ function mapUnique(e: unknown): never {
 
 async function getStall(q: Sql | Tx, id: number): Promise<AdminStall | null> {
   const [r] = await q<Row[]>`
-    select s.id, s.slot, s.name, s.awning_color, s.seller_email, u.display_name as seller_name
+    select s.id, s.slot, s.name, s.awning_color, s.seller_email, u.display_name as seller_name, ${q.unsafe(OPEN_ORDERS)} as open_orders
     from stalls s left join users u on u.id = s.seller_id
     where s.id = ${id} and s.deleted_at is null`;
   return r ? toAdminStall(r) : null;
@@ -60,7 +76,7 @@ async function getStall(q: Sql | Tx, id: number): Promise<AdminStall | null> {
 
 export async function listStalls(sql: Sql): Promise<AdminStall[]> {
   const rows = await sql<Row[]>`
-    select s.id, s.slot, s.name, s.awning_color, s.seller_email, u.display_name as seller_name
+    select s.id, s.slot, s.name, s.awning_color, s.seller_email, u.display_name as seller_name, ${sql.unsafe(OPEN_ORDERS)} as open_orders
     from stalls s left join users u on u.id = s.seller_id
     where s.deleted_at is null order by s.slot`;
   return rows.map(toAdminStall);
@@ -120,19 +136,40 @@ export async function createStall(sql: Sql, input: StallInput & { name: string }
   } catch (e) { return mapUnique(e); }
 }
 
+/** Người bán đổi (gọi trong transaction đã khóa dòng sạp): tài khoản nhận tiền và webhook là của người bán cũ → xóa. */
+async function resetSellerData(tx: Tx, stallId: number) {
+  await tx`update stalls set pay_bank = null, pay_account = null, pay_name = null, notify_webhook = null,
+    seller_since = now() where id = ${stallId}`;
+}
+
 /**
- * Sửa sạp. Đổi sang người bán khác (kể cả bỏ gán) thì xóa banner của sạp: `onBannerCleared` được gọi
- * sau khi transaction xong với các đường dẫn cần xóa file. Gán lại đúng người bán hiện tại thì giữ banner.
+ * Sửa sạp. Đổi sang người bán khác (kể cả bỏ gán):
+ *  - chỉ khi sạp không còn đơn chưa xong (409), và chỉ admin (allowSellerChange = false → 403);
+ *  - xóa banner (`onBannerCleared` được gọi sau khi transaction xong với các đường dẫn cần xóa file),
+ *    tài khoản nhận tiền, webhook Google Chat; người bán mới chỉ thấy đơn từ lúc nhận sạp (seller_since).
+ * Gán lại đúng người bán hiện tại thì giữ nguyên. `onSellerChanged` nhận email cũ → mới (để ghi nhật ký).
  */
 export async function updateStall(
   sql: Sql, id: number, input: StallInput,
-  opts: { onBannerCleared?: (b: ClearedBanner) => void } = {},
+  opts: {
+    onBannerCleared?: (b: ClearedBanner) => void;
+    onSellerChanged?: (c: { from: string | null; to: string | null }) => void;
+    /** false = cộng tác viên: đổi người bán → ForbiddenError. Mặc định true. */
+    allowSellerChange?: boolean;
+  } = {},
 ): Promise<AdminStall> {
   try {
+    let change: { from: string | null; to: string | null } | null = null;
     const cleared = await sql.begin(async (tx) => {
       const [row] = await tx<{ seller_email: string | null }[]>`
         select seller_email from stalls where id = ${id} and deleted_at is null for update`;
       if (!row) throw new NotFoundError("Không có sạp");
+      const sellerChanges = input.sellerEmail !== undefined && input.sellerEmail !== row.seller_email;
+      if (sellerChanges) {
+        if (opts.allowSellerChange === false) throw new ForbiddenError("Chỉ admin mới đổi được người bán của sạp");
+        const n = await openOrderCount(tx, id);
+        if (n > 0) throw new ConflictError(openOrdersMsg(n, "đổi người bán"));
+      }
       const fields: Record<string, unknown> = {};
       if (input.name !== undefined) fields.name = input.name;
       if (input.slot !== undefined) fields.slot = input.slot;
@@ -142,26 +179,38 @@ export async function updateStall(
       }
       let cleared: ClearedBanner | null = null;
       if (input.sellerEmail !== undefined) {
-        if (input.sellerEmail !== row.seller_email) cleared = await clearBanner(tx, id);
+        if (sellerChanges) {
+          cleared = await clearBanner(tx, id);
+          await resetSellerData(tx, id);
+          change = { from: row.seller_email, to: input.sellerEmail };
+        }
         await setSeller(tx, id, input.sellerEmail);
       }
       await tx`update stalls set version = version + 1 where id = ${id}`;
       return cleared;
     });
     if (cleared) opts.onBannerCleared?.(cleared);
+    if (change) opts.onSellerChanged?.(change);
     return (await getStall(sql, id))!;
   } catch (e) {
-    if (e instanceof NotFoundError) throw e;
+    if (e instanceof NotFoundError || e instanceof ConflictError || e instanceof ForbiddenError) throw e;
     return mapUnique(e);
   }
 }
 
-/** Gỡ sạp (xóa mềm): ô trở lại "Cho thuê", người bán về 'user', banner bị xóa (trả đường dẫn để xóa file). */
-export async function deleteStall(sql: Sql, id: number): Promise<ClearedBanner> {
+/**
+ * Gỡ sạp (xóa mềm): ô trở lại "Cho thuê", người bán về 'user', banner bị xóa (trả đường dẫn để xóa file).
+ * Còn đơn chưa xong → ConflictError, trừ khi force (các đơn vẫn ở tab Đơn hàng để admin xử lý).
+ */
+export async function deleteStall(sql: Sql, id: number, opts: { force?: boolean } = {}): Promise<ClearedBanner> {
   return sql.begin(async (tx) => {
     const [row] = await tx<{ seller_id: string | null }[]>`
       select seller_id from stalls where id = ${id} and deleted_at is null for update`;
     if (!row) throw new NotFoundError("Không có sạp");
+    if (!opts.force) {
+      const n = await openOrderCount(tx, id);
+      if (n > 0) throw new ConflictError(openOrdersMsg(n, "gỡ sạp"));
+    }
     await lockUsers(tx, [row.seller_id]);
     const cleared = await clearBanner(tx, id);
     await tx`update stalls set deleted_at = now(), version = version + 1 where id = ${id}`;

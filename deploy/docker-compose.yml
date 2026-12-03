@@ -9,9 +9,12 @@ services:
     build: { context: .., dockerfile: Dockerfile }
     image: cho3d-app
     restart: unless-stopped
+    # .env cũng chứa ALLOWED_EMAIL_DOMAINS / BID_EMAIL_DOMAINS (giới hạn tên miền email, xem env.example).
     env_file: .env
     environment:
       DATABASE_URL: postgres://cho3d:${POSTGRES_PASSWORD:?}@postgres:5432/cho3d
+      # Link trong tin Google Chat. Chạy thật mà thiếu thì server KHÔNG lấy theo header Host (tin không kèm link).
+      PUBLIC_URL: ${PUBLIC_SCHEME:-https}://${PUBLIC_HOST:?}
       S3_ENDPOINT: http://minio:9000
       S3_PUBLIC_URL: ${PUBLIC_SCHEME:-https}://${PUBLIC_HOST:?}
       S3_ACCESS_KEY: ${MINIO_ROOT_USER:?}
@@ -66,17 +69,33 @@ services:
     depends_on: [app, minio]
     mem_limit: 128m
 
-  # Sao lưu DB mỗi ngày vào deploy/backups/, giữ BACKUP_KEEP_DAYS ngày (mặc định 14).
+  # Sao lưu mỗi ngày vào deploy/backups/: DB (cho3d-*.sql.gz, đã kiểm tra) + ảnh MinIO (backups/minio/).
+  # Giữ BACKUP_KEEP_DAYS ngày (mặc định 14) nhưng luôn còn ít nhất BACKUP_KEEP_MIN bản (mặc định 7).
+  # Chép ra ngoài máy + cảnh báo lỗi: đặt BACKUP_RCLONE_REMOTE / BACKUP_S3_* / BACKUP_ALERT_WEBHOOK trong .env
+  # (không đặt thì vẫn chạy, chỉ sao lưu tại máy). Xem docs/deploy-docker.md mục "Sao lưu và khôi phục".
   backup:
-    image: postgres:16-alpine
+    build: { context: ., dockerfile: backup.Dockerfile }
+    image: cho3d-backup
     restart: unless-stopped
     environment:
       PGPASSWORD: ${POSTGRES_PASSWORD:?}
-      KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
-    volumes: ["./backups:/backups", "./backup.sh:/backup.sh:ro"]
-    entrypoint: ["sh", "/backup.sh"]
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_KEEP_MIN: ${BACKUP_KEEP_MIN:-7}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?}
+      BACKUP_ALERT_WEBHOOK: ${BACKUP_ALERT_WEBHOOK:-}
+      BACKUP_RCLONE_REMOTE: ${BACKUP_RCLONE_REMOTE:-}
+      RCLONE_CONFIG: /config/rclone/rclone.conf
+      BACKUP_S3_URL: ${BACKUP_S3_URL:-}
+      BACKUP_S3_ACCESS_KEY: ${BACKUP_S3_ACCESS_KEY:-}
+      BACKUP_S3_SECRET_KEY: ${BACKUP_S3_SECRET_KEY:-}
+      BACKUP_S3_PATH: ${BACKUP_S3_PATH:-}
+    # backup.sh gắn từ ngoài vào: sửa script chỉ cần `docker compose restart backup`, không phải build lại.
+    # deploy/rclone/rclone.conf: cấu hình rclone (tạo bằng `rclone config`), chỉ cần khi dùng BACKUP_RCLONE_REMOTE.
+    volumes: ["./backups:/backups", "./backup.sh:/backup.sh:ro", "./rclone:/config/rclone"]
     depends_on:
       postgres: { condition: service_healthy }
+      minio: { condition: service_healthy }
     mem_limit: 256m
 
 volumes:

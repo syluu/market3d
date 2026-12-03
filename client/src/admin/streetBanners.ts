@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { errMsg, html, val } from "./html.ts";
-import { api } from "../api.ts";
+import { fetchSettings, saveSettings, type SettingVersions } from "./settingsApi.ts";
+import { useDirty } from "./dirty.ts";
 import { ImageField, previewUrl } from "./imageField.ts";
 import { drawBanner } from "../streetBanners.ts";
 import { PLAZA_H, PLAZA_W, ROW_H, ROW_MAX_W, STAGE_H, STAGE_W } from "../streetBannerLayout.ts";
@@ -55,8 +56,10 @@ export function StreetBannersCard({ imageBase }: { imageBase: string }) {
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
+  const ver = useRef<SettingVersions>({});
+  useDirty("streetBanners", dirty);
   useEffect(() => {
-    api<{ settings: MarketSettings }>("/api/admin/settings").then((r) => setData(r.settings.streetBanners), (e) => setMsg({ text: errMsg(e), ok: false }));
+    fetchSettings().then((r) => { setData(r.settings.streetBanners); ver.current = r.versions; }, (e) => setMsg({ text: errMsg(e), ok: false }));
   }, []);
   if (!data) return html`<div class="card"><h3>Băng rôn</h3><p class=${msg ? "err" : "muted"}>${msg?.text ?? "Đang tải…"}</p></div>`;
 
@@ -70,7 +73,8 @@ export function StreetBannersCard({ imageBase }: { imageBase: string }) {
   const save = async () => {
     setBusy(true);
     try {
-      const r = await api<{ settings: MarketSettings }>("/api/admin/settings", { method: "PUT", body: JSON.stringify({ streetBanners: data }) });
+      const r = await saveSettings({ streetBanners: data }, ver.current);
+      ver.current = r.versions;
       setData(r.settings.streetBanners);
       setDirty(false);
       setMsg({ text: "Đã lưu lúc " + new Date().toLocaleTimeString("vi-VN") + " — người trong chợ thấy sau khoảng 1 giây", ok: true });

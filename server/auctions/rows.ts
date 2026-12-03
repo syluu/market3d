@@ -34,6 +34,9 @@ export interface LotRow {
   paid_at: Date | null;
   delivered_at: Date | null;
   created_at: Date;
+  void_reason: string | null;
+  voided_at: Date | null;
+  void_user_ids: string[];
   leader_name: string | null;
   winner_name: string | null;
   winner_email: string | null;
@@ -76,6 +79,7 @@ export function toAdmin(r: LotRow, recentBids: BidView[] = []): AdminLot {
     winnerEmail: r.winner_email, payStatus: r.pay_status, payCode: r.pay_code,
     claimedAt: iso(r.claimed_at), paidAt: iso(r.paid_at), deliveredAt: iso(r.delivered_at),
     createdAt: r.created_at.toISOString(),
+    voidReason: r.void_reason, voidedAt: iso(r.voided_at), voidCount: r.void_user_ids?.length ?? 0,
   };
 }
 

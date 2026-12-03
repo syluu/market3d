@@ -37,7 +37,7 @@ export function SellerRevenueTab() {
     ${!s ? html`<p class="muted">Đang tải…</p>` : html`
       <${TotalsCards} t=${s.totals} />
       <${DayBars} days=${s.byDay} range=${s.range} />
-      <table>
+      <div class="table-wrap"><table>
         <thead><tr><th>Sản phẩm</th><th>Đã bán</th><th>Doanh thu</th><th>Còn bán được</th></tr></thead>
         <tbody>${s.byProduct.map((p) => html`<tr key=${p.productId}>
           <td>${p.name}${p.stock === null && html` <small class="muted">(đã xoá)</small>`}</td>
@@ -51,7 +51,7 @@ export function SellerRevenueTab() {
               ${edits[p.productId] !== undefined && html`<button class="primary">Lưu</button>`}
             </form>`}</td>
         </tr>`)}</tbody>
-      </table>
+      </table></div>
       <p class="muted"><small>
         "Còn bán được" đã trừ hàng đang giữ cho đơn chưa thanh toán. Đơn bị huỷ hoặc hết hạn sẽ tự cộng lại.
       </small></p>`}`;

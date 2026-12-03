@@ -31,7 +31,7 @@ export function OrderTable(p: { orders: OrderView[]; staff: StaffApi; showStall:
   if (!p.orders.length) return html`<p class="muted">Không có đơn nào.</p>`;
   return html`
     ${err && html`<p class="err">${err}</p>`}
-    <table class="orders">
+    <div class="table-wrap"><table class="orders">
       <thead><tr>
         <th>Đơn</th>${p.showStall && html`<th>Sạp</th>`}<th>Người mua</th><th>Món</th><th>Tổng</th><th>Trạng thái</th><th></th>
       </tr></thead>
@@ -51,5 +51,5 @@ export function OrderTable(p: { orders: OrderView[]; staff: StaffApi; showStall:
           </td>
         </tr>`;
       })}</tbody>
-    </table>`;
+    </table></div>`;
 }

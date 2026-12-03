@@ -7,7 +7,7 @@ import { bankName } from "../../shared/orders.ts";
 import { formatVnd } from "../../shared/notify.ts";
 import type { Donation } from "../../shared/settings.ts";
 import {
-  ANON_NAME, DONATION_MAX, DONATION_MIN, DONATION_PRESETS, DONATION_STATUS_LABEL, EMPTY_BOARD, boardName,
+  ANON_NAME, DONATION_MAX, DONATION_MIN, DONATION_PENDING_TTL_HOURS, DONATION_PRESETS, DONATION_STATUS_LABEL, EMPTY_BOARD, boardName,
   type DonationBoard, type DonationMsg, type DonationView,
 } from "../../shared/donations.ts";
 
@@ -109,7 +109,7 @@ const amountText = (n: number) => formatVnd(n);
 
 /** Bấm vào hòm công đức. Có tài khoản quỹ → ủng hộ có tên trên bảng vinh danh; chỉ có ảnh QR → như cũ. */
 export function openDonationPopup(d: Donation, imageBase: string, ctx: DonateCtx) {
-  const m = openModal(d.title);
+  const m = openModal(d.title, { closeOnBackdrop: false });
   m.body.classList.add("donation");
   if (d.message) m.body.append(h("p", { class: "donation-msg" }, d.message));
   if (!d.payment) {
@@ -171,11 +171,13 @@ export function openDonationPopup(d: Donation, imageBase: string, ctx: DonateCtx
   /** Bước 2: mã VietQR (số tiền + nội dung UH…) và nút báo đã chuyển. */
   const showPay = (dv: DonationView) => {
     const err = h("p", { class: "err" });
-    const status = h("p", { class: "pay-status " + (dv.status === "confirmed" ? "paid" : dv.status === "claimed" ? "claimed" : dv.status === "rejected" ? "cancelled" : "") },
-      dv.status === "pending" ? "Quét mã bằng app ngân hàng để chuyển khoản, chuyển xong bấm “Tôi đã chuyển khoản”."
+    const closed = dv.status === "rejected" || dv.status === "cancelled";
+    const status = h("p", { class: "pay-status " + (dv.status === "confirmed" ? "paid" : dv.status === "claimed" ? "claimed" : closed ? "cancelled" : "") },
+      dv.status === "pending" ? `Quét mã bằng app ngân hàng để chuyển khoản, chuyển xong bấm “Tôi đã chuyển khoản”. Mã chưa chuyển tự hủy sau ${DONATION_PENDING_TTL_HOURS} giờ.`
         : dv.status === "claimed" ? "Đã báo chuyển khoản — ban tổ chức sẽ xác nhận sớm. Cảm ơn bạn ♥"
           : dv.status === "confirmed" ? "Đã xác nhận — tên bạn đã lên bảng vinh danh. Cảm ơn bạn ♥"
-            : `Không được xác nhận${dv.rejectReason ? `: ${dv.rejectReason}` : ""}`);
+            : dv.status === "cancelled" ? `Mã đã hủy${dv.rejectReason ? `: ${dv.rejectReason}` : ""}`
+              : `Không được xác nhận${dv.rejectReason ? `: ${dv.rejectReason}` : ""}`);
     const box = h("div", { class: "pay-qr" });
     if (dv.status === "pending") {
       const canvas = h("canvas", { class: "qr", "aria-label": "Mã VietQR ủng hộ" });
@@ -195,7 +197,15 @@ export function openDonationPopup(d: Donation, imageBase: string, ctx: DonateCtx
         try { showPay(await api<DonationView>(`/api/donations/${dv.id}/claim`, { method: "POST", body: "{}" })); void loadMine(); }
         catch (e) { err.textContent = errMsg(e); claim.disabled = false; }
       });
-      actions.append(claim);
+      // Tạo nhầm / đổi ý: hủy mã chưa chuyển để nhả chỗ (mỗi người giữ tối đa vài mã chờ).
+      const cancel = h("button", { type: "button", class: "danger" }, "Hủy mã này");
+      cancel.addEventListener("click", async () => {
+        if (!confirm(`Hủy mã ${dv.code}? Đừng chuyển khoản bằng mã này nữa.`)) return;
+        cancel.disabled = true;
+        try { showPay(await api<DonationView>(`/api/donations/${dv.id}/cancel`, { method: "POST", body: "{}" })); void loadMine(); }
+        catch (e) { err.textContent = errMsg(e); cancel.disabled = false; }
+      });
+      actions.append(claim, cancel);
     }
     actions.append(h("button", { type: "button", onclick: showForm }, dv.status === "pending" ? "Để sau" : "Ủng hộ thêm"));
     view.replaceChildren(

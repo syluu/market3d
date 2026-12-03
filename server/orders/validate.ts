@@ -16,6 +16,8 @@ export interface OrderFilter {
   /** Tìm trong mã đơn, email, tên người mua */
   q?: string;
   limit?: number;
+  /** Trang người bán: chỉ đơn từ lúc người bán hiện tại nhận sạp (stalls.seller_since). */
+  currentSeller?: boolean;
 }
 
 const posInt = (v: unknown, max: number): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= max;
@@ -97,11 +99,12 @@ export function parseRange(q: Record<string, unknown>, now = new Date()): StatsR
   return { from, to };
 }
 
-/** Query của danh sách đơn. allowStall = admin được lọc theo sạp. */
+/** Query của danh sách đơn. allowStall = admin được lọc theo sạp; false = trang người bán (chỉ đơn của người bán hiện tại). */
 export function parseListQuery(q: Record<string, unknown>, allowStall: boolean): OrderFilter {
   const status = q.status === undefined || q.status === "" ? "open" : q.status;
   if (typeof status !== "string" || !Object.hasOwn(STATUS_FILTERS, status)) throw new ValidationError("status không hợp lệ");
   const f: OrderFilter = { statuses: STATUS_FILTERS[status as StatusFilter] };
+  if (!allowStall) f.currentSeller = true; // người bán: không thấy đơn của người bán trước
   if (allowStall && q.stallId !== undefined && q.stallId !== "") f.stallId = parseId(String(q.stallId));
   if ((q.from !== undefined && q.from !== "") || (q.to !== undefined && q.to !== "")) f.range = parseRange(q);
   if (typeof q.q === "string" && q.q.includes("\u0000")) throw new ValidationError("Từ khoá không hợp lệ");

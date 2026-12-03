@@ -14,7 +14,45 @@ export interface AdminStall {
   sellerEmail: string | null;
   /** Tên hiển thị khi người bán đã đăng nhập và được nối với sạp */
   sellerName: string | null;
+  /** Số đơn chưa xong (chờ chuyển khoản, chờ xác nhận, đã trả tiền chưa giao): còn đơn thì không đổi người bán được. */
+  openOrders?: number;
 }
+
+/** GET /api/admin/pending-counts: số việc đang chờ, hiện trên nhãn tab. */
+export interface PendingCounts {
+  /** Banner chờ duyệt */
+  banners: number;
+  /** Đăng ký thuê sạp chờ duyệt */
+  rentals: number;
+  /** Lượt ủng hộ đã báo chuyển khoản, chờ xác nhận */
+  donations: number;
+  /** Đơn người mua đã báo chuyển khoản, chờ xác nhận */
+  orders: number;
+  /** Người thắng đấu giá đã báo chuyển khoản, chờ xác nhận */
+  auctions: number;
+}
+
+/** GET /api/admin/audit: một dòng nhật ký thao tác. */
+export interface AuditEntry {
+  id: string;
+  at: string;
+  /** Email người làm lúc đó ("" = hệ thống) */
+  actor: string;
+  action: string;
+  target: string;
+  detail: Record<string, unknown>;
+}
+
+/** Tên tiếng Việt của các thao tác trong nhật ký (thiếu thì hiện nguyên action). */
+export const AUDIT_ACTION_LABEL: Record<string, string> = {
+  "stall.create": "Tạo sạp", "stall.update": "Sửa sạp", "stall.seller": "Đổi người bán", "stall.remove": "Gỡ sạp",
+  "user.update": "Sửa người dùng", "settings.update": "Sửa cài đặt", "aoi.update": "Sửa AOI",
+  "order.confirm": "Xác nhận đơn đã trả tiền", "order.reject": "Huỷ đơn", "order.complete": "Đơn đã giao",
+  "donation.confirm": "Xác nhận ủng hộ", "donation.reject": "Từ chối ủng hộ",
+  "banner.approve": "Duyệt banner", "banner.reject": "Từ chối banner",
+  "rental.approve": "Duyệt thuê sạp", "rental.reject": "Từ chối thuê sạp",
+  "stage.confirm": "Thêm nhạc / ảnh sân khấu",
+};
 
 export interface AdminUser {
   id: string;

@@ -18,9 +18,17 @@ let ctx: AuctionUiCtx = { imageBase: "", meId: () => null, signIn: () => {} };
 export function configureAuctionUi(c: AuctionUiCtx) { ctx = c; }
 export const auctionCtx = () => ctx;
 
+/** Câu hỏi lại trước khi gửi; mình đang dẫn thì nhắc rõ là đang tự nâng giá của chính mình. */
+export function confirmBidText(lot: LotPublic, amount: number, meId: string | null): string {
+  if (meId && lot.leader?.id === meId && lot.currentPrice !== null) {
+    return `Bạn đang dẫn với ${vnd(lot.currentPrice)}. Vẫn nâng lên ${vnd(amount)}?`;
+  }
+  return `Trả ${vnd(amount)} cho "${lot.title}"?`;
+}
+
 /** Hỏi lại trước khi gửi (bấm nhầm là mất tiền thật). */
 export function confirmBid(lot: LotPublic, amount: number): boolean {
-  return confirm(`Trả ${vnd(amount)} cho "${lot.title}"?`);
+  return confirm(confirmBidText(lot, amount, ctx.meId()));
 }
 
 /**
@@ -85,6 +93,7 @@ export function openLot(lotId: number, opts: { back?: () => void } = {}) {
     } else {
       const res = lot.status === "cancelled" ? `Đã hủy${lot.cancelReason ? ": " + lot.cancelReason : ""}`
         : lot.result === "sold" ? `🏆 ${lot.winner?.id === me ? "Bạn" : lot.winner?.name} thắng với ${vnd(lot.finalPrice!)}`
+        : lot.result === "void" ? "Kết quả đã hủy (người thắng không thanh toán)"
         : lot.result ? LOT_RESULT_LABEL[lot.result] : "Đã kết thúc";
       status.replaceChildren(h("div", { class: "lot-meta" }, h("b", {}, res)));
     }

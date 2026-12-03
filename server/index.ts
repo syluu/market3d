@@ -70,9 +70,16 @@ catalog.onChange((c) => {
 void catalog.start();
 
 const auth = sql && env.supabaseUrl
-  ? new Auth({ sql, jwks: remoteJwks(env.supabaseUrl), issuer: `${env.supabaseUrl}/auth/v1`, adminEmails: env.adminEmails, onLinked: () => { void catalog.reload(); } })
+  ? new Auth({
+      sql, jwks: remoteJwks(env.supabaseUrl), issuer: `${env.supabaseUrl}/auth/v1`, adminEmails: env.adminEmails,
+      allowedDomains: env.allowedEmailDomains, onLinked: () => { void catalog.reload(); },
+    })
   : null;
 if (!auth) console.warn("[auth] Chưa đặt SUPABASE_URL/DATABASE_URL → tắt đăng nhập, ai cũng vào chợ như khách");
+if (auth && env.allowedEmailDomains.size) console.log(`[auth] Chỉ cho đăng nhập email: ${[...env.allowedEmailDomains].join(", ")}`);
+if (auth && env.bidEmailDomains.size) console.log(`[auth] Chỉ cho trả giá / ủng hộ email: ${[...env.bidEmailDomains].join(", ")}`);
+// Đúng một tên miền được phép → gợi ý Google chỉ hiện tài khoản của tên miền đó (hd). Chỉ là gợi ý; server vẫn kiểm tra.
+const googleHd = env.allowedEmailDomains.size === 1 ? [...env.allowedEmailDomains][0] : undefined;
 // Room bắt buộc đăng nhập Google khi có auth; ALLOW_GUESTS=1 chỉ để chạy bot load test.
 world.auth = auth;
 world.allowGuests = env.allowGuests;
@@ -123,7 +130,7 @@ const server = defineServer({
     });
     publicRoutes(app, {
       auth, catalog, sql,
-      config: { supabaseUrl: env.supabaseUrl, supabaseAnonKey: env.supabaseAnonKey, imageBaseUrl: IMG_BASE },
+      config: { supabaseUrl: env.supabaseUrl, supabaseAnonKey: env.supabaseAnonKey, imageBaseUrl: IMG_BASE, ...(googleHd ? { googleHd } : {}) },
       onRenamed: renamed,
     });
     if (auth && sql) {

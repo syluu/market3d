@@ -50,20 +50,49 @@ function changed() {
 export const getCart = (): Cart | null => cart;
 export const cartCount = (): number => cart?.items.reduce((s, i) => s + i.qty, 0) ?? 0;
 
-export function addToCart(stall: StallRef, p: ProductRef): "added" | "other-stall" {
+/** Số món `productId` của sạp `stallId` đang có trong giỏ (giỏ của sạp khác → 0). */
+export function qtyInCart(stallId: number, productId: number): number {
+  if (!cart || cart.stallId !== stallId) return 0;
+  return cart.items.find((i) => i.productId === productId)?.qty ?? 0;
+}
+
+/** Thêm một món; `max` = số còn trong kho (không biết → chỉ giới hạn MAX_QTY). */
+export function addToCart(stall: StallRef, p: ProductRef, max = MAX_QTY): "added" | "other-stall" {
   if (cart && cart.stallId !== stall.id) return "other-stall";
   if (!cart) cart = { stallId: stall.id, stallName: stall.name, items: [] };
   const it = cart.items.find((i) => i.productId === p.id);
-  if (it) it.qty = Math.min(MAX_QTY, it.qty + 1);
+  if (it) it.qty = Math.max(1, Math.min(MAX_QTY, max, it.qty + 1));
   else cart.items.push({ productId: p.id, name: p.name, price: p.price, qty: 1 });
   changed();
   return "added";
 }
 
 /** Bỏ giỏ cũ (của sạp khác) rồi thêm món này. */
-export function replaceCart(stall: StallRef, p: ProductRef) {
+export function replaceCart(stall: StallRef, p: ProductRef, max = MAX_QTY) {
   cart = null;
-  addToCart(stall, p);
+  addToCart(stall, p, max);
+}
+
+/** Có dòng nào đặt nhiều hơn số còn trong kho (món không biết tồn kho thì bỏ qua: server vẫn kiểm tra). */
+export function overStock(items: readonly CartItem[], stock: Record<number, number>): boolean {
+  return items.some((i) => stock[i.productId] !== undefined && i.qty > stock[i.productId]);
+}
+
+/**
+ * Giảm số lượng các dòng về số còn trong kho. Món đã hết hẳn (còn 0) giữ nguyên dòng để người mua thấy và tự bỏ
+ * (nút Đặt hàng khoá trong lúc còn dòng vượt kho). Trả true nếu có dòng bị giảm.
+ */
+export function clampToStock(stock: Record<number, number>): boolean {
+  if (!cart) return false;
+  let reduced = false;
+  cart.items = cart.items.map((i) => {
+    const left = stock[i.productId];
+    if (left === undefined || left < 1 || i.qty <= left) return i;
+    reduced = true;
+    return { ...i, qty: left };
+  });
+  if (reduced) changed();
+  return reduced;
 }
 
 export function setQty(productId: number, qty: number) {

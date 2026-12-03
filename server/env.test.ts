@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { s3Config } from "./env.ts";
+import { configuredPublicUrl, parseDomains, s3Config } from "./env.ts";
 
 describe("s3Config", () => {
   const full = { S3_ENDPOINT: "http://minio:9000", S3_PUBLIC_URL: "https://cho3d.example.com/", S3_ACCESS_KEY: "k", S3_SECRET_KEY: "s" };
@@ -15,5 +15,21 @@ describe("s3Config", () => {
       expect(s3Config({ ...full, [k]: undefined }), k).toBeNull();
       expect(s3Config({ ...full, [k]: "  " }), k).toBeNull();
     }
+  });
+});
+
+describe("parseDomains", () => {
+  it("tách dấu phẩy, bỏ @ đầu và khoảng trắng, chữ thường; trống → rỗng", () => {
+    expect([...parseDomains(" smartosc.com, @Foo.VN ,,")]).toEqual(["smartosc.com", "foo.vn"]);
+    expect(parseDomains(undefined).size).toBe(0);
+    expect(parseDomains("  ").size).toBe(0);
+  });
+});
+
+describe("configuredPublicUrl", () => {
+  it("PUBLIC_URL → RENDER_EXTERNAL_URL, bỏ / cuối; chưa đặt → rỗng", () => {
+    expect(configuredPublicUrl({ PUBLIC_URL: "https://cho.vn/", RENDER_EXTERNAL_URL: "https://r.onrender.com" })).toBe("https://cho.vn");
+    expect(configuredPublicUrl({ RENDER_EXTERNAL_URL: "https://r.onrender.com" })).toBe("https://r.onrender.com");
+    expect(configuredPublicUrl({})).toBe("");
   });
 });

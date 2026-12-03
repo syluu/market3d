@@ -74,6 +74,39 @@ describe("tạo mã ủng hộ", () => {
   });
 });
 
+describe("hủy mã / hết hạn", () => {
+  it("người ủng hộ tự hủy mã chưa chuyển → nhả chỗ trong giới hạn 3 lượt; không hủy được mã đã báo chuyển / của người khác", async () => {
+    const a = await give("an"); const b = await give("an"); const c = await give("an");
+    expect((await call("an", "POST", "/api/donations", { amount: 10_000 })).status).toBe(409);
+    expect((await call("binh", "POST", `/api/donations/${a.id}/cancel`)).status).toBe(404);
+    const x = await json(await call("an", "POST", `/api/donations/${a.id}/cancel`));
+    expect(x).toMatchObject({ status: 200, body: { id: a.id, status: "cancelled", rejectReason: expect.stringContaining("hủy") } });
+    expect((await call("an", "POST", `/api/donations/${a.id}/cancel`)).status).toBe(200); // hủy lại: giữ nguyên
+    expect((await call("an", "POST", `/api/donations/${a.id}/claim`)).status).toBe(409); // mã đã hủy không báo chuyển được
+    expect((await call("an", "POST", "/api/donations", { amount: 10_000 })).status).toBe(201);
+    await call("an", "POST", `/api/donations/${b.id}/claim`);
+    const y = await json(await call("an", "POST", `/api/donations/${b.id}/cancel`));
+    expect(y.status).toBe(409);
+    expect(y.body.error).toMatch(/đã báo chuyển khoản/);
+    // Admin vẫn xác nhận được mã đã hủy (người ủng hộ lỡ chuyển bằng mã cũ).
+    expect((await json(await call("admin", "POST", `/api/admin/donations/${a.id}/confirm`))).body.status).toBe("confirmed");
+    // Bộ lọc "Không xác nhận" của admin có cả lượt đã hủy.
+    await call("an", "POST", `/api/donations/${c.id}/cancel`);
+    const rejected = (await json(await call("admin", "GET", "/api/admin/donations?status=rejected"))).body.donations;
+    expect(rejected.map((d: { id: number }) => d.id)).toEqual([c.id]);
+  });
+
+  it("mã chờ chuyển quá 48 giờ tự hủy (khi đọc / tạo); mã đã báo chuyển thì không", async () => {
+    const old = await give("an"); const claimed = await give("an"); await give("an");
+    await call("an", "POST", `/api/donations/${claimed.id}/claim`);
+    await db.sql`update donations set created_at = now() - interval '49 hours' where id in (${old.id}, ${claimed.id})`;
+    expect((await call("an", "POST", "/api/donations", { amount: 10_000 })).status).toBe(201); // chỗ của mã quá hạn được nhả
+    const mine = (await json(await call("an", "GET", "/api/donations/mine"))).body.donations as { id: number; status: string; rejectReason: string | null }[];
+    expect(mine.find((d) => d.id === old.id)).toMatchObject({ status: "cancelled", rejectReason: expect.stringContaining("48 giờ") });
+    expect(mine.find((d) => d.id === claimed.id)?.status).toBe("claimed");
+  });
+});
+
 describe("báo đã chuyển → admin xác nhận → bảng vinh danh", () => {
   it("báo chuyển: một tin Google Chat (mã, tiền, tên); người khác không báo hộ được", async () => {
     const d = await give("an", 150_000);

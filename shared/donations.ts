@@ -9,26 +9,33 @@ export const DONATION_MIN = 1_000;
 export const DONATION_MAX = 100_000_000;
 /** Mỗi người giữ tối đa chừng này lượt chưa được xác nhận (chờ chuyển / đã báo chuyển). */
 export const DONATION_OPEN_MAX = 3;
+/** Mã chờ chuyển khoản (chưa bấm "Tôi đã chuyển khoản") quá chừng này giờ thì tự hủy (nhả chỗ trong DONATION_OPEN_MAX). */
+export const DONATION_PENDING_TTL_HOURS = 48;
+/** Lý do ghi vào lượt bị hủy (người ủng hộ tự hủy / quá hạn). */
+export const DONATION_CANCEL_SELF = "Người ủng hộ đã hủy mã";
+export const DONATION_CANCEL_EXPIRED = `Quá ${DONATION_PENDING_TTL_HOURS} giờ chưa chuyển khoản, mã tự hủy`;
 export const DONATION_PRESETS = [20_000, 50_000, 100_000, 200_000, 500_000] as const;
 /** Bảng vinh danh: chừng này lượt gần nhất. */
 export const BOARD_RECENT = 20;
 export const ANON_NAME = "Người ẩn danh";
 export const REJECT_REASON_MAX = 200;
 
-export const DONATION_STATUSES = ["pending", "claimed", "confirmed", "rejected"] as const;
+/** cancelled = người ủng hộ tự hủy mã chưa chuyển, hoặc mã chờ quá DONATION_PENDING_TTL_HOURS (lý do ở rejectReason). */
+export const DONATION_STATUSES = ["pending", "claimed", "confirmed", "rejected", "cancelled"] as const;
 export type DonationStatus = (typeof DONATION_STATUSES)[number];
 export const DONATION_STATUS_LABEL: Record<DonationStatus, string> = {
   pending: "Chờ chuyển khoản",
   claimed: "Đã báo chuyển, chờ xác nhận",
   confirmed: "Đã xác nhận",
   rejected: "Không xác nhận",
+  cancelled: "Đã hủy",
 };
 
 /** Bộ lọc danh sách ở trang admin. */
 export const DONATION_FILTERS = {
   open: ["pending", "claimed"],
   confirmed: ["confirmed"],
-  rejected: ["rejected"],
+  rejected: ["rejected", "cancelled"],
   all: null,
 } as const satisfies Record<string, readonly DonationStatus[] | null>;
 export type DonationFilter = keyof typeof DONATION_FILTERS;

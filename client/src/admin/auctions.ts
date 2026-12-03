@@ -250,6 +250,19 @@ export function AuctionsTab(p: { imageBase: string }) {
   };
   const setPay = (l: AdminLot, status: PayStatus) =>
     run(() => api(`/api/admin/auctions/${l.id}/pay`, { method: "PUT", body: JSON.stringify({ status }) }));
+  /** Người thắng không thanh toán: hủy kết quả (bắt buộc lý do) → sau đó Đấu lại hoặc Mời người giá cao thứ hai. */
+  const voidResult = (l: AdminLot) => {
+    const reason = prompt(`Hủy kết quả "${l.title}" vì ${l.winner?.name ?? "người thắng"} không thanh toán?\n`
+      + "Món sẽ rời giỏ của họ (họ nhận được thông báo). Sau đó bạn có thể Đấu lại hoặc Mời người giá cao thứ hai.\n\n"
+      + "Lý do (bắt buộc, chỉ admin thấy):", "Không thanh toán");
+    if (reason === null) return;
+    if (!reason.trim()) { setErr("Cần nhập lý do hủy kết quả"); return; }
+    void post(l.id, "void", { reason });
+  };
+  const offer = (l: AdminLot) => {
+    if (confirm(`Mời người trả giá cao nhất còn lại của "${l.title}" mua với giá cao nhất họ đã trả?\n`
+      + "(Không tính những người thắng đã bị hủy.) Họ thành người thắng mới, chờ thanh toán với cùng mã chuyển khoản.")) void post(l.id, "offer");
+  };
 
   const thumb = (l: AdminLot) => l.images[0]
     ? html`<img class="lot-thumb" src=${p.imageBase + thumbPath(l.images[0])} alt="" />`
@@ -320,7 +333,9 @@ export function AuctionsTab(p: { imageBase: string }) {
       ${shownDone.map((l) => html`<tr key=${l.id} class=${l.payStatus === "claimed" ? "claimed" : ""}>
         <td class="pic">${thumb(l)}</td>
         <td><b>${l.title}</b><br /><small class="muted">${l.endedAt ? formatVnTime(l.endedAt) : ""}
-          ${l.status === "cancelled" ? ` · Đã hủy${l.cancelReason ? ": " + l.cancelReason : ""}` : l.result ? ` · ${LOT_RESULT_LABEL[l.result]}` : ""}</small>
+          ${l.status === "cancelled" ? ` · Đã hủy${l.cancelReason ? ": " + l.cancelReason : ""}` : l.result ? ` · ${LOT_RESULT_LABEL[l.result]}` : ""}
+          ${l.result === "void" && l.voidReason ? `: ${l.voidReason}` : ""}
+          ${l.result === "sold" && l.voidCount > 0 ? ` · người giá cao kế tiếp (đã hủy ${l.voidCount} người thắng trước)` : ""}</small>
           ${open === l.id && html`<${Bids} lotId=${l.id} />`}</td>
         <td>${l.winner ? html`<b>${formatVnd(l.finalPrice!)}</b> · ${l.payCode}<br />${l.winner.name}<br /><small class="muted">${l.winnerEmail}</small>` : html`<span class="muted">—</span>`}</td>
         <td class="act">
@@ -328,6 +343,9 @@ export function AuctionsTab(p: { imageBase: string }) {
             onChange=${(e: Event) => { void setPay(l, val(e) as PayStatus); }}>
             ${PAY_STATUSES.map((s) => html`<option value=${s}>${PAY_STATUS_LABEL[s]}</option>`)}
           </select>`}
+          ${l.winner && (l.payStatus === "unpaid" || l.payStatus === "claimed") && html`<button class="danger" disabled=${busy}
+            title="Người thắng không thanh toán" onClick=${() => voidResult(l)}>Hủy kết quả</button>`}
+          ${l.result === "void" && l.bidCount > 0 && html`<button disabled=${busy} onClick=${() => offer(l)}>Mời người giá cao thứ hai</button>`}
           ${bidsToggle(l)}
           ${!l.winner && html`<button disabled=${busy} onClick=${() => { void post(l.id, "relist"); }}>Đấu lại</button>
             <button class="danger" disabled=${busy} onClick=${() => remove(l)}>Xóa</button>`}
@@ -335,5 +353,6 @@ export function AuctionsTab(p: { imageBase: string }) {
     </tbody></table>`}
     <p class="muted"><small>${LOT_STATUS_LABEL.scheduled}: tự mở đúng giờ, mỗi lúc một món; món chốt xong thì màn hình sân khấu hiện người thắng
       và món tiếp theo trong vài giây trước khi món kế tiếp mở. Dòng tô vàng: người thắng báo đã chuyển khoản, chờ admin kiểm tra.
+      Người thắng không thanh toán: "Hủy kết quả" (ghi lý do) rồi "Đấu lại" hoặc "Mời người giá cao thứ hai".
       Tài khoản nhận tiền và nối tiếp tự động: tab Cài đặt.</small></p>`;
 }

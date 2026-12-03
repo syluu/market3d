@@ -42,7 +42,7 @@ export function sellerBannerRoutes(r: Router, d: BannerDeps): void {
   }));
 }
 
-/** Gắn vào router /api/admin (đã có auth + requireRole("admin") + express.json). */
+/** Gắn vào router /api/admin (đã có auth + requireStaff — admin và cộng tác viên — + express.json). */
 export function adminBannerRoutes(r: Router, d: BannerDeps & { imageBase: string }): void {
   const needImages = (_req: Request, res: Response, next: NextFunction) => {
     if (!d.images) { res.status(503).json({ error: "Server chưa bật Storage (thiếu SUPABASE_SERVICE_ROLE_KEY)" }); return; }

@@ -20,6 +20,30 @@ export function h<K extends keyof HTMLElementTagNameMap>(
 
 export const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/**
+ * Chép chữ vào clipboard. navigator.clipboard không có (trang http, webview Zalo / Facebook) hoặc bị từ chối thì thử cách cũ
+ * (ô chữ tạm + execCommand). Trả false nếu cả hai đều không được — nơi gọi báo người dùng tự chọn và chép.
+ */
+export async function copyText(value: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(value); return true; }
+  } catch { /* thử cách cũ bên dưới */ }
+  const ta = document.createElement("textarea");
+  ta.value = value;
+  ta.setAttribute("readonly", "");
+  ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;pointer-events:none";
+  document.body.append(ta);
+  try {
+    ta.select();
+    ta.setSelectionRange(0, value.length);
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    ta.remove();
+  }
+}
+
 export interface Modal {
   body: HTMLElement;
   close: () => void;
@@ -29,8 +53,14 @@ export interface Modal {
 
 let current: Modal | null = null;
 
-/** Mở modal (đóng modal đang mở nếu có). Đóng bằng Esc, click nền hoặc nút ×. Khóa phím di chuyển khi đang mở. */
-export function openModal(title: string): Modal {
+export interface ModalOptions {
+  /** false: chạm nền KHÔNG đóng (màn thanh toán / QR — lỡ chạm ra ngoài là mất màn chuyển khoản). Esc và × vẫn đóng. */
+  closeOnBackdrop?: boolean;
+}
+
+/** Mở modal (đóng modal đang mở nếu có). Đóng bằng Esc, click nền (trừ khi closeOnBackdrop: false) hoặc nút ×.
+ *  Khóa phím di chuyển khi đang mở. */
+export function openModal(title: string, opts: ModalOptions = {}): Modal {
   current?.close();
   const unlock = lockUi();
   const closers: (() => void)[] = [];
@@ -53,7 +83,7 @@ export function openModal(title: string): Modal {
     onClose: (fn) => { closers.push(fn); },
   };
   x.addEventListener("click", () => m.close());
-  back.addEventListener("click", (e) => { if (e.target === back) m.close(); });
+  if (opts.closeOnBackdrop !== false) back.addEventListener("click", (e) => { if (e.target === back) m.close(); });
   addEventListener("keydown", onKey);
   document.body.append(back);
   current = m;

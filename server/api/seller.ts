@@ -17,6 +17,9 @@ import {
 import { confirmBanner, createBannerUpload } from "../seller/banner.ts";
 import { sellerBannerRoutes } from "./banners.ts";
 import { sellerPing } from "../world.ts";
+import { listOrders, ordersCsv } from "../orders/reports.ts";
+import { parseListQuery } from "../orders/validate.ts";
+import { vnToday } from "../../shared/orders.ts";
 
 export interface SellerDeps {
   auth: Auth;
@@ -65,6 +68,15 @@ export function sellerApiRoutes(app: Application, d: SellerDeps): Router {
     sellerPing(stallOf(req), (req as AuthedRequest).user.id);
     res.status(204).end();
   });
+
+  // CSV đơn của sạp mình, cùng bộ lọc với danh sách (trạng thái, ngày đặt, từ khoá); chỉ đơn từ lúc nhận sạp.
+  r.get("/orders.csv", handle(async (req, res) => {
+    const f = parseListQuery(req.query as Record<string, unknown>, false);
+    const orders = await listOrders(d.sql, { ...f, stallId: stallOf(req), limit: 5000 });
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="don-hang-sap-${vnToday()}.csv"`);
+    res.send(ordersCsv(orders));
+  }));
 
   r.get("/stall", handle(async (req, res) => {
     res.json(await getSellerView(d.sql, stallOf(req), d.images !== null, d.images));

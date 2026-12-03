@@ -17,6 +17,8 @@ import { getStallWebhook, setStallWebhook, stallNotifyTarget, userGoogleId } fro
 import { ForbiddenError } from "../admin/errors.ts";
 import { loadSettings } from "../settings.ts";
 import { ValidationError } from "../validate.ts";
+import type { UserNotice } from "../../shared/userNotice.ts";
+import { userNotice } from "../world.ts";
 
 export interface OrderDeps {
   auth: Auth;
@@ -30,6 +32,15 @@ export interface OrderDeps {
   onNotice?: (m: OrderNoticeMsg) => void;
   /** Test thay fetch khi gửi Google Chat. */
   fetch?: FetchFn;
+  /** Người bán / admin đổi trạng thái đơn → tin riêng cho người mua đang ở trong chợ. Mặc định: room gửi "notice"; test thay. */
+  notifyBuyer?: BuyerNoticeFn;
+}
+
+export type BuyerNoticeFn = (userId: string, m: UserNotice) => void;
+
+/** Tin cho người mua khi đơn đổi trạng thái (popup "Đơn #12 đã được người bán xác nhận"). */
+export function buyerNotice(o: OrderView): UserNotice {
+  return { kind: "order", orderId: o.id, code: o.code, status: o.status, stall: o.stall.name, reason: o.cancelReason };
 }
 
 function notice(kind: OrderNoticeMsg["kind"], o: OrderView): OrderNoticeMsg {
@@ -43,11 +54,13 @@ const userOf = (req: Request) => (req as AuthedRequest).user;
 const idOf = (req: Request) => parseId(String(req.params.id));
 const queryOf = (req: Request) => req.query as Record<string, unknown>;
 
-/** confirm / reject / complete — dùng chung cho người bán (scope = sạp) và admin. */
-function staffActions(r: Router, sql: Sql, scopeOf: (req: Request) => Scope) {
+/** confirm / reject / complete — dùng chung cho người bán (scope = sạp) và admin. Đổi xong → báo người mua (nếu đang trong chợ). */
+function staffActions(r: Router, sql: Sql, scopeOf: (req: Request) => Scope, notifyBuyer: BuyerNoticeFn = userNotice) {
   const act = (action: Action) => handle(async (req, res) => {
     const reason = action === "reject" ? parseReason(req.body) : undefined;
-    res.json(await transition(sql, scopeOf(req), idOf(req), action, { actorId: userOf(req).id, reason }));
+    const order = await transition(sql, scopeOf(req), idOf(req), action, { actorId: userOf(req).id, reason });
+    notifyBuyer(order.buyer.id, buyerNotice(order));
+    res.json(order);
   });
   r.post("/orders/:id/confirm", act("confirm"));
   r.post("/orders/:id/reject", act("reject"));
@@ -97,7 +110,7 @@ export function orderApiRoutes(app: Application, d: OrderDeps) {
   seller.get("/orders", handle(async (req, res) => {
     res.json({ orders: await listOrders(d.sql, { ...parseListQuery(queryOf(req), false), stallId: stallOf(req) }) });
   }));
-  staffActions(seller, d.sql, (req) => ({ stallId: stallOf(req) }));
+  staffActions(seller, d.sql, (req) => ({ stallId: stallOf(req) }), d.notifyBuyer);
   seller.get("/payment", handle(async (req, res) => { res.json({ payment: await getPayment(d.sql, stallOf(req)) }); }));
   seller.put("/payment", handle(async (req, res) => {
     res.json({ payment: await setPayment(d.sql, stallOf(req), parsePaymentInput(req.body)) });
@@ -134,8 +147,8 @@ export function orderApiRoutes(app: Application, d: OrderDeps) {
   if (!d.seller) app.use("/api/seller", seller);
 }
 
-/** Gắn vào router /api/admin (router đó đã có auth.required + requireRole("admin") + express.json). */
-export function adminOrderRoutes(r: Router, sql: Sql) {
+/** Gắn vào router /api/admin (router đó đã có auth.required + requireStaff — admin và cộng tác viên — + express.json). */
+export function adminOrderRoutes(r: Router, sql: Sql, notifyBuyer?: BuyerNoticeFn) {
   r.get("/orders", handle(async (req, res) => { res.json({ orders: await listOrders(sql, parseListQuery(queryOf(req), true)) }); }));
   r.get("/orders.csv", handle(async (req, res) => {
     const orders = await listOrders(sql, { ...parseListQuery(queryOf(req), true), limit: 5000 });
@@ -143,7 +156,7 @@ export function adminOrderRoutes(r: Router, sql: Sql) {
     res.setHeader("Content-Disposition", `attachment; filename="don-hang-${vnToday()}.csv"`);
     res.send(ordersCsv(orders));
   }));
-  staffActions(r, sql, () => ({ admin: true }));
+  staffActions(r, sql, () => ({ admin: true }), notifyBuyer);
   r.get("/stats", handle(async (req, res) => { res.json(await adminStats(sql, parseRange(queryOf(req)))); }));
 }
 

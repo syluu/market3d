@@ -22,10 +22,10 @@ export function RevenueTab() {
     ${!s ? html`<p class="muted">Đang tải…</p>` : html`
       <${TotalsCards} t=${s.totals} />
       <${DayBars} days=${s.byDay} range=${s.range} />
-      <table>
-        <thead><tr><th>Sạp</th><th>Doanh thu</th><th>Đơn</th><th>Đã bán</th><th>Đang chờ</th></tr></thead>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Sạp</th><th>Doanh thu</th><th>Đơn</th><th class="hide-sm">Đã bán</th><th>Đang chờ</th></tr></thead>
         <tbody>${s.byStall.map((r) => html`<tr key=${r.stallId}>
-          <td>${r.code} · ${r.name}</td><td>${formatVnd(r.revenue)}</td><td>${r.orders}</td><td>${r.itemsSold}</td><td>${r.openOrders}</td>
+          <td>${r.code} · ${r.name}</td><td>${formatVnd(r.revenue)}</td><td>${r.orders}</td><td class="hide-sm">${r.itemsSold}</td><td>${r.openOrders}</td>
         </tr>`)}</tbody>
-      </table>`}`;
+      </table></div>`}`;
 }

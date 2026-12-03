@@ -10,7 +10,7 @@ import { EMOTE_COOLDOWN_MS, REACT_COOLDOWN_MS, emoteById, isRestPose, reactionBy
 import { counterFrontMid, standPosition } from "../shared/seat.ts";
 import { clampWalk, walkSegment } from "../shared/stage.ts";
 import { AOI_HYSTERESIS, aoiSettings } from "./aoiSettings.ts";
-import { onAuctionChanged, onCatalogChanged, onDonationsChanged, onOrderNotice, onPurchase, onRenamed, onSellerOnline, stallSlots, world, type Purchase } from "./world.ts";
+import { onAuctionChanged, onCatalogChanged, onDonationsChanged, onOrderNotice, onPurchase, onRenamed, onSellerOnline, onUserNotice, stallSlots, world, type Purchase } from "./world.ts";
 import type { OrderNoticeMsg } from "../shared/notify.ts";
 import { authorizeJoin, JoinRejectedError, type JoinIdentity } from "./joinAuth.ts";
 import { applyPresence, checkSit, computePresence, ownedStall } from "./presence.ts";
@@ -28,6 +28,35 @@ export const REST_GRACE_MS = 350;
 /** Bộ đếm dùng cho log hiệu năng ở server/index.ts */
 export const roomStats = { msgsIn: 0, corrections: 0, chats: 0, aoiVisibleAvg: 0 };
 
+/** Chống spam chat: mỗi người tối đa 1 tin / CHAT_COOLDOWN_MS; cùng nội dung trong CHAT_DUP_MS bị bỏ. */
+export const CHAT_COOLDOWN_MS = 1500;
+export const CHAT_DUP_MS = 10_000;
+/** Báo lại cho người gửi (message "chatDenied"), tối đa một lần / CHAT_DENIED_NOTICE_MS để không thành spam ngược. */
+export const CHAT_DENIED_NOTICE_MS = 1000;
+export const MSG_CHAT_TOO_FAST = "Bạn gửi nhanh quá, chờ một chút rồi gửi tiếp";
+export const MSG_CHAT_DUPLICATE = "Bạn vừa gửi tin này rồi";
+export const MSG_KICKED = "Tài khoản đã bị khóa";
+
+/** Các room đang chạy (thường chỉ một): để route quản trị ngắt người bị khóa ngay. */
+const liveRooms = new Set<MarketRoom>();
+/** userId → lúc bị ngắt (Date.now()): onAuth đang chạy dở lúc khóa thì vẫn từ chối. Tự dọn sau KICK_MEMORY_MS. */
+const kicks = new Map<string, number>();
+const KICK_MEMORY_MS = 60_000;
+
+/**
+ * Admin khóa tài khoản: ngắt NGAY mọi phiên của userId trong mọi room (đang kết nối → đóng với JOIN_AUTH_REJECTED,
+ * client hiện "Tài khoản đã bị khóa"; đang chờ kết nối lại → hủy chỗ). Vào lại thì onAuth từ chối vì disabled.
+ * Trả về số phiên đã ngắt. Gọi từ route khóa user sau khi đã ghi DB.
+ */
+export function kickUser(userId: string): number {
+  const now = Date.now();
+  for (const [u, t] of kicks) if (now - t > KICK_MEMORY_MS) kicks.delete(u);
+  kicks.set(userId, now);
+  let n = 0;
+  for (const r of liveRooms) n += r.kickUser(userId);
+  return n;
+}
+
 interface Track {
   x: number; z: number; t: number;
   /** null = khách */
@@ -40,6 +69,11 @@ interface Track {
   poseAt: number;
   /** Lần thả bong bóng cảm xúc gần nhất. */
   reactAt: number;
+  /** Tin chat được nhận gần nhất (performance.now) và nội dung (chữ thường) để chặn gửi dồn / lặp lại. */
+  chatAt: number;
+  chatText: string;
+  /** Lần báo "chatDenied" gần nhất. */
+  chatDeniedAt: number;
 }
 
 export class MarketRoom extends Room<{ state: MarketState }> {
@@ -60,12 +94,14 @@ export class MarketRoom extends Room<{ state: MarketState }> {
   private offOrderNotice: (() => void) | null = null;
   private offDonations: (() => void) | null = null;
   private offRenamed: (() => void) | null = null;
+  private offUserNotice: (() => void) | null = null;
   /** Phiên bị thay bởi tab mới của cùng tài khoản: không giữ chỗ kết nối lại. */
   private replaced = new Set<string>();
   /** Phiên đang chờ kết nối lại (để hủy khi bị tab mới thay). */
   private reconnecting = new Map<string, ReturnType<Room["allowReconnection"]>>();
 
   onCreate() {
+    liveRooms.add(this);
     this.setPatchRate(1000 / TICK_HZ);
     this.clock.setInterval(() => this.aoiTick(), 1000 / AOI_HZ);
     // Admin sửa sạp → báo mọi người tải lại /api/stalls (message nhỏ, không đưa sạp vào schema).
@@ -85,6 +121,8 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     this.offDonations = onDonationsChanged((m) => this.broadcast("donations", m));
     // Người dùng đổi tên (PATCH /api/me): đổi tên nhân vật của họ đang trong chợ ngay, không cần vào lại.
     this.offRenamed = onRenamed((userId, name) => this.rename(userId, name));
+    // Tin riêng cho một tài khoản (đơn của người mua đổi trạng thái, thanh toán đấu giá): gửi cho các phiên của họ.
+    this.offUserNotice = onUserNotice((userId, m) => { for (const c of this.clients) if (this.tracks.get(c.sessionId)?.userId === userId) c.send("notice", m); });
     this.clock.setInterval(() => this.refreshPresence(), 1000);
 
     this.onMessage("move", (client, msg: MoveMsg) => {
@@ -135,6 +173,17 @@ export class MarketRoom extends Room<{ state: MarketState }> {
       const me = this.tracks.get(client.sessionId);
       const p = this.state.players.get(client.sessionId);
       if (!clean || !me || !p) return;
+      // Chống spam: gửi dồn (< CHAT_COOLDOWN_MS) hoặc lặp lại đúng tin vừa gửi (< CHAT_DUP_MS) → bỏ, báo lại người gửi.
+      const now = performance.now();
+      const key = clean.toLowerCase();
+      const denied = now - me.chatAt < CHAT_COOLDOWN_MS ? MSG_CHAT_TOO_FAST
+        : key === me.chatText && now - me.chatAt < CHAT_DUP_MS ? MSG_CHAT_DUPLICATE : null;
+      if (denied) {
+        if (now - me.chatDeniedAt >= CHAT_DENIED_NOTICE_MS) { me.chatDeniedAt = now; client.send("chatDenied", denied); }
+        return;
+      }
+      me.chatAt = now;
+      me.chatText = key;
       roomStats.chats++;
       const r2 = CHAT_RADIUS * CHAT_RADIUS;
       for (const c of this.clients) {
@@ -235,8 +284,12 @@ export class MarketRoom extends Room<{ state: MarketState }> {
    * client nhận ServerError(code, message). Khách được phép thì trả true (falsy sẽ bị coi là thất bại).
    */
   async onAuth(_client: Client, options: { token?: unknown } | undefined): Promise<JoinIdentity | true> {
+    const startedAt = Date.now();
     try {
-      return (await authorizeJoin(options?.token, world)) ?? true;
+      const id = await authorizeJoin(options?.token, world);
+      // Bị khóa (kickUser) trong lúc đang kiểm tra đăng nhập: DB có thể đã đọc trước khi khóa → vẫn từ chối.
+      if (id && (kicks.get(id.userId) ?? -Infinity) >= startedAt) throw new JoinRejectedError(MSG_KICKED);
+      return id ?? true;
     } catch (e) {
       if (e instanceof JoinRejectedError) {
         throw new ServerError(e.retry ? JOIN_AUTH_UNAVAILABLE : JOIN_AUTH_REJECTED, e.message);
@@ -265,7 +318,8 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     // Sạp theo DB lúc vào phòng (mới hơn catalog trong RAM nếu sạp vừa được nối khi đăng nhập lần đầu).
     p.stall = id?.stallId ?? NO_STALL;
     p.pose = POSE_STAND;
-    this.tracks.set(client.sessionId, { x: spawn.x, z: spawn.z, t: performance.now(), userId: id?.userId ?? null, seatSlot: -1, emoteAt: -Infinity, poseAt: -Infinity, reactAt: -Infinity });
+    this.tracks.set(client.sessionId, { x: spawn.x, z: spawn.z, t: performance.now(), userId: id?.userId ?? null, seatSlot: -1, emoteAt: -Infinity, poseAt: -Infinity, reactAt: -Infinity,
+      chatAt: -Infinity, chatText: "", chatDeniedAt: -Infinity });
     // Cùng tài khoản vào lần nữa (tab/trình duyệt khác): ngắt các phiên cũ, mỗi tài khoản chỉ một nhân vật.
     // Khách (không đăng nhập) không có danh tính nên không gộp được.
     if (id) this.replaceOlderSessions(client.sessionId, id.userId);
@@ -298,6 +352,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
   }
 
   onDispose() {
+    liveRooms.delete(this);
     this.offCatalog?.();
     this.offSellerOnline?.();
     this.offAuction?.();
@@ -305,6 +360,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     this.offOrderNotice?.();
     this.offDonations?.();
     this.offRenamed?.();
+    this.offUserNotice?.();
   }
 
   /**
@@ -398,7 +454,6 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     }
   }
 
-  /** Ngắt các phiên khác của cùng user: đang kết nối → đóng với JOIN_REPLACED; đang chờ kết nối lại → hủy chỗ. */
   /** Đổi tên mọi nhân vật của tài khoản userId đang trong phòng (thường chỉ một). */
   rename(userId: string, name: string) {
     const n = name.slice(0, NAME_MAX_LEN);
@@ -409,6 +464,21 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     }
   }
 
+  /** Ngắt mọi phiên của userId (bị khóa): đang kết nối → đóng với JOIN_AUTH_REJECTED; đang chờ kết nối lại → hủy chỗ. */
+  kickUser(userId: string): number {
+    let n = 0;
+    for (const [sid, tr] of this.tracks) {
+      if (tr.userId !== userId) continue;
+      n++;
+      this.replaced.add(sid); // không giữ chỗ kết nối lại
+      const c = this.clients.getById(sid);
+      if (c) c.leave(JOIN_AUTH_REJECTED, MSG_KICKED);
+      else this.reconnecting.get(sid)?.reject(false);
+    }
+    return n;
+  }
+
+  /** Ngắt các phiên khác của cùng user: đang kết nối → đóng với JOIN_REPLACED; đang chờ kết nối lại → hủy chỗ. */
   private replaceOlderSessions(sessionId: string, userId: string) {
     for (const [sid, tr] of this.tracks) {
       if (sid === sessionId || tr.userId !== userId) continue;

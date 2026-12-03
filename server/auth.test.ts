@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createLocalJWKSet, errors, exportJWK, generateKeyPair, SignJWT, type JWK } from "jose";
-import { Auth, AuthError, AccountConflictError } from "./auth.ts";
+import { Auth, AuthError, AccountConflictError, EmailDomainError, canBid, bidDeniedMessage, emailDomainAllowed } from "./auth.ts";
 import { createTestDb, type TestDb } from "./test/db.ts";
 
 const ISSUER = "https://test.supabase.co/auth/v1";
@@ -112,5 +112,62 @@ describe("Auth: lỗi hạ tầng không bị coi là token sai", () => {
       expect(e).toBe(err);
       expect(e).not.toBeInstanceOf(AuthError);
     }
+  });
+});
+
+describe("Giới hạn tên miền email (ALLOWED_EMAIL_DOMAINS / BID_EMAIL_DOMAINS)", () => {
+  const jwk = async () => {
+    const kp = await generateKeyPair("ES256");
+    return { kp, jwks: createLocalJWKSet({ keys: [{ ...(await exportJWK(kp.publicKey)), kid: "k1", alg: "ES256" }] }) };
+  };
+
+  it("emailDomainAllowed: danh sách rỗng = ai cũng được; khớp đúng tên miền, không hoa thường, không tính tên miền con / đuôi giả", () => {
+    expect(emailDomainAllowed("a@gmail.com", new Set())).toBe(true);
+    const d = new Set(["smartosc.com"]);
+    expect(emailDomainAllowed("an@smartosc.com", d)).toBe(true);
+    expect(emailDomainAllowed("An@SmartOSC.com", d)).toBe(true);
+    expect(emailDomainAllowed("an@gmail.com", d)).toBe(false);
+    expect(emailDomainAllowed("an@evilsmartosc.com", d)).toBe(false);
+    expect(emailDomainAllowed("an@mail.smartosc.com", d)).toBe(false);
+    expect(emailDomainAllowed("an@smartosc.com.evil.vn", d)).toBe(false);
+    expect(emailDomainAllowed("smartosc.com", d)).toBe(false);
+  });
+
+  it("canBid theo danh sách truyền vào (mặc định BID_EMAIL_DOMAINS, chưa đặt = ai cũng được)", () => {
+    expect(canBid("x@gmail.com")).toBe(true);
+    const d = new Set(["smartosc.com", "x.vn"]);
+    expect(canBid("a@x.vn", d)).toBe(true);
+    expect(canBid("a@gmail.com", d)).toBe(false);
+    expect(bidDeniedMessage(d)).toBe("Đấu giá và ủng hộ chỉ dành cho email @smartosc.com, @x.vn");
+  });
+
+  it("đặt ALLOWED: email ngoài tên miền bị từ chối (EmailDomainError, lời báo tiếng Việt), không tạo user; email đúng tên miền vào bình thường", async () => {
+    const { kp, jwks } = await jwk();
+    const a = new Auth({ sql: db.sql, jwks, issuer: ISSUER, adminEmails: new Set(), allowedDomains: new Set(["smartosc.com"]) });
+    const sign = (sub: string, email: string) => new SignJWT({ sub, email, app_metadata: { provider: "google" } })
+      .setProtectedHeader({ alg: "ES256", kid: "k1" }).setIssuer(ISSUER).setAudience("authenticated").setIssuedAt().setExpirationTime("1h")
+      .sign(kp.privateKey);
+    const e = await a.userFromToken(await sign(uid(70), "la@gmail.com")).catch((x) => x);
+    expect(e).toBeInstanceOf(EmailDomainError);
+    expect(e).toBeInstanceOf(AuthError); // nơi chỉ bắt AuthError vẫn coi là không đăng nhập được
+    expect(e.message).toBe("Chợ chỉ dành cho email @smartosc.com");
+    const [r] = await db.sql`select count(*)::int n from users where id = ${uid(70)}`;
+    expect(r.n).toBe(0);
+    expect((await a.userFromToken(await sign(uid(71), "Nhan.Vien@SmartOSC.com"))).email).toBe("nhan.vien@smartosc.com");
+  });
+
+  it("auth.required: email ngoài tên miền → 403 kèm lời báo (client hiện ở thẻ Vào chợ)", async () => {
+    const { kp, jwks } = await jwk();
+    const a = new Auth({ sql: db.sql, jwks, issuer: ISSUER, adminEmails: new Set(), allowedDomains: new Set(["smartosc.com"]) });
+    const t = await new SignJWT({ sub: uid(72), email: "x@gmail.com", app_metadata: { provider: "google" } })
+      .setProtectedHeader({ alg: "ES256", kid: "k1" }).setIssuer(ISSUER).setAudience("authenticated").setIssuedAt().setExpirationTime("1h")
+      .sign(kp.privateKey);
+    let status = 0, body: unknown = null;
+    const res = { status(n: number) { status = n; return this; }, json(b: unknown) { body = b; return this; } };
+    const next = vi.fn();
+    await a.required({ get: () => `Bearer ${t}` } as never, res as never, next);
+    expect(status).toBe(403);
+    expect(body).toEqual({ error: "Chợ chỉ dành cho email @smartosc.com" });
+    expect(next).not.toHaveBeenCalled();
   });
 });

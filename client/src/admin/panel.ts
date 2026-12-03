@@ -12,24 +12,26 @@ import { StreetBannersCard } from "./streetBanners.ts";
 import { DonationsTab } from "./donations.ts";
 import { CollabsTab } from "./collabs.ts";
 import { RentalsTab } from "./rentals.ts";
+import { AuditTab } from "./audit.ts";
 import type { Staff } from "../../../shared/catalog.ts";
 
 /** Các tab quản trị — dùng chung cho trang /admin/ và ngăn kéo trong chợ (dashboard.ts). */
-export type AdminTab = "stalls" | "rentals" | "orders" | "revenue" | "users" | "banners" | "stage" | "auctions" | "donations" | "announcements" | "settings" | "collabs";
+export type AdminTab = "stalls" | "rentals" | "orders" | "revenue" | "users" | "banners" | "stage" | "auctions" | "donations" | "announcements" | "settings" | "collabs" | "audit";
 export const ADMIN_TABS: [AdminTab, string][] = [
   ["stalls", "Sạp"], ["rentals", "Thuê sạp"], ["orders", "Đơn hàng"], ["revenue", "Doanh thu"], ["users", "Người dùng"],
   ["banners", "Duyệt banner"], ["stage", "Sân khấu"], ["auctions", "Đấu giá"], ["donations", "Ủng hộ"], ["announcements", "Thông báo"], ["settings", "Cài đặt"],
-  ["collabs", "Cộng tác viên"],
+  ["collabs", "Cộng tác viên"], ["audit", "Nhật ký"],
 ];
 /** Tab chỉ admin thấy; cộng tác viên thấy các tab còn lại (server cũng chặn các thao tác này). */
-const ADMIN_ONLY: readonly AdminTab[] = ["settings", "collabs"];
+const ADMIN_ONLY: readonly AdminTab[] = ["settings", "collabs", "audit"];
+export const isAdminTab = (v: unknown): v is AdminTab => ADMIN_TABS.some(([id]) => id === v);
 export const adminTabsFor = (staff: Staff): [AdminTab, string][] =>
   staff === "admin" ? ADMIN_TABS : ADMIN_TABS.filter(([id]) => !ADMIN_ONLY.includes(id));
 
 export function AdminTabView(p: { tab: AdminTab; meId: string; imageBase: string; staff: Staff }) {
   if (p.staff !== "admin" && ADMIN_ONLY.includes(p.tab)) return html`<p class="err">Chỉ admin mới vào được mục này.</p>`;
   switch (p.tab) {
-    case "stalls": return html`<${StallsTab} />`;
+    case "stalls": return html`<${StallsTab} staff=${p.staff} />`;
     case "rentals": return html`<${RentalsTab} />`;
     case "orders": return html`<${OrdersTab} />`;
     case "revenue": return html`<${RevenueTab} />`;
@@ -41,5 +43,6 @@ export function AdminTabView(p: { tab: AdminTab; meId: string; imageBase: string
     case "announcements": return html`<${AnnouncementsTab} imageBase=${p.imageBase} /><${StreetBannersCard} imageBase=${p.imageBase} />`;
     case "settings": return html`<${SettingsTab} imageBase=${p.imageBase} />`;
     case "collabs": return html`<${CollabsTab} />`;
+    case "audit": return html`<${AuditTab} />`;
   }
 }

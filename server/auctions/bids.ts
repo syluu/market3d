@@ -14,7 +14,9 @@ export interface BidOutcome {
 
 /**
  * Trả giá: một transaction khóa dòng của món (`for update`), nên hai người bấm cùng lúc thì người sau thấy giá mới và nhận
- * 409 "Giá thấp nhất bây giờ là …". Giờ là giờ của server Node (nowMs), cùng đồng hồ với bộ lập lịch.
+ * 409 "Giá thấp nhất bây giờ là …". Giờ là giờ của server Node, cùng đồng hồ với bộ lập lịch. nowMs = lúc server NHẬN request
+ * (trước đăng nhập / chờ DB): nhận trước giờ kết thúc là hợp lệ dù xử lý xong muộn hơn — bộ lập lịch chờ thêm BID_GRACE_MS mới
+ * chốt món, nên món vẫn live khi lượt trả bấm giây cuối được ghi.
  * Người đang dẫn được trả đè lên giá của chính mình.
  */
 export async function placeBid(sql: Sql, lotId: number, userId: string, amount: unknown, nowMs = Date.now()): Promise<BidOutcome> {

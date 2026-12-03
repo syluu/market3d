@@ -17,6 +17,8 @@ export interface ToastItem {
   tone: "new" | "paid" | "info";
   title: string;
   body: string;
+  /** Bấm vào popup này: mặc định mở danh sách đơn của người bán (configureOrderToasts); popup của người mua tự đặt. */
+  open?: () => void;
 }
 
 let root: HTMLDivElement | null = null;
@@ -55,6 +57,13 @@ function open() {
   onOpen();
 }
 
+/** Bấm một popup: popup có hành động riêng (người mua) thì chỉ tắt popup đó rồi chạy; còn lại như cũ (mở đơn của sạp). */
+function openOne(t: ToastItem) {
+  if (!t.open) { open(); return; }
+  dismiss(t.key);
+  t.open();
+}
+
 function paint() {
   if (!items.length) { root?.remove(); root = null; return; }
   if (!root) {
@@ -71,7 +80,9 @@ function paint() {
     b.type = "button";
     b.className = "otoast-more";
     b.textContent = `+${more} thông báo khác — xem đơn hàng`;
-    b.addEventListener("click", open);
+    // Các popup bị gộp đều là của người mua (có hành động riêng) → mở cái đầu tiên; còn lại như cũ (đơn của sạp).
+    const extra = items.slice(MAX_VISIBLE);
+    b.addEventListener("click", () => { if (extra.every((x) => x.open)) { clearToasts(); extra[0].open!(); } else open(); });
     root.append(b);
   }
 }
@@ -81,7 +92,7 @@ function card(t: ToastItem): HTMLElement {
   el.className = `otoast otoast-${t.tone}`;
   el.setAttribute("role", "status");
   el.tabIndex = 0;
-  el.title = "Bấm để xem đơn hàng · vuốt ngang hoặc × để tắt";
+  el.title = t.open ? "Bấm để xem · vuốt ngang hoặc × để tắt" : "Bấm để xem đơn hàng · vuốt ngang hoặc × để tắt";
   const text = document.createElement("div");
   text.className = "otoast-text";
   const b = document.createElement("b");
@@ -97,10 +108,10 @@ function card(t: ToastItem): HTMLElement {
   x.addEventListener("click", (e) => { e.stopPropagation(); dismiss(t.key); });
   el.append(text, x);
   el.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openOne(t); }
     else if (e.key === "Delete" || e.key === "Backspace" || e.key === "Escape") { e.stopPropagation(); dismiss(t.key); }
   });
-  swipe(el, () => dismiss(t.key), open);
+  swipe(el, () => dismiss(t.key), () => openOne(t));
   return el;
 }
 

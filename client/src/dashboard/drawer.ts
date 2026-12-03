@@ -1,8 +1,10 @@
 import { render } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { html } from "../admin/html.ts";
-import { AdminTabView, adminTabsFor, type AdminTab } from "../admin/panel.ts";
+import { AdminTabView, adminTabsFor, isAdminTab, type AdminTab } from "../admin/panel.ts";
 import { SELLER_TABS, SellerTabView, useSellerData, type SellerTab } from "../seller/panel.ts";
+import { confirmDiscard } from "../admin/dirty.ts";
+import { tabLabel, usePendingCounts } from "../admin/pendingCounts.ts";
 import { configureUploads } from "../ui/upload.ts";
 import { lockUi } from "../uiLock.ts";
 import type { MeView } from "../../../shared/catalog.ts";
@@ -31,6 +33,8 @@ export function openMode(): DashMode | null { return current?.mode ?? null; }
 
 export function open(mode: DashMode, me: MeView, imageBase: string, anonKey: string): void {
   configureUploads(anonKey);
+  // Đang mở chế độ khác (quản trị ↔ quản lý sạp) và còn thay đổi chưa lưu → hỏi trước khi gỡ các tab đang sửa.
+  if (current && current.mode !== mode && !confirmDiscard("Còn thay đổi chưa lưu, vẫn chuyển?")) return;
   current = { mode, me, imageBase, focus: current?.focus ?? 0 };
   if (!host) {
     host = document.createElement("div");
@@ -42,15 +46,20 @@ export function open(mode: DashMode, me: MeView, imageBase: string, anonKey: str
       if (host.querySelector(".lightbox")) return; // Esc đang đóng ảnh phóng to
       const t = document.activeElement?.tagName;
       if (t === "INPUT" || t === "TEXTAREA" || t === "SELECT") return; // đang gõ: Esc không làm mất bản nháp
-      close();
+      close(); // còn thay đổi chưa lưu → hỏi lại
     };
     addEventListener("keydown", onKey);
   }
   paint();
 }
 
-export function close(): void {
-  if (!host) return;
+/**
+ * Đóng ngăn kéo. Còn thay đổi chưa lưu (Thông báo, Sân khấu, Băng rôn…) thì hỏi lại, trừ khi force (mất quyền, hết phiên).
+ * Trả về false nếu người dùng chọn ở lại.
+ */
+export function close(force = false): boolean {
+  if (!host) return true;
+  if (!force && !confirmDiscard()) return false;
   render(null, host); // gỡ component → dừng các timer (đơn hàng tự tải lại…)
   host.remove();
   host = null;
@@ -60,12 +69,13 @@ export function close(): void {
   unlock?.();
   unlock = null;
   document.title = baseTitle;
+  return true;
 }
 
 /** Người dùng đổi (đăng nhập lại, admin gỡ quyền / gỡ sạp): cập nhật hoặc đóng nếu không còn quyền. */
 export function updateMe(me: MeView | null): void {
   if (!current) return;
-  if (!me || !allowed(current.mode, me)) { close(); return; }
+  if (!me || !allowed(current.mode, me)) { close(true); return; }
   current = { ...current, me };
   paint();
 }
@@ -75,6 +85,7 @@ export function showSellerOrders(me: MeView, imageBase: string, anonKey: string)
   if (!allowed("seller", me)) return;
   const focus = (current?.focus ?? 0) + 1;
   open("seller", me, imageBase, anonKey);
+  if (current?.mode !== "seller") return; // người dùng chọn ở lại (còn thay đổi chưa lưu)
   current = { ...current!, focus };
   paint();
   dispatchEvent(new Event(ORDERS_REFRESH));
@@ -89,6 +100,7 @@ function paint() {
 
 function switchMode(mode: DashMode) {
   if (!current || !allowed(mode, current.me)) return;
+  if (!confirmDiscard("Còn thay đổi chưa lưu, vẫn chuyển?")) return;
   current = { ...current, mode };
   paint();
 }
@@ -112,19 +124,41 @@ function Drawer(p: { mode: DashMode; me: MeView; imageBase: string; focus: numbe
 }
 
 function Head<T extends string>(p: { title: string; tabs: [T, string][]; tab: T; setTab: (t: T) => void }) {
+  const nav = useRef<HTMLElement>(null);
+  // Hàng tab cuộn ngang một dòng: tab đang chọn luôn trong tầm nhìn (mở lại ngăn kéo ở tab cuối hàng).
+  useEffect(() => {
+    (nav.current?.querySelector("button.on") as HTMLElement | null)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [p.tab]);
+  const pick = (id: T) => { if (id !== p.tab && confirmDiscard("Còn thay đổi chưa lưu, vẫn chuyển tab?")) p.setTab(id); };
   return html`
     <header class="top dash-head">
       <b>${p.title}</b>
       <span class="grow"></span>
-      <button type="button" class="dash-x" aria-label="Đóng (Esc)" title="Đóng (Esc)" onClick=${close}>×</button>
-      <nav>${p.tabs.map(([id, label]) => html`<button type="button" class=${p.tab === id ? "on" : ""} onClick=${() => p.setTab(id)}>${label}</button>`)}</nav>
+      <button type="button" class="dash-x" aria-label="Đóng (Esc)" title="Đóng (Esc)" onClick=${() => { close(); }}>×</button>
+      <nav ref=${nav}>${p.tabs.map(([id, label]) => html`<button type="button" class=${p.tab === id ? "on" : ""} onClick=${() => pick(id)}>${label}</button>`)}</nav>
     </header>`;
 }
 
+/** Tab mở gần nhất (ngăn kéo mở lại đúng tab đó). localStorage có thể bị chặn → bỏ qua. */
+const LAST_TAB_KEY = "dash.adminTab";
+function lastAdminTab(): AdminTab {
+  try { const v = localStorage.getItem(LAST_TAB_KEY); if (isAdminTab(v)) return v; } catch { /* bị chặn */ }
+  return "stalls";
+}
+function rememberAdminTab(t: AdminTab) {
+  try { localStorage.setItem(LAST_TAB_KEY, t); } catch { /* bị chặn */ }
+}
+
 function AdminBody(p: { me: MeView; imageBase: string; title: string }) {
-  const [tab, setTab] = useState<AdminTab>("stalls");
+  const tabs = adminTabsFor(p.me.staff);
+  const [tab, setTabState] = useState<AdminTab>(() => {
+    const t = lastAdminTab();
+    return tabs.some(([id]) => id === t) ? t : "stalls"; // cộng tác viên không mở lại tab chỉ admin
+  });
+  const setTab = (t: AdminTab) => { setTabState(t); rememberAdminTab(t); };
+  const counts = usePendingCounts(tab);
   return html`
-    <${Head} title=${p.title} tabs=${adminTabsFor(p.me.staff)} tab=${tab} setTab=${setTab} />
+    <${Head} title=${p.title} tabs=${tabs.map(([id, label]) => [id, tabLabel(id, label, counts)] as [AdminTab, string])} tab=${tab} setTab=${setTab} />
     <main class="dash-main"><${AdminTabView} tab=${tab} meId=${p.me.id} imageBase=${p.imageBase} staff=${p.me.staff} /></main>`;
 }
 
@@ -133,7 +167,7 @@ function SellerBody(p: { me: MeView; imageBase: string; title: string; focus: nu
   // Bấm popup báo đơn khi ngăn kéo đang mở ở tab khác → về tab Đơn hàng.
   useEffect(() => { if (p.focus) setTab("orders"); }, [p.focus]);
   // Không cần ping "online": người bán đang ở trong chợ nên server đã thấy (presence theo người trong phòng).
-  const { data, err, reload } = useSellerData(`${p.me.id}:${p.me.stallId}`, close);
+  const { data, err, reload } = useSellerData(`${p.me.id}:${p.me.stallId}`, () => close(true));
   return html`
     <${Head} title=${p.title} tabs=${SELLER_TABS} tab=${tab} setTab=${setTab} />
     <main class="dash-main">

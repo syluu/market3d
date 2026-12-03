@@ -47,7 +47,8 @@ export class AuctionScreenContent implements ScreenContent {
     if (showingResult(s) && s.lastResult) {
       const r = s.lastResult;
       const headline = r.status === "cancelled" ? "Đã hủy phiên"
-        : r.result === "sold" ? `${r.winner?.name ?? "?"} thắng!` : r.result === "reserve_not_met" ? "Chưa đạt giá sàn" : "Không có người trả giá";
+        : r.result === "sold" ? `${r.winner?.name ?? "?"} thắng!` : r.result === "reserve_not_met" ? "Chưa đạt giá sàn"
+        : r.result === "void" ? "Kết quả đã hủy" : "Không có người trả giá";
       const detail = r.result === "sold" ? `${r.title} · ${vnd(r.finalPrice ?? 0)}` : r.title;
       const nextText = next ? `${next.title} · ${startLabel(next.startsAt)}` : "";
       return {

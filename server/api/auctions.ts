@@ -1,7 +1,6 @@
 import express, { type Application, type NextFunction, type Request, type Response, type Router } from "express";
-import type { Auth, AuthedRequest } from "../auth.ts";
+import { bidDeniedMessage, canBid, type Auth, type AuthedRequest } from "../auth.ts";
 import type { Sql } from "../db/index.ts";
-import { parseLotInput, type LotInput } from "../../shared/auction.ts";
 import { parseId, ValidationError } from "../validate.ts";
 import { loadSettings } from "../settings.ts";
 import { NotFoundError } from "../admin/errors.ts";
@@ -13,9 +12,12 @@ import { placeBid } from "../auctions/bids.ts";
 import { loadAuctionCatalog, loadLotPublic } from "../auctions/state.ts";
 import { claimLot, listWon } from "../auctions/buyer.ts";
 import {
-  cancelLot, createLot, deleteLot, listAdminLots, listLotBids, parseCancelReason, parsePayStatus, relistLot, reorderLots,
-  scheduleLot, setPayStatus, unscheduleLot, updateLot,
+  cancelLot, createLot, deleteLot, listAdminLots, listLotBids, offerRunnerUp, parseCancelReason, parsePayStatus, parseVoidReason,
+  relistLot, reorderLots, scheduleLot, setPayStatus, unscheduleLot, updateLot, voidResult,
 } from "../auctions/admin.ts";
+import { lotNotice, sendNotice, type NoticeFn } from "../auctions/notify.ts";
+import { setAudit } from "../admin/audit.ts";
+import { parseLotInput, payCode, type AdminLot, type LotInput } from "../../shared/auction.ts";
 import { confirmAuctionUpload, createAuctionUpload } from "../auctions/images.ts";
 import { lotClaimedText, notifyChat, publicOrigin, type FetchFn } from "../notify/chat.ts";
 
@@ -38,9 +40,13 @@ export interface AdminAuctionDeps {
   now?: () => number;
   /** Mặc định 30 vé upload ảnh / phút mỗi admin. */
   uploads?: RateLimiter;
+  /** Tin riêng cho người thắng (đổi thanh toán, hủy kết quả, mời mua). Mặc định: room gửi "notice"; test thay. */
+  notice?: NoticeFn;
 }
 
 const userOf = (req: Request) => (req as AuthedRequest).user;
+/** Đối tượng trong nhật ký quản trị: "DG12 Loa bluetooth". */
+const auditTarget = (l: AdminLot) => `${payCode(l.id)} ${l.title}`;
 const idOf = (req: Request) => parseId(String(req.params.id));
 
 function lotInput(body: unknown, mode: "create" | "update"): Partial<LotInput> {
@@ -81,10 +87,16 @@ export function auctionApiRoutes(app: Application, d: AuctionDeps) {
     res.json({ lots: await listWon(d.sql, userOf(req).id, await payment()) });
   }));
   const bidLimit = rateLimit(d.limits?.bids ?? new RateLimiter(20, 10_000));
-  app.post("/api/auctions/:id/bids", ...authed, bidLimit, handle(async (req, res) => {
+  // Giờ NHẬN lượt trả: ghi ngay khi request tới, trước đăng nhập (mỗi lần ~6 truy vấn) và chờ kết nối DB, để lượt bấm giây
+  // cuối không bị tính là "đã kết thúc" chỉ vì xử lý chậm (bộ lập lịch chờ thêm BID_GRACE_MS mới chốt).
+  const receivedAt = new WeakMap<Request, number>();
+  const stamp = (req: Request, _res: Response, next: NextFunction) => { receivedAt.set(req, now()); next(); };
+  app.post("/api/auctions/:id/bids", stamp, ...authed, bidLimit, handle(async (req, res) => {
+    if (!canBid(userOf(req).email)) { res.status(403).json({ error: bidDeniedMessage() }); return; }
     const amount = (req.body as { amount?: unknown } | undefined)?.amount;
-    const r = await placeBid(d.sql, idOf(req), userOf(req).id, amount, now());
-    await d.hub.changed({ type: "bid", lotId: r.lotId, name: userOf(req).displayName, amount: r.amount, extended: r.extended });
+    const r = await placeBid(d.sql, idOf(req), userOf(req).id, amount, receivedAt.get(req) ?? now());
+    // Trả lời ngay; phát trạng thái mới (gộp với các lượt trả sát nhau) chạy nền.
+    void d.hub.changed({ type: "bid", lotId: r.lotId, name: userOf(req).displayName, amount: r.amount, extended: r.extended });
     res.status(201).json(r);
   }));
   app.post("/api/auctions/:id/claim", ...authed, handle(async (req, res) => {
@@ -109,8 +121,8 @@ export function auctionApiRoutes(app: Application, d: AuctionDeps) {
 }
 
 /**
- * Route admin dưới /api/admin/auctions. Gắn vào router /api/admin (router đó đã có auth.required + requireRole("admin")
- * + express.json), giống adminOrderRoutes.
+ * Route admin dưới /api/admin/auctions. Gắn vào router /api/admin (router đó đã có auth.required + requireStaff
+ * — admin và cộng tác viên — + express.json), giống adminOrderRoutes.
  */
 export function adminAuctionRoutes(r: Router, d: AdminAuctionDeps) {
   const now = d.now ?? Date.now;
@@ -118,6 +130,7 @@ export function adminAuctionRoutes(r: Router, d: AdminAuctionDeps) {
   const actor = (req: Request) => userOf(req).id;
   /** Ghi xong → phát trạng thái mới (danh sách sắp đấu giá có thể đổi). */
   const changed = () => d.hub.changed();
+  const notice = d.notice ?? sendNotice;
 
   a.get("/", handle(async (_req, res) => { res.json({ lots: await listAdminLots(d.sql) }); }));
   a.post("/", handle(async (req, res) => {
@@ -154,14 +167,38 @@ export function adminAuctionRoutes(r: Router, d: AdminAuctionDeps) {
     res.json(lot);
   }));
   a.post("/:id/cancel", handle(async (req, res) => {
-    const c = await cancelLot(d.sql, idOf(req), parseCancelReason(req.body), now());
+    const reason = parseCancelReason(req.body);
+    const c = await cancelLot(d.sql, idOf(req), reason, now());
+    setAudit(res, { target: auditTarget(c.lot), detail: { reason, wasLive: c.wasLive } });
     await d.hub.changed(c.wasLive ? { type: "cancel", lotId: c.lot.id } : { type: "update" });
     console.log(`[auction] Admin hủy món ${c.lot.id}${c.wasLive ? " (đang đấu)" : ""}`);
     res.json(c.lot);
   }));
   a.post("/:id/relist", handle(async (req, res) => { res.status(201).json(await relistLot(d.sql, idOf(req), actor(req))); }));
   a.put("/:id/pay", handle(async (req, res) => {
-    res.json(await setPayStatus(d.sql, idOf(req), parsePayStatus(req.body), actor(req), now()));
+    const status = parsePayStatus(req.body);
+    const lot = await setPayStatus(d.sql, idOf(req), status, actor(req), now());
+    setAudit(res, { target: auditTarget(lot), detail: { status, winner: lot.winnerEmail } });
+    if (lot.winner) notice(lot.winner.id, lotNotice(lot, "pay"));
+    res.json(lot);
+  }));
+  // Người thắng không thanh toán: hủy kết quả (bắt buộc lý do) → đấu lại hoặc mời người giá cao kế tiếp.
+  a.post("/:id/void", handle(async (req, res) => {
+    const reason = parseVoidReason(req.body);
+    const v = await voidResult(d.sql, idOf(req), reason, actor(req), now());
+    setAudit(res, { target: auditTarget(v.lot), detail: { reason, voidedUserId: v.userId } });
+    notice(v.userId, { kind: "auction", lotId: v.lot.id, title: v.title, event: "void", payStatus: null, amount: null });
+    await changed(); // danh sách đã xong (popup "Xem tất cả") đổi kết quả
+    console.log(`[auction] Admin hủy kết quả món ${v.lot.id}: ${v.lot.voidReason}`);
+    res.json(v.lot);
+  }));
+  a.post("/:id/offer", handle(async (req, res) => {
+    const o = await offerRunnerUp(d.sql, idOf(req), actor(req), now());
+    setAudit(res, { target: auditTarget(o.lot), detail: { winner: o.lot.winnerEmail, amount: o.lot.finalPrice } });
+    notice(o.userId, lotNotice(o.lot, "offer"));
+    await changed();
+    console.log(`[auction] Admin mời người giá cao kế tiếp mua món ${o.lot.id}`);
+    res.json(o.lot);
   }));
   a.get("/:id/bids", handle(async (req, res) => { res.json({ bids: await listLotBids(d.sql, idOf(req)) }); }));
   r.use("/auctions", a);

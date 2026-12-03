@@ -11,10 +11,15 @@ import { createTestDb, type TestDb } from "../test/db.ts";
 import { createTestSigner, TEST_ISSUER } from "../test/jwt.ts";
 import { invalidateStockCache } from "../orders/payment.ts";
 import { ADMIN, BUYER, SELLER, SELLER2, seedMarket, type Market } from "../test/orders.ts";
+import { onUserNotice } from "../world.ts";
+import type { UserNotice } from "../../shared/userNotice.ts";
 
 type Who = "buyer" | "seller" | "seller2" | "admin";
 let db: TestDb, server: Server, base = "", catalog: CatalogStore, m: Market;
 const H = {} as Record<Who, Record<string, string>>;
+/** Tin riêng room gửi cho người mua (world.userNotice). */
+const notices: { userId: string; m: UserNotice }[] = [];
+onUserNotice((userId, n) => { notices.push({ userId, m: n }); });
 
 beforeAll(async () => {
   db = await createTestDb();
@@ -36,7 +41,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { server.close(); catalog.stop(); await db.drop(); });
 // seedMarket ghi thẳng DB (ngoài API) → xoá memo tồn kho để test không thấy số của test trước.
-beforeEach(async () => { m = await seedMarket(db.sql); invalidateStockCache(); });
+beforeEach(async () => { m = await seedMarket(db.sql); invalidateStockCache(); notices.length = 0; });
 
 const call = (method: string, path: string, who?: Who, body?: unknown) =>
   fetch(base + path, { method, headers: who ? H[who] : {}, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -109,6 +114,11 @@ describe("luồng mua hàng", () => {
     expect((await call("POST", `/api/seller/orders/${o.id}/confirm`, "seller2")).status).toBe(404);
     expect((await json("POST", `/api/seller/orders/${o.id}/confirm`, "seller")).status).toBe("paid");
     expect((await json("POST", `/api/seller/orders/${o.id}/complete`, "seller")).status).toBe("completed");
+    // Người mua được báo mỗi lần người bán đổi trạng thái (popup trong chợ).
+    expect(notices.map((n) => [n.userId, n.m.kind, (n.m as { status: string }).status])).toEqual([
+      [BUYER, "order", "paid"], [BUYER, "order", "completed"],
+    ]);
+    expect(notices[0].m).toMatchObject({ orderId: o.id, code: o.code, stall: expect.any(String), reason: null });
 
     const s = await json("GET", "/api/seller/stats", "seller");
     expect(s.totals).toMatchObject({ revenue: 60000, orders: 1, itemsSold: 2, openOrders: 0 });
@@ -134,6 +144,7 @@ describe("luồng mua hàng", () => {
     expect((await call("POST", `/api/seller/orders/${o.id}/reject`, "seller", {})).status).toBe(400);
     const r = await json("POST", `/api/seller/orders/${o.id}/reject`, "seller", { reason: "Không thấy tiền" });
     expect(r).toMatchObject({ status: "cancelled", cancelReason: "Không thấy tiền" });
+    expect(notices).toEqual([{ userId: BUYER, m: expect.objectContaining({ kind: "order", orderId: o.id, status: "cancelled", reason: "Không thấy tiền" }) }]);
     expect((await json("GET", `/api/stalls/${m.stall1}/stock`)).stock[m.tea]).toBe(5);
   });
 
@@ -158,6 +169,7 @@ describe("luồng mua hàng", () => {
     expect((await json("GET", `/api/admin/orders?stallId=${m.stall2}`, "admin")).orders).toEqual([]);
     expect((await json("GET", `/api/admin/orders?stallId=${m.stall1}`, "admin")).orders).toHaveLength(1);
     expect((await json("POST", `/api/admin/orders/${o.id}/confirm`, "admin")).status).toBe("paid");
+    expect(notices.at(-1)).toMatchObject({ userId: BUYER, m: { kind: "order", orderId: o.id, status: "paid" } });
     expect((await call("GET", "/api/admin/orders?status=xyz", "admin")).status).toBe(400);
   });
 });

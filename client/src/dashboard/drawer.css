@@ -9,7 +9,9 @@
 @media (prefers-reduced-motion: reduce) { .dash-drawer { animation: none; } }
 .dash-drawer .dash-head { flex: none; gap: 8px; padding: 10px 12px 8px; }
 .dash-drawer .dash-head b { font-size: 16px; }
-.dash-drawer .dash-head nav { flex-basis: 100%; flex-wrap: wrap; }
+/* Hàng tab một dòng, cuộn ngang (12+ tab không chiếm 3–4 dòng trên điện thoại). */
+.dash-drawer .dash-head nav { flex: 1 0 100%; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; padding-bottom: 4px; }
 .dash-drawer .dash-x { border: 0; background: none; font-size: 26px; line-height: 1; padding: 0 6px; color: var(--muted); }
 .dash-drawer .dash-x:hover:not(:disabled) { color: var(--text); }
 .dash-drawer .dash-main { flex: 1; min-height: 0; overflow-y: auto; max-width: none; margin: 0; padding: 12px; overscroll-behavior: contain; }

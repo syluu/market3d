@@ -76,4 +76,13 @@ describe("authorizeJoin", () => {
       expect((e as JoinRejectedError).retry).toBe(true);
     } finally { spy.mockRestore(); }
   });
+
+  it("email ngoài ALLOWED_EMAIL_DOMAINS → từ chối với đúng lời báo tên miền (không phải \"phiên hỏng\")", async () => {
+    const only = new Auth({ sql: db.sql, jwks: signer.jwks, issuer: TEST_ISSUER, adminEmails: new Set(), allowedDomains: new Set(["smartosc.com"]) });
+    const e = await rejection(authorizeJoin(await signer.token(uid(4), "ngoai@gmail.com"), { auth: only, allowGuests: false }));
+    expect(e).toBeInstanceOf(JoinRejectedError);
+    expect((e as JoinRejectedError).message).toBe("Chợ chỉ dành cho email @smartosc.com");
+    expect((e as JoinRejectedError).retry).toBe(false);
+    expect(await authorizeJoin(await signer.token(uid(5), "trong@smartosc.com"), { auth: only, allowGuests: false })).toMatchObject({ userId: uid(5) });
+  });
 });

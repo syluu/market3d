@@ -17,6 +17,13 @@ export const EXTEND_SEC = { max: 600, default: 60 } as const;
 export const RESULT_SEC = { min: 10, max: 120, default: 20 } as const;
 export const CHAIN_GAP_SEC = { min: 10, max: 600, default: 30 } as const;
 export const CANCEL_REASON_MAX = 200;
+/** Lý do hủy kết quả (người thắng không thanh toán): bắt buộc, tối đa chừng này ký tự. */
+export const VOID_REASON_MAX = 200;
+/**
+ * Lượt trả server NHẬN trước giờ kết thúc vẫn hợp lệ dù xử lý xong muộn hơn (đăng nhập, chờ kết nối DB…): bộ lập lịch chỉ chốt
+ * món khi đã quá giờ kết thúc chừng này ms, để lượt trả bấm giây cuối không bị báo "Phiên đã kết thúc".
+ */
+export const BID_GRACE_MS = 3000;
 /** Số lượt trả gần nhất gửi kèm trạng thái công khai. */
 export const RECENT_BIDS = 5;
 /** Số món "sắp đấu giá" trong trạng thái công khai. */
@@ -29,7 +36,8 @@ export const AUCTION_DIR = "auction/";
 export const AUCTION_IMAGE_RE = /^auction\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp$/;
 
 export type LotStatus = "draft" | "scheduled" | "live" | "ended" | "cancelled";
-export type LotResult = "sold" | "no_bids" | "reserve_not_met";
+/** void = admin hủy kết quả vì người thắng không thanh toán (không còn người thắng; đấu lại / mời người giá cao kế tiếp được). */
+export type LotResult = "sold" | "no_bids" | "reserve_not_met" | "void";
 export const PAY_STATUSES = ["unpaid", "claimed", "paid", "delivered"] as const;
 export type PayStatus = (typeof PAY_STATUSES)[number];
 
@@ -37,7 +45,7 @@ export const LOT_STATUS_LABEL: Record<LotStatus, string> = {
   draft: "Nháp", scheduled: "Sắp đấu giá", live: "Đang đấu giá", ended: "Đã kết thúc", cancelled: "Đã hủy",
 };
 export const LOT_RESULT_LABEL: Record<LotResult, string> = {
-  sold: "Đã bán", no_bids: "Không có người trả giá", reserve_not_met: "Chưa đạt giá sàn",
+  sold: "Đã bán", no_bids: "Không có người trả giá", reserve_not_met: "Chưa đạt giá sàn", void: "Kết quả đã hủy",
 };
 export const PAY_STATUS_LABEL: Record<PayStatus, string> = {
   unpaid: "Chưa thanh toán", claimed: "Báo đã chuyển khoản", paid: "Đã thanh toán", delivered: "Đã giao",
@@ -233,6 +241,11 @@ export interface AuctionPublic {
   lastResult: LotPublic | null;
   /** ISO: tới lúc này màn hình còn hiện kết quả; null = không còn */
   resultUntil: string | null;
+  /**
+   * Số thứ tự của bản trạng thái (tăng dần, bắt đầu từ giờ server khởi động tính bằng ms). Client bỏ tin có seq ≤ tin đã áp
+   * dụng (tin đọc DB trước đến muộn hơn). Server cũ không có → luôn áp dụng.
+   */
+  seq?: number;
 }
 
 export const EMPTY_AUCTION: AuctionPublic = { live: null, upcoming: [], upcomingTotal: 0, lastResult: null, resultUntil: null };
@@ -253,8 +266,11 @@ export type AuctionEvent =
   | { type: "cancel"; lotId: number }
   | { type: "update" };
 
-/** Tin "auction" server gửi vào mọi room mỗi khi đấu giá đổi (~1–2 KB, chỉ khi có đổi). */
-export interface AuctionMessage { state: AuctionPublic; event: AuctionEvent }
+/**
+ * Tin "auction" server gửi vào mọi room mỗi khi đấu giá đổi (~1–2 KB, chỉ khi có đổi). Nhiều lần đổi sát nhau được gộp làm một
+ * tin: events = mọi việc đã xảy ra theo thứ tự, event = việc cuối cùng (client cũ chỉ đọc event). seq = state.seq.
+ */
+export interface AuctionMessage { state: AuctionPublic; event: AuctionEvent; events?: AuctionEvent[]; seq?: number }
 
 /** Món người dùng đã thắng (giỏ hàng / "Đơn của tôi"). */
 export interface WonLot {
@@ -280,6 +296,10 @@ export interface AdminLot extends LotPublic {
   paidAt: string | null;
   deliveredAt: string | null;
   createdAt: string;
+  /** Hủy kết quả (người thắng không thanh toán): lý do, lúc hủy, số người thắng đã bị hủy của món này. */
+  voidReason: string | null;
+  voidedAt: string | null;
+  voidCount: number;
 }
 
 export interface AdminBidView { id: number; userId: string; name: string; email: string; amount: number; at: string }

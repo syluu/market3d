@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import express from "express";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
@@ -72,6 +72,26 @@ describe("cộng tác viên", () => {
     expect((await call("collab", "PATCH", `/api/admin/users/${ADMIN}`, { disabled: true })).status).toBe(403);
     expect((await call("collab", "PATCH", `/api/admin/users/${USER}`, { disabled: true })).status).toBe(200);
     expect((await call("admin", "PATCH", `/api/admin/users/${USER}`, { disabled: false })).status).toBe(200);
+  });
+
+  it("sạp: sửa tên được; đổi người bán và gỡ sạp chỉ admin; đếm việc chờ được, nhật ký không xem được", async () => {
+    const s = await (await call("admin", "POST", "/api/admin/stalls", { name: "SẠP CTV", slot: 3, sellerEmail: "ban@x.vn" })).json();
+    expect((await call("collab", "PATCH", `/api/admin/stalls/${s.id}`, { name: "CTV ĐỔI TÊN", sellerEmail: "ban@x.vn" })).status).toBe(200);
+    const change = await call("collab", "PATCH", `/api/admin/stalls/${s.id}`, { sellerEmail: "khac@x.vn" });
+    expect(change.status).toBe(403);
+    expect((await change.json()).error).toMatch(/Chỉ admin/);
+    expect((await call("collab", "DELETE", `/api/admin/stalls/${s.id}`)).status).toBe(403);
+    const list = await (await call("collab", "GET", "/api/admin/stalls")).json();
+    expect(list.stalls.find((x: { id: number }) => x.id === s.id)).toMatchObject({ name: "CTV ĐỔI TÊN", sellerEmail: "ban@x.vn", openOrders: 0 });
+    expect((await call("collab", "GET", "/api/admin/pending-counts")).status).toBe(200);
+    expect((await call("collab", "GET", "/api/admin/audit")).status).toBe(403);
+    // Nhật ký ghi đúng người làm.
+    await vi.waitFor(async () => {
+      const a = await (await call("admin", "GET", "/api/admin/audit?actor=ctv@")).json();
+      expect(a.entries.map((e: { action: string; target: string }) => [e.action, e.target])).toContainEqual(["stall.update", "B02 · CTV ĐỔI TÊN"]);
+    });
+    expect((await call("admin", "PATCH", `/api/admin/stalls/${s.id}`, { sellerEmail: "khac@x.vn" })).status).toBe(200);
+    expect((await call("admin", "DELETE", `/api/admin/stalls/${s.id}`)).status).toBe(204);
   });
 
   it("admin bỏ email → mất quyền ngay ở lần gọi sau", async () => {

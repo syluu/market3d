@@ -1,7 +1,8 @@
-import type { ProductView, StallDetail } from "../../shared/catalog.ts";
+import { slotPosition, type ProductView, type StallDetail } from "../../shared/catalog.ts";
 import { formatVnd, thumbPath } from "../../shared/seller.ts";
 import { browseOrder, groupProducts, productThumb, stepProduct } from "./stallData.ts";
 import { lockUi } from "./uiLock.ts";
+import { copyText } from "./modal.ts";
 
 /**
  * Popup trong chợ: menu của sạp và chi tiết sản phẩm, viết bằng DOM thuần. Mọi chữ do người bán nhập
@@ -87,6 +88,11 @@ export function closeStallPopup(): void {
 function onKey(e: KeyboardEvent) {
   const p = cur;
   if (!p) return;
+  // Modal khác (giỏ hàng mở bằng "Mua ngay"…) đang đè lên popup: phím là của modal đó. Đang gõ chữ (ghi chú…): ← → là
+  // di con trỏ, không đổi sản phẩm bên dưới.
+  if (document.querySelector(".modal-back")) return;
+  const t = e.target as HTMLElement | null;
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
   if (e.key === "Escape") {
     e.preventDefault();
     if (p.zoom) closeZoom(p); else closeStallPopup(); // Esc lần đầu đóng ảnh lớn, lần sau đóng popup
@@ -118,8 +124,8 @@ async function load(p: Popup, o: OpenStallPopup) {
   else renderProduct(p, stall, o.productId);
 }
 
-/** Khung popup: đầu (‹ Menu, tiêu đề, ×), thân cuộn được, chân (nút). Vẽ lại mỗi lần đổi nội dung. */
-function frame(p: Popup, title: string, back: (() => void) | null) {
+/** Khung popup: đầu (‹ Menu, tiêu đề, Chia sẻ, ×), thân cuộn được, chân (nút). Vẽ lại mỗi lần đổi nội dung. */
+function frame(p: Popup, title: string, back: (() => void) | null, stall: StallDetail | null = null) {
   closeZoom(p);
   const head = el("header", "sp-head");
   if (back) {
@@ -134,7 +140,9 @@ function frame(p: Popup, title: string, back: (() => void) | null) {
   x.type = "button";
   x.setAttribute("aria-label", "Đóng");
   x.addEventListener("click", () => closeStallPopup());
-  head.append(h, x);
+  head.append(h);
+  if (stall) head.append(shareButton(stall));
+  head.append(x);
   const body = el("div", "sp-body");
   const footer = el("footer", "sp-footer");
   p.card.setAttribute("aria-labelledby", "spTitle");
@@ -145,7 +153,7 @@ function frame(p: Popup, title: string, back: (() => void) | null) {
 
 function renderMenu(p: Popup, stall: StallDetail) {
   p.nav = null;
-  const { body } = frame(p, stall.name, null);
+  const { body } = frame(p, stall.name, null, stall);
   // Ảnh menu: dải ảnh vuốt ngang (bản 400 px), bấm để phóng to (bản 1600 px).
   if (stall.menu.length) {
     const strip = el("div", "sp-strip");
@@ -200,7 +208,7 @@ function renderMenu(p: Popup, stall: StallDetail) {
 function renderProduct(p: Popup, stall: StallDetail, productId: number) {
   const order = browseOrder(stall.products);
   const prod = order.find((x) => x.id === productId);
-  const { body, footer } = frame(p, prod?.name ?? stall.name, () => renderMenu(p, stall));
+  const { body, footer } = frame(p, prod?.name ?? stall.name, () => renderMenu(p, stall), stall);
   p.nav = null;
   if (!prod) { body.append(el("p", "sp-status", "Sản phẩm này không còn bán.")); return; }
   const go = (dir: 1 | -1) => { const q = stepProduct(order, prod.id, dir); if (q) renderProduct(p, stall, q.id); };
@@ -236,7 +244,7 @@ function renderProduct(p: Popup, stall: StallDetail, productId: number) {
     body.append(el("div", "sp-noimg big", "Chưa có ảnh"));
   }
   body.append(el("p", "sp-price big", formatVnd(prod.price)));
-  if (prod.description) body.append(el("p", "sp-desc", prod.description)); // chỉ text; CSS giữ xuống dòng
+  if (prod.description) body.append(...description(prod.description));
 
   if (order.length > 1) {
     const nav = el("div", "sp-nav");
@@ -252,6 +260,48 @@ function renderProduct(p: Popup, stall: StallDetail, productId: number) {
     footer.append(nav);
   }
   footer.append(productActions(stall, prod));
+}
+
+/** Mô tả dưới giá: hiện 3 dòng đầu, dài hơn thì có "Xem thêm" để mở hết (chỉ text; CSS giữ xuống dòng). */
+function description(text: string): HTMLElement[] {
+  const d = el("p", "sp-desc clamp", text);
+  const more = el("button", "sp-more", "Xem thêm");
+  more.type = "button";
+  more.hidden = true;
+  more.addEventListener("click", () => {
+    const open = d.classList.toggle("clamp");
+    more.textContent = open ? "Xem thêm" : "Thu gọn";
+  });
+  // Đo sau khi đã vào DOM: chỉ hiện nút khi chữ thật sự bị cắt.
+  requestAnimationFrame(() => { more.hidden = d.scrollHeight <= d.clientHeight + 1; });
+  return [d, more];
+}
+
+/** Link mở thẳng sạp này (?sap=A03): main.ts mở popup sạp sau khi vào chợ. */
+export function stallShareUrl(code: string): string {
+  const u = new URL(location.href);
+  u.search = "";
+  u.hash = "";
+  u.searchParams.set("sap", code);
+  return u.toString();
+}
+
+/** Nút "Chia sẻ": điện thoại có bảng chia sẻ thì dùng, không thì chép link. */
+function shareButton(stall: StallDetail): HTMLButtonElement {
+  const b = el("button", "sp-share", "Chia sẻ");
+  b.type = "button";
+  b.title = "Chia sẻ link sạp này";
+  const flash = (t: string) => { b.textContent = t; setTimeout(() => { b.textContent = "Chia sẻ"; }, 1800); };
+  b.addEventListener("click", async () => {
+    const url = stallShareUrl(slotPosition(stall.slot).code);
+    if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+      try { await navigator.share({ title: stall.name, text: `Ghé sạp ${stall.name} ở chợ 3D`, url }); return; }
+      catch (e) { if ((e as Error)?.name === "AbortError") return; }
+    }
+    if (await copyText(url)) flash("Đã chép link");
+    else { flash("Không chép được"); prompt("Chép link sạp:", url); }
+  });
+  return b;
 }
 
 /** Xem ảnh lớn: hiện bản 400 px ngay, đổi sang bản 1600 px khi tải xong. */

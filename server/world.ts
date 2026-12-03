@@ -5,6 +5,7 @@ import { SellerHeartbeats } from "./presence.ts";
 import type { AuctionMessage } from "../shared/auction.ts";
 import type { OrderNoticeMsg } from "../shared/notify.ts";
 import type { DonationMsg } from "../shared/donations.ts";
+import type { UserNotice } from "../shared/userNotice.ts";
 
 /** Sạp đã có người bán: ô (để tính ghế) và user id của người bán. Chỉ ở server, không gửi ra ngoài. */
 export interface StallOwner { slot: number; userId: string }
@@ -130,4 +131,16 @@ export function onRenamed(fn: (userId: string, name: string) => void): () => voi
 
 export function renamed(userId: string, name: string) {
   for (const fn of renameListeners) fn(userId, name);
+}
+
+// ---- Tin riêng cho một tài khoản (đơn của người mua đổi trạng thái, thanh toán đấu giá…) → room gửi "notice" cho các phiên của họ ----
+const userNoticeListeners = new Set<(userId: string, m: UserNotice) => void>();
+
+export function onUserNotice(fn: (userId: string, m: UserNotice) => void): () => void {
+  userNoticeListeners.add(fn);
+  return () => { userNoticeListeners.delete(fn); };
+}
+
+export function userNotice(userId: string, m: UserNotice) {
+  for (const fn of userNoticeListeners) fn(userId, m);
 }

@@ -53,13 +53,21 @@
 .dash .muted { color: var(--muted); }
 .dash .err { color: var(--danger); }
 .dash .ok { color: #1b7d3a; }
+/*
+ * Bảng rộng hơn màn hình thì cuộn ngang trong khung (.table-wrap), không ẩn cột quan trọng (vd. Số tiền).
+ * Cột phụ thật sự đánh dấu từng bảng bằng class "hide-sm" trên th/td → ẩn ở màn hẹp.
+ */
+.dash .table-wrap { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; margin-bottom: 12px; border-radius: 12px; }
+.dash .table-wrap > table { margin: 0; }
 @media (max-width: 640px) {
   /* Email / tên dài không ngắt được làm bảng rộng hơn màn hình (mất cột nút) → cho ngắt ở bất kỳ đâu khi cần. */
   .dash td { overflow-wrap: anywhere; }
   .dash td:first-child { overflow-wrap: normal; white-space: nowrap; } /* mã ô A01, mã đơn: không ngắt */
-  .dash th:nth-child(3), .dash td:nth-child(3) { display: none; }
+  .dash th.hide-sm, .dash td.hide-sm { display: none; }
   .dash td.act { white-space: normal; }
   .dash td.act button { margin: 2px 0; }
+  /* Bảng chưa nằm trong .table-wrap (vd. tab Đấu giá): tự cuộn ngang thay vì đẩy trang rộng ra. */
+  .dash :not(.table-wrap) > table { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 }
 
 .dash .bar.wrap { flex-wrap: wrap; }
@@ -140,12 +148,20 @@
 .dash .job-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dash .thumb progress { width: 100%; }
 .dash label.pick { display: inline-block; padding: 6px 12px; border: 1px dashed var(--accent); border-radius: 8px; color: var(--accent); cursor: pointer; }
-/* Màn hẹp: bảng người bán có cột 3 là Giá nên ẩn cột Loại (5) thay vào đó. */
 @media (max-width: 640px) {
-  .dash.seller th:nth-child(3), .dash.seller td:nth-child(3) { display: table-cell; }
-  .dash.seller th:nth-child(5), .dash.seller td:nth-child(5) { display: none; }
   .dash .row2 { grid-template-columns: 1fr; }
 }
+/* Sản phẩm: tìm theo tên, sửa nhanh số còn bán, bật / tắt bày ngay trong bảng */
+.dash .bar input.search { max-width: 240px; }
+.dash td .stock-edit { display: flex; gap: 4px; align-items: center; }
+.dash td .stock-edit input { width: 72px; padding: 4px 6px; }
+.dash td .stock-edit button { padding: 4px 8px; }
+.dash label.inline-check { display: inline-flex; gap: 4px; align-items: center; margin: 2px 0 0; font-size: 13px; color: var(--muted); cursor: pointer; }
+.dash td.act .move { display: inline-flex; gap: 2px; }
+.dash td.act .move button { padding: 4px 8px; }
+/* Nhật ký */
+.dash .audit-detail { font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dash details summary { cursor: pointer; }
 
 /* Tab Đấu giá */
 .dash .lot-thumb { display: block; width: 48px; height: 48px; border-radius: 6px; object-fit: cover; background: #eee; flex: none; }

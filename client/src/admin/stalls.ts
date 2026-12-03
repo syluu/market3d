@@ -4,6 +4,7 @@ import { api } from "../api.ts";
 import { AWNING_COLORS } from "../../../shared/config.ts";
 import { MIN_ROWS, rowsFor, slotPosition } from "../../../shared/catalog.ts";
 import { MAX_SLOT, STALL_NAME_MAX, type AdminStall } from "../../../shared/admin.ts";
+import type { Staff } from "../../../shared/catalog.ts";
 
 interface Draft { id: number | null; slot: number; name: string; awningColor: number; sellerEmail: string }
 
@@ -11,6 +12,8 @@ const newDraft = (slot: number): Draft => ({ id: null, slot, name: "", awningCol
 
 function StallForm(p: {
   draft: Draft; slots: number[]; busy: boolean;
+  /** Cộng tác viên: không đổi được người bán của sạp đã có (chỉ admin). */
+  lockSeller: boolean;
   onChange: (d: Draft) => void; onSave: () => void; onCancel: () => void;
 }) {
   const d = p.draft;
@@ -33,8 +36,8 @@ function StallForm(p: {
             onClick=${() => set({ awningColor: i })}></button>`)}
         </div>
       </div>
-      <label>Email Google của người bán <small class="muted">(để trống nếu chưa có)</small>
-        <input type="email" value=${d.sellerEmail} onInput=${(e: Event) => set({ sellerEmail: val(e) })} />
+      <label>Email Google của người bán <small class="muted">${p.lockSeller ? "(chỉ admin đổi được người bán)" : "(để trống nếu chưa có)"}</small>
+        <input type="email" value=${d.sellerEmail} disabled=${p.lockSeller} onInput=${(e: Event) => set({ sellerEmail: val(e) })} />
       </label>
       <div class="row">
         <button class="primary" disabled=${p.busy}>${p.busy ? "Đang lưu…" : "Lưu"}</button>
@@ -43,7 +46,16 @@ function StallForm(p: {
     </form>`;
 }
 
-export function StallsTab() {
+/** Hậu quả của việc đổi người bán (hiện trong hộp xác nhận). */
+const SELLER_CHANGE_NOTE = [
+  "• Tài khoản nhận tiền và webhook Google Chat của sạp bị xóa — người bán mới phải tự khai lại trước khi nhận đơn.",
+  "• Banner của sạp bị gỡ.",
+  "• Người bán mới chỉ thấy đơn hàng và doanh thu từ lúc nhận sạp; đơn cũ vẫn xem được ở tab Đơn hàng.",
+  "• Người bán cũ mất quyền quản lý sạp.",
+].join("\n");
+
+export function StallsTab({ staff = "admin" }: { staff?: Staff }) {
+  const isAdmin = staff === "admin";
   const [stalls, setStalls] = useState<AdminStall[] | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [err, setErr] = useState("");
@@ -66,10 +78,19 @@ export function StallsTab() {
 
   const save = async () => {
     if (!draft) return;
+    const sellerEmail = draft.sellerEmail.trim().toLowerCase() || null;
+    const cur = draft.id === null ? null : stalls.find((s) => s.id === draft.id) ?? null;
+    const sellerChanges = !!cur && sellerEmail !== (cur.sellerEmail ?? null);
+    // Còn đơn chưa xong thì server từ chối (409) kèm số đơn — không chặn theo số đã tải (có thể cũ).
+    if (cur && sellerChanges) {
+      const to = sellerEmail ? `sang ${sellerEmail}` : "(bỏ trống, sạp chưa có người bán)";
+      if (!confirm(`Đổi người bán của sạp "${cur.name}" (${cur.code}) ${to}?\n\n${SELLER_CHANGE_NOTE}\n\nKhông đổi được khi sạp còn đơn chưa xong.`)) return;
+    }
     setBusy(true); setErr("");
     const body = JSON.stringify({
       slot: draft.slot, name: draft.name, awningColor: draft.awningColor,
-      sellerEmail: draft.sellerEmail.trim() || null,
+      // Cộng tác viên không gửi email người bán khi sửa (server chỉ cho admin đổi).
+      ...(isAdmin || draft.id === null ? { sellerEmail } : {}),
     });
     try {
       if (draft.id === null) await api("/api/admin/stalls", { method: "POST", body });
@@ -80,9 +101,15 @@ export function StallsTab() {
   };
 
   const remove = async (s: AdminStall) => {
-    if (!confirm(`Gỡ sạp "${s.name}" (${s.code})? Ô sẽ thành "Cho thuê", người bán mất quyền quản lý sạp.`)) return;
-    try { await api(`/api/admin/stalls/${s.id}`, { method: "DELETE" }); await load(); }
-    catch (e) { setErr(errMsg(e)); }
+    const open = s.openOrders ?? 0;
+    const base = `Gỡ sạp "${s.name}" (${s.code})? Ô sẽ thành "Cho thuê", người bán mất quyền quản lý sạp, banner bị gỡ.`;
+    const ask = open > 0
+      ? `${base}\n\nSạp đang có ${open} đơn chưa xong (chờ chuyển khoản, chờ xác nhận hoặc đã trả tiền chưa giao). ` +
+        "Người bán sẽ không xử lý được các đơn này nữa — admin phải tự xác nhận / hoàn tiền / huỷ ở tab Đơn hàng.\n\nVẫn gỡ?"
+      : base;
+    if (!confirm(ask)) return;
+    try { await api(`/api/admin/stalls/${s.id}${open > 0 ? "?force=1" : ""}`, { method: "DELETE" }); await load(); }
+    catch (e) { setErr(errMsg(e)); await load(); }
   };
 
   const edit = (s: AdminStall) => setDraft({
@@ -98,34 +125,36 @@ export function StallsTab() {
     <p class="muted"><small>Chợ mặc định ${MIN_ROWS} hàng (${MIN_ROWS * 2} ô). "+ Thêm sạp" lấy ô trống nhỏ nhất; có sạp ở hàng mới thì dãy dài thêm một hàng (2 ô),
       gỡ hết sạp ở các hàng cuối thì dãy ngắn lại (không dưới ${MIN_ROWS} hàng). Sạp đang có không bao giờ đổi chỗ.</small></p>
     ${err && html`<p class="err">${err}</p>`}
-    ${draft && html`<${StallForm} draft=${draft} busy=${busy}
+    ${draft && html`<${StallForm} draft=${draft} busy=${busy} lockSeller=${!isAdmin && draft.id !== null}
       slots=${draft.id === null ? free : [draft.slot, ...free].sort((a, b) => a - b)}
       onChange=${setDraft} onSave=${save} onCancel=${() => setDraft(null)} />`}
-    <table>
-      <thead><tr><th>Ô</th><th>Tên sạp</th><th>Mái</th><th>Người bán</th><th></th></tr></thead>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Ô</th><th>Tên sạp</th><th class="hide-sm">Mái</th><th>Người bán</th><th></th></tr></thead>
       <tbody>
         ${slots.map((i) => {
           const s = bySlot.get(i);
           const code = slotPosition(i).code;
           if (!s) {
             return html`<tr key=${i} class="vacant">
-              <td>${code}</td><td colspan="3"><i class="muted">Cho thuê</i></td>
+              <td>${code}</td><td><i class="muted">Cho thuê</i></td><td class="hide-sm"></td><td></td>
               <td class="act"><button onClick=${() => setDraft(newDraft(i))}>Tạo sạp</button></td>
             </tr>`;
           }
           return html`<tr key=${i}>
             <td>${code}</td>
             <td>${s.name}</td>
-            <td><span class="sw" style=${{ background: hex(AWNING_COLORS[s.awningColor]) }}></span></td>
+            <td class="hide-sm"><span class="sw" style=${{ background: hex(AWNING_COLORS[s.awningColor]) }}></span></td>
             <td>${s.sellerEmail
               ? html`${s.sellerName ?? html`<i class="muted">chưa đăng nhập</i>`}<br /><small class="muted">${s.sellerEmail}</small>`
-              : html`<i class="muted">—</i>`}</td>
+              : html`<i class="muted">—</i>`}
+              ${(s.openOrders ?? 0) > 0 && html`<br /><small class="muted">${s.openOrders} đơn chưa xong</small>`}</td>
             <td class="act">
               <button onClick=${() => edit(s)}>Sửa</button>
-              <button class="danger" onClick=${() => { void remove(s); }}>Gỡ</button>
+              ${isAdmin && html`<button class="danger" onClick=${() => { void remove(s); }}>Gỡ</button>`}
             </td>
           </tr>`;
         })}
       </tbody>
-    </table>`;
+    </table></div>
+    ${!isAdmin && html`<p class="muted"><small>Đổi người bán và gỡ sạp chỉ admin làm được.</small></p>`}`;
 }

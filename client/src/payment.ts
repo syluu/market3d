@@ -1,4 +1,4 @@
-import { errMsg, h, openModal } from "./modal.ts";
+import { copyText, errMsg, h, openModal } from "./modal.ts";
 import { buyerApi } from "./orders/api.ts";
 import { serverNow } from "./api.ts";
 import { vietQrPayload } from "../../shared/vietqr.ts";
@@ -21,13 +21,21 @@ const mmss = (ms: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
+/** Nút "Sao chép" cạnh một dòng thông tin chuyển khoản. Chép không được thì báo để người dùng tự chọn và chép. */
 export function copyBtn(value: string) {
   const b = h("button", { type: "button", class: "copy" }, "Sao chép");
-  b.addEventListener("click", () => {
-    navigator.clipboard.writeText(value).then(() => {
+  let note: HTMLElement | null = null;
+  b.addEventListener("click", async () => {
+    const ok = await copyText(value);
+    note?.remove();
+    note = null;
+    if (ok) {
       b.textContent = "Đã chép";
       setTimeout(() => { b.textContent = "Sao chép"; }, 1500);
-    }, () => {});
+      return;
+    }
+    note = h("small", { class: "copy-err", role: "status" }, "Không sao chép được, hãy chọn và sao chép tay");
+    b.parentElement?.append(note);
   });
   return b;
 }
@@ -35,7 +43,7 @@ export function copyBtn(value: string) {
 /** Màn hình thanh toán / trạng thái của một đơn. Hỏi lại server mỗi 5 giây khi đơn còn mở. */
 export function openPayment(initial: OrderView) {
   let order = initial;
-  const m = openModal(`Đơn ${order.code} · ${order.stall.name}`);
+  const m = openModal(`Đơn ${order.code} · ${order.stall.name}`, { closeOnBackdrop: false });
 
   const status = h("p", { class: "pay-status" });
   const countdown = h("p", { class: "pay-countdown" });
@@ -57,7 +65,7 @@ export function openPayment(initial: OrderView) {
     h("div", { class: "pay-total" }, "Tổng", h("b", {}, formatVnd(order.total))));
   m.body.append(status, qrBox, countdown, items, net, actions);
 
-  void drawQr(canvas, qrBox, () => vietQrPayload({ bin: p.bank, account: p.account, amount: order.total, content: order.code }));
+  void drawQr(canvas, qrBox, () => vietQrPayload({ bin: p.bank, account: p.account, amount: order.total, content: order.code }), `qr-${order.code}.png`);
 
   let busy = false;   // đang gửi claim/cancel: nút khoá, poll không ghi đè
   let seq = 0;        // tăng mỗi khi một thao tác bắt đầu/kết thúc → bỏ kết quả poll gửi trước đó
@@ -135,8 +143,12 @@ export function openPayment(initial: OrderView) {
   }
 }
 
-/** Vẽ mã VietQR (thư viện qrcode chỉ tải khi cần); lỗi thì ẩn canvas, vẫn để thông tin chuyển khoản bên dưới. */
-export async function drawQr(canvas: HTMLCanvasElement, box: HTMLElement, payload: () => string) {
+/**
+ * Vẽ mã VietQR (thư viện qrcode chỉ tải khi cần); lỗi thì ẩn canvas, vẫn để thông tin chuyển khoản bên dưới.
+ * Vẽ xong thêm nút "Lưu ảnh QR" + dòng hướng dẫn ngay dưới mã: người mua đang xem trên chính điện thoại không quét được mã
+ * trên màn hình mình, nên lưu ảnh rồi chọn ảnh đó trong app ngân hàng. Dùng chung cho đơn hàng, đấu giá và ủng hộ.
+ */
+export async function drawQr(canvas: HTMLCanvasElement, box: HTMLElement, payload: () => string, fileName = "ma-qr-chuyen-khoan.png") {
   const fail = () => {
     canvas.hidden = true;
     box.prepend(h("p", { class: "err" }, "Không tạo được mã QR — chuyển khoản theo thông tin bên dưới."));
@@ -145,5 +157,52 @@ export async function drawQr(canvas: HTMLCanvasElement, box: HTMLElement, payloa
   try {
     const { toCanvas } = await import("qrcode");
     await toCanvas(canvas, payload(), { width, margin: 2, errorCorrectionLevel: "M" });
-  } catch { fail(); }
+  } catch { fail(); return; }
+  if (canvas.parentElement) canvas.after(qrSaveControls(canvas, fileName)); // modal đã vẽ lại trong lúc chờ → bỏ
+}
+
+/** Nút "Lưu ảnh QR" + dòng hướng dẫn quét từ ảnh (gắn dưới canvas mã QR đã vẽ). */
+export function qrSaveControls(canvas: HTMLCanvasElement, fileName = "ma-qr-chuyen-khoan.png"): HTMLElement {
+  const msg = h("small", { class: "qr-save-msg", role: "status" });
+  const btn = h("button", { type: "button", class: "qr-save" }, "Lưu ảnh QR");
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    msg.textContent = "";
+    try {
+      const r = await saveQrImage(canvas, fileName);
+      if (r === "downloaded") msg.textContent = "Đã tải ảnh mã QR về máy.";
+    } catch {
+      msg.textContent = "Không lưu được ảnh — hãy chụp màn hình mã QR.";
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  return h("div", { class: "qr-save-box" }, btn,
+    h("small", { class: "qr-save-hint" }, "Mở app ngân hàng → Quét QR → chọn ảnh vừa lưu"), msg);
+}
+
+/**
+ * Lưu ảnh mã QR: điện thoại có Web Share kèm file → bảng chia sẻ (chọn "Lưu ảnh"); không có → tải file PNG.
+ * Người dùng tự đóng bảng chia sẻ thì không coi là lỗi.
+ */
+export async function saveQrImage(canvas: HTMLCanvasElement, fileName: string): Promise<"shared" | "downloaded" | "cancelled"> {
+  const blob = await new Promise<Blob>((ok, fail) => canvas.toBlob((b) => (b ? ok(b) : fail(new Error("toBlob"))), "image/png"));
+  const file = typeof File === "function" ? new File([blob], fileName, { type: "image/png" }) : null;
+  if (file && navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: "Mã QR chuyển khoản" });
+      return "shared";
+    } catch (e) {
+      if ((e as Error)?.name === "AbortError") return "cancelled";
+      // Chia sẻ lỗi (webview chặn…): tải file như máy tính.
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = h("a", { href: url, download: fileName });
+  a.style.display = "none";
+  document.body.append(a); // Firefox cũ chỉ tải khi thẻ <a> nằm trong DOM
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return "downloaded";
 }

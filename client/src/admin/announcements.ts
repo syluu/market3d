@@ -1,6 +1,7 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { errMsg, html, val } from "./html.ts";
-import { api } from "../api.ts";
+import { fetchSettings, saveSettings, type SettingVersions } from "./settingsApi.ts";
+import { useDirty } from "./dirty.ts";
 import { ImageField, previewUrl } from "./imageField.ts";
 import {
   ANNOUNCE_DESC_MAX, ANNOUNCE_MAX, ANNOUNCE_SECONDS, ANNOUNCE_TITLE_MAX,
@@ -24,8 +25,10 @@ export function AnnouncementsTab({ imageBase }: { imageBase: string }) {
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
+  const ver = useRef<SettingVersions>({});
+  useDirty("announcements", dirty);
   useEffect(() => {
-    api<{ settings: MarketSettings }>("/api/admin/settings").then((r) => setData(r.settings.announcements), (e) => setMsg({ text: errMsg(e), ok: false }));
+    fetchSettings().then((r) => { setData(r.settings.announcements); ver.current = r.versions; }, (e) => setMsg({ text: errMsg(e), ok: false }));
   }, []);
   if (!data) return html`<p class=${msg ? "err" : "muted"}>${msg?.text ?? "Đang tải…"}</p>`;
 
@@ -55,7 +58,8 @@ export function AnnouncementsTab({ imageBase }: { imageBase: string }) {
   const save = async () => {
     setBusy(true);
     try {
-      const r = await api<{ settings: MarketSettings }>("/api/admin/settings", { method: "PUT", body: JSON.stringify({ announcements: data }) });
+      const r = await saveSettings({ announcements: data }, ver.current);
+      ver.current = r.versions;
       setData(r.settings.announcements);
       setDirty(false);
       setMsg({ text: "Đã lưu lúc " + new Date().toLocaleTimeString("vi-VN") + " — người trong chợ thấy sau khoảng 1 giây", ok: true });

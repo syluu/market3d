@@ -197,3 +197,27 @@ describe("thiếu khóa Storage và giới hạn tốc độ", () => {
     expect((await call("seller", "GET", "/api/seller/stall", undefined, noImages)).status).toBe(200);
   });
 });
+
+describe("GET /api/seller/orders.csv", () => {
+  it("chỉ đơn của sạp mình, theo bộ lọc; người không có sạp → 403", async () => {
+    const [{ id: stall2 }] = await db.sql<{ id: number }[]>`select id from stalls where seller_id = ${SELLER2}`;
+    const add = (code: string, stallId: number) => db.sql`
+      insert into orders (code, buyer_id, stall_id, total, pay_bank, pay_account, pay_name, expires_at)
+      values (${code}, ${USER}, ${stallId}, 1000, '970436', '0011001234567', 'NGUYEN VAN A', now() + interval '1 hour')`;
+    try {
+      await add("M3DMINE22", stall);
+      await add("M3DOTHER2", stall2);
+      const r = await call("seller", "GET", "/api/seller/orders.csv?status=all");
+      expect(r.status).toBe(200);
+      expect(r.headers.get("content-type")).toMatch(/text\/csv/);
+      const text = await r.text();
+      expect(text).toContain("M3DMINE22");
+      expect(text).not.toContain("M3DOTHER2");
+      expect(await (await call("seller", "GET", "/api/seller/orders.csv?status=paid")).text()).not.toContain("M3DMINE22");
+      expect((await call("seller", "GET", "/api/seller/orders.csv?status=xyz")).status).toBe(400);
+      expect((await call("user", "GET", "/api/seller/orders.csv")).status).toBe(403);
+    } finally {
+      await db.sql`delete from orders`;
+    }
+  });
+});

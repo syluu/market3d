@@ -10,6 +10,8 @@ import {
  */
 
 let state: AuctionPublic = EMPTY_AUCTION;
+/** seq của bản trạng thái đã áp dụng gần nhất: tin đến muộn (đọc DB trước) có seq nhỏ hơn thì bỏ. */
+let lastSeq = -Infinity;
 let won: WonLot[] = [];
 /** Danh sách đầy đủ lần tải gần nhất (popup "Xem tất cả"); chỉ tải khi mở popup. */
 let catalog: AuctionCatalog = { upcoming: [], past: [] };
@@ -19,7 +21,7 @@ const wonListeners = new Set<() => void>();
 
 export const auctionState = () => state;
 export const wonLots = () => won;
-/** Món thắng chưa thanh toán (đếm vào nút Giỏ). */
+/** Món thắng chưa thanh toán (đếm vào nút Giỏ, lời nhắc khi vào chợ). */
 export const unpaidWonCount = () => won.filter((w) => w.payStatus === "unpaid").length;
 
 export function onAuctionChange(fn: () => void): () => void { listeners.add(fn); return () => { listeners.delete(fn); }; }
@@ -33,9 +35,23 @@ function set(s: AuctionPublic) {
   for (const fn of listeners) fn();
 }
 
+/**
+ * Có nên áp dụng bản trạng thái mang seq này không (và ghi nhận nếu có). Tin room: phải mới hơn hẳn; GET (vào chợ / vào lại
+ * phòng): bằng cũng được (cùng bản, hoặc bản đọc lại khi hết khoảng hiện kết quả). Không có seq (server cũ) → luôn áp dụng.
+ */
+export function acceptSeq(seq: number | undefined, fromRoom: boolean): boolean {
+  if (typeof seq !== "number") return true;
+  if (fromRoom ? seq <= lastSeq : seq < lastSeq) return false;
+  lastSeq = seq;
+  return true;
+}
+
 /** Tải trạng thái (vào chợ, vào lại phòng). Lỗi → giữ trạng thái cũ. */
 export async function loadAuction(): Promise<void> {
-  try { set(await api<AuctionPublic>("/api/auctions", { auth: false })); } catch { /* server cũ / không có đấu giá */ }
+  try {
+    const s = await api<AuctionPublic>("/api/auctions", { auth: false });
+    if (acceptSeq(s.seq, false)) set(s);
+  } catch { /* server cũ / không có đấu giá */ }
 }
 
 /** Tải danh sách đầy đủ (mọi món sắp đấu + món đã xong gần nhất). Lỗi → ném ra cho popup báo. */
@@ -47,11 +63,13 @@ export async function loadCatalog(): Promise<AuctionCatalog> {
 /** Tổng số món sắp đấu (state chỉ gửi kèm 10 món đầu). */
 export const upcomingTotal = (s = state) => Math.max(s.upcomingTotal ?? 0, s.upcoming.length);
 
-/** Tin "auction" từ room. */
+/** Tin "auction" từ room. Tin cũ hơn bản đang có (seq nhỏ hơn) bị bỏ; tin gộp nhiều việc thì báo từng việc theo thứ tự. */
 export function applyAuctionMessage(m: AuctionMessage) {
   if (!m || typeof m !== "object" || !m.state) return;
+  if (!acceptSeq(m.seq ?? m.state.seq, true)) return;
   set(m.state);
-  if (m.event) for (const fn of eventListeners) fn(m.event, m.state);
+  const events = Array.isArray(m.events) && m.events.length ? m.events : m.event ? [m.event] : [];
+  for (const e of events) for (const fn of eventListeners) fn(e, m.state);
 }
 
 /** Món thắng của mình; chưa đăng nhập → rỗng. */
@@ -76,6 +94,7 @@ export function findLot(id: number): LotPublic | null {
 /** Kết quả một món đã xong: "🏆 Bạn thắng · 1.200.000 đ", "Đã hủy: …", "Không có người trả giá"… */
 export function outcomeText(l: LotPublic, meId: string | null): string {
   if (l.status === "cancelled") return `Đã hủy${l.cancelReason ? ": " + l.cancelReason : ""}`;
+  if (l.result === "void") return "Kết quả đã hủy (người thắng không thanh toán)";
   if (l.result === "sold") return `🏆 ${l.winner?.id === meId ? "Bạn" : l.winner?.name} thắng · ${vnd(l.finalPrice ?? 0)}`;
   return l.result ? LOT_RESULT_LABEL[l.result] : "Đã kết thúc";
 }

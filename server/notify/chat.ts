@@ -2,6 +2,7 @@ import type { Request } from "express";
 import { formatVnd } from "../../shared/notify.ts";
 import type { OrderView } from "../../shared/orders.ts";
 import { ValidationError } from "../validate.ts";
+import { configuredPublicUrl } from "../env.ts";
 
 /**
  * Gửi tin vào Google Chat qua Incoming Webhook (link đã kiểm tra bằng parseChatWebhook: chỉ chat.googleapis.com).
@@ -33,19 +34,45 @@ export function notifyChat(url: string | null | undefined, text: string, fetchFn
   sendChat(url, text, fetchFn).catch((e) => console.warn("[notify] Không gửi được Google Chat:", (e as Error).message));
 }
 
+let warnedOrigin = false;
+
 /**
- * Địa chỉ công khai của chợ để gắn link trong tin: PUBLIC_URL → RENDER_EXTERNAL_URL (Render tự đặt) → host của request.
+ * Địa chỉ công khai của chợ để gắn link trong tin: PUBLIC_URL → RENDER_EXTERNAL_URL (Render tự đặt).
+ * Chưa đặt: lúc chạy thật (NODE_ENV=production) KHÔNG lấy theo header Host / X-Forwarded-* (người gửi request tự đặt
+ * được → link giả trong tin gửi admin) mà trả "" (tin không kèm link) và cảnh báo một lần; lúc dev mới lấy host của request.
  */
-export function publicOrigin(req: Request): string {
-  const env = (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || "").replace(/\/+$/, "");
+export function publicOrigin(req: Request, e: NodeJS.ProcessEnv = process.env): string {
+  const env = configuredPublicUrl(e);
   if (env) return env;
+  if (e.NODE_ENV === "production") {
+    if (!warnedOrigin) {
+      warnedOrigin = true;
+      console.warn("[notify] Chưa đặt PUBLIC_URL → tin Google Chat không kèm link (không tin header Host khi chạy thật)");
+    }
+    return "";
+  }
   const proto = String(req.get("x-forwarded-proto") ?? req.protocol).split(",")[0].trim() || "http";
   return `${proto}://${req.get("host") ?? "localhost"}`;
 }
 
-/** Bỏ ký tự định dạng của Google Chat trong chữ người dùng nhập (tên, ghi chú) để không phá tin. */
-function plain(s: string): string {
-  return s.replace(/[*_~`<>|]/g, " ").replace(/\s+/g, " ").trim();
+/** Link Google Chat <url|chữ>; không có origin (chưa đặt PUBLIC_URL) → chỉ chữ. */
+export function chatLink(origin: string, path: string, text: string): string {
+  return origin ? `<${origin}${path}|${text}>` : text;
+}
+
+/**
+ * Bỏ ký tự định dạng của Google Chat trong chữ người dùng nhập (tên, ghi chú) để không phá tin:
+ * *đậm* _nghiêng_ ~gạch~ `code`, link <url|chữ> và tag <users/all> (bỏ < > | nên không còn là cú pháp),
+ * xuống dòng / ký tự điều khiển (gộp thành một dòng). "@all" dạng chữ không tag ai trong tin webhook nhưng vẫn chèn
+ * ký tự nối vô hình sau @ cho chắc.
+ */
+export function plain(s: string): string {
+  return s
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b\u200c\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, " ")
+    .replace(/[*_~`<>|]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/@(?=\S)/g, "@\u2060");
 }
 
 /** Tag một người trong Google Chat theo ID Google (chuỗi số đã kiểm tra lúc đăng nhập). */
@@ -62,7 +89,7 @@ export function orderClaimedText(o: OrderView, origin: string, market: string, m
     `Người mua *${plain(o.buyer.name) || o.buyer.email}* báo đã chuyển *${formatVnd(o.total)}* (nội dung: ${o.code}).`,
     items,
     o.note ? `Ghi chú: ${plain(o.note)}` : "",
-    `Mở app ngân hàng kiểm tra rồi bấm "Đã nhận tiền": <${origin}/seller/|Quản lý sạp>`,
+    `Mở app ngân hàng kiểm tra rồi bấm "Đã nhận tiền": ${chatLink(origin, "/seller/", "Quản lý sạp")}`,
     tag(mention) ? `👤 Chủ sạp: ${tag(mention)}` : "",
   ].filter(Boolean).join("\n");
 }
@@ -74,7 +101,7 @@ export function lotClaimedText(l: LotClaim, origin: string, market: string): str
     `🔨 ${head(market)} · *Đấu giá ${l.code} cần kiểm tra chuyển khoản*`,
     `Món: ${plain(l.title)}`,
     `Người thắng *${plain(l.winner) || l.email}* báo đã chuyển *${formatVnd(l.amount)}* (nội dung: ${l.code}).`,
-    `Kiểm tra tài khoản công ty rồi xác nhận ở tab Đấu giá: <${origin}/admin/|Quản trị chợ>`,
+    `Kiểm tra tài khoản công ty rồi xác nhận ở tab Đấu giá: ${chatLink(origin, "/admin/", "Quản trị chợ")}`,
   ].join("\n");
 }
 

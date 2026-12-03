@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { errMsg, html, val } from "./html.ts";
 import { api } from "../api.ts";
+import { fetchSettings, saveSettings, type SettingVersions } from "./settingsApi.ts";
+import { useDirty } from "./dirty.ts";
 import { uploadStageAudio, uploadStageImage } from "../ui/upload.ts";
 import { musicLinkProblem, probeAudio } from "./musicLink.ts";
 import { parseYouTubeId } from "../../../shared/musicLink.ts";
@@ -27,15 +29,16 @@ const thumbOf = (image: string, imageBase: string) =>
  * Lưu vào market_settings; người trong chợ thấy sau ~1 giây.
  */
 export function StageTab({ imageBase }: { imageBase: string }) {
-  const [settings, setSettings] = useState<MarketSettings | null>(null);
+  const [loaded, setLoaded] = useState<{ settings: MarketSettings; versions: SettingVersions } | null>(null);
   const [err, setErr] = useState("");
   useEffect(() => {
-    api<{ settings: MarketSettings }>("/api/admin/settings").then((r) => setSettings(r.settings), (e) => setErr(errMsg(e)));
+    fetchSettings().then(setLoaded, (e) => setErr(errMsg(e)));
   }, []);
-  if (!settings) return html`<p class=${err ? "err" : "muted"}>${err || "Đang tải…"}</p>`;
+  if (!loaded) return html`<p class=${err ? "err" : "muted"}>${err || "Đang tải…"}</p>`;
+  const settings = loaded.settings;
   return html`
     <${LightsCard} initial=${settings} />
-    <${SlidesCard} initial=${settings} imageBase=${imageBase} />
+    <${SlidesCard} initial=${settings} versions=${loaded.versions} imageBase=${imageBase} />
     <${MusicSection} initial=${settings} />`;
 }
 
@@ -97,7 +100,7 @@ function MusicSection({ initial }: { initial: MarketSettings }) {
     <${LibraryCard} st=${st} setTracks=${setTracks} />`;
 }
 
-function SlidesCard({ initial, imageBase }: { initial: MarketSettings; imageBase: string }) {
+function SlidesCard({ initial, versions, imageBase }: { initial: MarketSettings; versions: SettingVersions; imageBase: string }) {
   const [slides, setSlides] = useState<StageSlide[]>(initial.stageSlides);
   const [seconds, setSeconds] = useState(initial.stageSlideSeconds);
   const [dirty, setDirty] = useState(false);
@@ -106,6 +109,9 @@ function SlidesCard({ initial, imageBase }: { initial: MarketSettings; imageBase
   const [link, setLink] = useState("");
   const [msg, setMsg] = useState<Msg>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  /** Phiên bản slide lúc tải: người khác lưu slide trong lúc đang sửa → server trả 409 "hãy tải lại". */
+  const ver = useRef<SettingVersions>(versions);
+  useDirty("stageSlides", dirty || upload !== null);
 
   const edit = (next: StageSlide[]) => { setSlides(next); setDirty(true); setMsg(null); };
   const patch = (i: number, p: Partial<StageSlide>) => edit(slides.map((s, j) => (j === i ? { ...s, ...p } : s)));
@@ -143,9 +149,8 @@ function SlidesCard({ initial, imageBase }: { initial: MarketSettings; imageBase
   const save = async () => {
     setBusy(true);
     try {
-      const r = await api<{ settings: MarketSettings }>("/api/admin/settings", {
-        method: "PUT", body: JSON.stringify({ stageSlides: slides, stageSlideSeconds: seconds }),
-      });
+      const r = await saveSettings({ stageSlides: slides, stageSlideSeconds: seconds }, ver.current);
+      ver.current = r.versions;
       setSlides(r.settings.stageSlides);
       setSeconds(r.settings.stageSlideSeconds);
       setDirty(false);
@@ -334,6 +339,8 @@ function LibraryCard({ st, setTracks }: { st: MusicState; setTracks(t: StageTrac
   const [titles, setTitles] = useState<Record<string, string>>({});
   const fileRef = useRef<HTMLInputElement>(null);
   const full = tracks.length >= STAGE_TRACKS_MAX;
+  // Tên bài đang sửa chưa lưu, hoặc đang tải nhạc lên → đóng ngăn kéo / chuyển tab thì hỏi lại.
+  useDirty("stageTracks", upload !== null || tracks.some((t) => titles[t.path] !== undefined && titles[t.path].trim() !== t.title));
 
   const run = async (fn: () => Promise<string>) => {
     setBusy(true);

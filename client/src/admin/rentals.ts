@@ -52,7 +52,7 @@ export function RentalsTab() {
     <td>${r.stallName}</td>
     <td>${r.displayName}<br /><small class="muted">${r.email}</small></td>
     <td style="white-space:pre-line;max-width:260px">${r.note || html`<span class="muted">—</span>`}</td>
-    <td><small>${when(r.createdAt)}</small></td>
+    <td class="hide-sm"><small>${when(r.createdAt)}</small></td>
     <td>${r.status === "pending" ? html`
         ${!r.vacant && html`<small class="err">Ô đã có sạp</small><br />`}
         ${r.hasStall && html`<small class="err">Người này đã có sạp</small><br />`}
@@ -63,13 +63,13 @@ export function RentalsTab() {
       : html`${STATUS[r.status]}${r.rejectReason && html`<br /><small class="muted">${r.rejectReason}</small>`}<br /><small class="muted">${when(r.decidedAt)}</small>`}
     </td>
   </tr>`;
-  const head = html`<thead><tr><th>Ô</th><th>Tên sạp</th><th>Người đăng ký</th><th>Loại hàng</th><th>Lúc gửi</th><th></th></tr></thead>`;
+  const head = html`<thead><tr><th>Ô</th><th>Tên sạp</th><th>Người đăng ký</th><th>Loại hàng</th><th class="hide-sm">Lúc gửi</th><th></th></tr></thead>`;
 
   return html`
     <h3>Đăng ký thuê sạp đang chờ duyệt (${pending.length})</h3>
     <p class="muted"><small>Người dùng đứng trước ô trống trong chợ bấm "Thuê sạp" để đăng ký. Một ô có thể có nhiều người đăng ký;
       duyệt một người thì sạp được tạo ngay cho email đó, các đăng ký khác của ô tự bị từ chối. Sửa tên / màu mái sau ở tab Sạp.</small></p>
     ${msg && html`<p class=${msg.ok ? "ok" : "err"}>${msg.text}</p>`}
-    ${pending.length === 0 ? html`<p class="muted">Không có đăng ký nào đang chờ.</p>` : html`<table>${head}<tbody>${pending.map(row)}</tbody></table>`}
-    ${done.length > 0 && html`<h3>Đã xử lý gần đây</h3><table>${head}<tbody>${done.map(row)}</tbody></table>`}`;
+    ${pending.length === 0 ? html`<p class="muted">Không có đăng ký nào đang chờ.</p>` : html`<div class="table-wrap"><table>${head}<tbody>${pending.map(row)}</tbody></table></div>`}
+    ${done.length > 0 && html`<h3>Đã xử lý gần đây</h3><div class="table-wrap"><table>${head}<tbody>${done.map(row)}</tbody></table></div>`}`;
 }

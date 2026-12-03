@@ -1,5 +1,5 @@
 import { beforeEach, expect, it } from "vitest";
-import { addToCart, cartCount, clearCart, getCart, onCartChange, parseCart, replaceCart, setQty } from "./cart.ts";
+import { addToCart, cartCount, clampToStock, clearCart, getCart, onCartChange, overStock, parseCart, qtyInCart, replaceCart, setQty } from "./cart.ts";
 
 const A = { id: 1, name: "Sạp A" };
 const B = { id: 2, name: "Sạp B" };
@@ -64,4 +64,25 @@ it("parseCart: nhận giỏ hợp lệ, bỏ JSON hỏng và sai cấu trúc", (
   expect(item({ qty: 100 })).toBeNull();
   expect(item({ qty: 1.5 })).toBeNull();
   expect(bad({ items: [null] })).toBeNull();
+});
+
+it("thêm vào giỏ không vượt số còn trong kho; qtyInCart theo đúng sạp", () => {
+  addToCart(A, tea, 2); addToCart(A, tea, 2); addToCart(A, tea, 2);
+  expect(qtyInCart(1, 10)).toBe(2);
+  expect(qtyInCart(2, 10)).toBe(0);
+  replaceCart(B, cake, 1);
+  expect(qtyInCart(2, 11)).toBe(1);
+});
+
+it("clampToStock giảm dòng về số còn lại, giữ dòng hết hàng; overStock nhận ra dòng vượt kho", () => {
+  addToCart(A, tea); setQty(10, 5);
+  addToCart(A, cake); setQty(11, 3);
+  expect(overStock(getCart()!.items, { 10: 2, 11: 0 })).toBe(true);
+  expect(clampToStock({ 10: 2, 11: 0 })).toBe(true);
+  expect(getCart()!.items).toMatchObject([{ productId: 10, qty: 2 }, { productId: 11, qty: 3 }]);
+  expect(overStock(getCart()!.items, { 10: 2, 11: 0 })).toBe(true); // món hết hàng: người mua tự bỏ
+  setQty(11, 0);
+  expect(overStock(getCart()!.items, { 10: 2, 11: 0 })).toBe(false);
+  expect(clampToStock({ 10: 2 })).toBe(false);
+  expect(overStock(getCart()!.items, {})).toBe(false); // không biết tồn kho: để server kiểm tra
 });

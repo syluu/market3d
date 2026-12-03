@@ -11,7 +11,7 @@ describe("migrate", () => {
     const tables = await db.sql<{ table_name: string }[]>`
       select table_name from information_schema.tables where table_schema = current_schema() order by table_name`;
     expect(tables.map((t) => t.table_name)).toEqual([
-      "auction_bids", "auction_lots", "donations", "market_settings", "order_items", "orders", "products", "schema_migrations", "stall_requests", "stalls", "users",
+      "admin_audit", "auction_bids", "auction_lots", "donations", "market_settings", "order_items", "orders", "products", "schema_migrations", "stall_requests", "stalls", "users",
     ]);
     expect(await migrate(db.sql)).toEqual([]);
   });

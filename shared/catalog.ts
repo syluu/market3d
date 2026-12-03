@@ -135,6 +135,8 @@ export interface AppConfig {
   supabaseUrl: string;
   supabaseAnonKey: string;
   imageBaseUrl: string;
+  /** Gợi ý tên miền Google Workspace (tham số hd của Google OAuth) khi ALLOWED_EMAIL_DOMAINS có đúng một tên miền. */
+  googleHd?: string;
 }
 
 export const EMPTY_CATALOG: Catalog = { rows: MIN_ROWS, stalls: [], settings: DEFAULT_SETTINGS };

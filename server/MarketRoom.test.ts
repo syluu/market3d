@@ -1,13 +1,13 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "@colyseus/sdk";
-import { BOUNDS, JOIN_REPLACED, MIN_ROWS, NAME_MAX_LEN, boundsForRows, NO_STALL, POSE_DANCE, POSE_GROUND, POSE_KNEEL, POSE_LIE, POSE_SIT, POSE_STAND, POS_SCALE, PRESENCE_ONLINE, ROOM_NAME } from "../shared/config.ts";
+import { BOUNDS, JOIN_AUTH_REJECTED, JOIN_REPLACED, MIN_ROWS, NAME_MAX_LEN, boundsForRows, NO_STALL, POSE_DANCE, POSE_GROUND, POSE_KNEEL, POSE_LIE, POSE_SIT, POSE_STAND, POS_SCALE, PRESENCE_ONLINE, ROOM_NAME } from "../shared/config.ts";
 import { seatPosition, standPosition } from "../shared/seat.ts";
 import { EMOTE_BECKON, EMOTE_COOLDOWN_MS, EMOTE_DANCE, EMOTE_GROUND, EMOTE_KNEEL, EMOTE_LIE, EMOTE_WAVE } from "../shared/emotes.ts";
 import { SIT_NOT_OWNER, SIT_NO_STALL, SIT_TOO_FAR, SellerHeartbeats } from "./presence.ts";
 import { startRoomServer } from "./test/roomServer.ts";
 import { clampWalk, stageLayout, STAGE_RAIL_GAP, walkRects } from "../shared/stage.ts";
 import { catalogChanged, purchased, renamed, sellerPing, setRows, setStallOwners, setStallSlots, world, type StallOwner } from "./world.ts";
-import { REST_GRACE_MS } from "./MarketRoom.ts";
+import { CHAT_COOLDOWN_MS, MSG_CHAT_DUPLICATE, MSG_CHAT_TOO_FAST, REST_GRACE_MS, kickUser } from "./MarketRoom.ts";
 
 const PORT = 25681;
 // Sạp 1 ở ô 1 (B01: x = 8.6, z = 0); sạp 2 ở ô 20 (A11, z = 65).
@@ -31,7 +31,7 @@ afterAll(async () => { await srv.stop(); });
 async function join(opts: Record<string, unknown> = {}) {
   const room: any = await new Client(srv.url).joinOrCreate(ROOM_NAME, { name: "T", ...opts });
   const msgs: { type: string; data: any }[] = [];
-  for (const type of ["correct", "sitDenied", "catalog", "pong", "chat", "emote", "react", "purchase"]) room.onMessage(type, (data: any) => msgs.push({ type, data }));
+  for (const type of ["correct", "sitDenied", "catalog", "pong", "chat", "chatDenied", "emote", "react", "purchase"]) room.onMessage(type, (data: any) => msgs.push({ type, data }));
   let leftCode: number | null = null;
   room.onLeave((code: number) => { leftCode = code; });
   open.push(room);
@@ -410,5 +410,66 @@ describe("MarketRoom: đổi tên", () => {
     expect(other.me().name).toBe("T"); // người khác không đổi
     renamed("u3", "x".repeat(60));
     await until(() => u3.me().name.length === NAME_MAX_LEN);
+  });
+});
+
+describe("MarketRoom: chống spam chat", () => {
+  const chats = (msgs: { type: string; data: any }[]) => msgs.filter((m) => m.type === "chat").map((m) => m.data.text);
+
+  it("gửi dồn trong CHAT_COOLDOWN_MS bị bỏ (báo chatDenied cho người gửi); qua thời gian chờ thì gửi được", async () => {
+    const a = await join({ x: 0, z: 0 });
+    const b = await join({ x: 1, z: 0 });
+    await until(() => a.me() && b.me());
+    a.room.send("chat", "một");
+    a.room.send("chat", "hai");
+    a.room.send("chat", "ba");
+    await until(() => chats(b.msgs).length === 1 && last(a.msgs, "chatDenied"));
+    expect(last(a.msgs, "chatDenied")).toBe(MSG_CHAT_TOO_FAST);
+    expect(a.msgs.filter((m) => m.type === "chatDenied")).toHaveLength(1); // báo tối đa 1 lần / giây
+    await sleep(CHAT_COOLDOWN_MS + 50);
+    a.room.send("chat", "bốn");
+    await until(() => chats(b.msgs).length === 2);
+    expect(chats(b.msgs)).toEqual(["một", "bốn"]);
+    expect(last(b.msgs, "chatDenied")).toBeUndefined(); // người nghe không nhận báo lỗi
+  });
+
+  it("lặp lại đúng tin vừa gửi (kể cả khác hoa thường / khoảng trắng) bị bỏ; tin khác thì được", async () => {
+    const a = await join({ x: 0, z: 0 });
+    const b = await join({ x: 1, z: 0 });
+    await until(() => a.me() && b.me());
+    a.room.send("chat", "Mua đi mua đi");
+    await until(() => chats(b.msgs).length === 1);
+    await sleep(CHAT_COOLDOWN_MS + 50);
+    a.room.send("chat", "  mua ĐI   mua đi ");
+    await until(() => last(a.msgs, "chatDenied"));
+    expect(last(a.msgs, "chatDenied")).toBe(MSG_CHAT_DUPLICATE);
+    a.room.send("chat", "Tin khác"); // tin bị bỏ không tính vào thời gian chờ
+    await until(() => chats(b.msgs).length === 2);
+    expect(chats(b.msgs)).toEqual(["Mua đi mua đi", "Tin khác"]);
+  });
+
+  it("mỗi người có thời gian chờ riêng", async () => {
+    const a = await join({ x: 0, z: 0 });
+    const b = await join({ x: 1, z: 0 });
+    await until(() => a.me() && b.me());
+    a.room.send("chat", "từ a");
+    b.room.send("chat", "từ b");
+    await until(() => chats(a.msgs).length === 2 && chats(b.msgs).length === 2);
+    expect(last(a.msgs, "chatDenied")).toBeUndefined();
+    expect(last(b.msgs, "chatDenied")).toBeUndefined();
+  });
+});
+
+describe("MarketRoom: khóa tài khoản", () => {
+  it("kickUser ngắt ngay mọi phiên của người đó (mã JOIN_AUTH_REJECTED), người khác vẫn ở lại", async () => {
+    const g = await join();
+    const s = await join({ token: "tok2" });
+    await until(() => g.room.state?.online === 2 && s.me());
+    expect(kickUser("u2")).toBe(1);
+    await until(() => s.left() !== null);
+    expect(s.left()).toBe(JOIN_AUTH_REJECTED);
+    await until(() => g.room.state.online === 1);
+    expect(g.left()).toBeNull();
+    expect(kickUser("không-có-ai")).toBe(0);
   });
 });

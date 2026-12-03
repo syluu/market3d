@@ -41,7 +41,11 @@
 
   <div class="cz hidden" id="customizer"></div>
 
-  <div class="where"><small>Bạn đang ở</small><b id="where">Đầu dãy</b></div>
+  <div class="where">
+    <div class="where-text"><small>Bạn đang ở</small><b id="where">Đầu dãy</b></div>
+    <button type="button" class="where-btn" id="stallDirBtn" title="Danh sách sạp: tìm sạp, xem menu, đi tới">🔎 Sạp</button>
+    <button type="button" class="where-btn help-btn" id="helpBtn" title="Hướng dẫn" aria-label="Hướng dẫn">?</button>
+  </div>
   <button type="button" class="seat-btn hidden" id="seatBtn">Ngồi vào sạp (E)</button>
   <button type="button" class="music-hint hidden" id="musicHint">🎵 Bấm để nghe nhạc sân khấu</button>
 
@@ -55,7 +59,7 @@
   <!-- Cột góc trên bên phải: bảng Độ mượt, box thông báo (announce.ts), bảng đấu giá (auction/board.ts) xếp chồng. -->
   <div class="right-col" id="rightCol">
   <aside class="perf" id="perf">
-    <div class="perf-head">Độ mượt <button id="perfToggle" type="button" aria-label="Thu gọn">–</button></div>
+    <div class="perf-head"><span>Độ mượt</span><span class="perf-mini" id="perfMini"></span><button id="perfToggle" type="button" aria-label="Thu gọn" aria-controls="perfBody">–</button></div>
     <dl id="perfBody">
       <dt>FPS</dt><dd id="pFps">-</dd>
       <dt>Frame p95</dt><dd id="pFrame">-</dd>
@@ -78,7 +82,7 @@
   </form>
   <div class="chatlog" id="chatLog"></div>
 
-  <div class="hint" id="hint">WASD / mũi tên: đi · Chạm/nhấp mặt đất: đi tới · Kéo: xoay camera · Cuộn chuột: zoom · Bấm bảng MENU / món trên quầy: xem hàng · E: ngồi/đứng ở sạp của bạn · 1–9, 0, -, =: động tác · P: chụp ảnh</div>
+  <div class="hint" id="hint" title="Bấm nút ? (góc trên bên trái) để xem đầy đủ hướng dẫn">WASD / mũi tên: đi · Chạm/nhấp mặt đất: đi tới · Kéo: xoay camera · Cuộn chuột: zoom · Bấm bảng MENU / món trên quầy: xem hàng · E: ngồi/đứng ở sạp của bạn · 1–9, 0, -, =: động tác · P: chụp ảnh</div>
 
   <div class="join" id="join">
     <form id="joinForm" class="join-card" autocomplete="off">

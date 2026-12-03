@@ -1,6 +1,6 @@
 import type { Sql } from "../db/index.ts";
 import {
-  CANCEL_REASON_MAX, PAY_STATUSES, reserveProblem, type AdminBidView, type AdminLot, type LotInput, type PayStatus,
+  CANCEL_REASON_MAX, PAY_STATUSES, VOID_REASON_MAX, payCode, reserveProblem, type AdminBidView, type AdminLot, type LotInput, type PayStatus,
 } from "../../shared/auction.ts";
 import { ConflictError, NotFoundError } from "../admin/errors.ts";
 import { ValidationError } from "../validate.ts";
@@ -118,11 +118,75 @@ export async function cancelLot(sql: Sql, id: number, reason: string, nowMs = Da
   return { lot: await adminView(sql, id), wasLive };
 }
 
-/** Đấu lại: bản sao ở nháp của món đã kết thúc không bán được / đã hủy (giữ món cũ để tra cứu). */
+/** Lý do hủy kết quả: bắt buộc (ghi lại để tra cứu, người chơi không thấy). */
+export function parseVoidReason(body: unknown): string {
+  const raw = body && typeof body === "object" ? (body as { reason?: unknown }).reason : undefined;
+  if (typeof raw !== "string") throw new ValidationError("Cần nhập lý do hủy kết quả");
+  const r = raw.normalize("NFC").replace(/\s+/g, " ").trim();
+  if (!r) throw new ValidationError("Cần nhập lý do hủy kết quả");
+  if ([...r].length > VOID_REASON_MAX) throw new ValidationError(`Lý do tối đa ${VOID_REASON_MAX} ký tự`);
+  return r;
+}
+
+/**
+ * Hủy kết quả (người thắng không thanh toán): món đã bán, chưa thanh toán / mới báo đã chuyển → result = 'void', bỏ người thắng
+ * và trạng thái thanh toán (món biến khỏi giỏ của họ), ghi lý do. Sau đó admin "Đấu lại" hoặc "Mời người giá cao thứ hai".
+ * Món đã thanh toán / đã giao không hủy được (đổi thanh toán về "Chưa thanh toán" trước nếu đó là nhầm lẫn).
+ * Trả về món sau khi hủy và người thắng vừa bị hủy (để báo cho họ).
+ */
+export async function voidResult(
+  sql: Sql, id: number, reason: string, actor: string, nowMs = Date.now(),
+): Promise<{ lot: AdminLot; userId: string; title: string }> {
+  const now = new Date(nowMs);
+  const r = await sql.begin(async (tx) => {
+    const [cur] = await tx<{ status: string; result: string | null; winner_id: string | null; pay_status: string | null; title: string }[]>`
+      select status, result, winner_id, pay_status, title from auction_lots where id = ${id} for update`;
+    if (!cur) throw new NotFoundError("Không có món đấu giá này");
+    if (cur.status !== "ended" || cur.result !== "sold" || !cur.winner_id) throw new ConflictError("Chỉ hủy kết quả được món đã có người thắng");
+    if (cur.pay_status === "paid" || cur.pay_status === "delivered") {
+      throw new ConflictError("Món đã thanh toán, không hủy kết quả được (nếu nhầm, đổi thanh toán về \"Chưa thanh toán\" trước)");
+    }
+    await tx`
+      update auction_lots set result = 'void', winner_id = null, final_price = null, pay_status = null, pay_code = null,
+        claimed_at = null, paid_at = null, delivered_at = null, pay_updated_by = ${actor},
+        void_reason = ${reason}, voided_at = ${now}, voided_by = ${actor},
+        void_user_ids = array_append(void_user_ids, ${cur.winner_id}::uuid), updated_at = ${now}
+      where id = ${id}`;
+    return { userId: cur.winner_id, title: cur.title };
+  });
+  return { lot: await adminView(sql, id), ...r };
+}
+
+/**
+ * Mời người trả giá cao nhất còn lại (không tính những người thắng đã bị hủy của món này, tài khoản bị khóa) mua với giá
+ * cao nhất họ đã trả: món đã hủy kết quả → sold lại với người thắng mới, chưa thanh toán, cùng mã chuyển khoản DG<id>.
+ */
+export async function offerRunnerUp(sql: Sql, id: number, actor: string, nowMs = Date.now()): Promise<{ lot: AdminLot; userId: string }> {
+  const now = new Date(nowMs);
+  const userId = await sql.begin(async (tx) => {
+    const [cur] = await tx<{ result: string | null; void_user_ids: string[] }[]>`
+      select result, void_user_ids from auction_lots where id = ${id} for update`;
+    if (!cur) throw new NotFoundError("Không có món đấu giá này");
+    if (cur.result !== "void") throw new ConflictError("Chỉ mời được người giá cao kế tiếp sau khi đã hủy kết quả");
+    const [b] = await tx<{ user_id: string; amount: number }[]>`
+      select b.user_id, b.amount from auction_bids b join users u on u.id = b.user_id
+      where b.lot_id = ${id} and not (b.user_id = any(${cur.void_user_ids}::uuid[])) and not u.disabled
+      order by b.amount desc, b.id asc limit 1`;
+    if (!b) throw new ConflictError("Không còn người trả giá nào khác để mời");
+    await tx`
+      update auction_lots set result = 'sold', winner_id = ${b.user_id}, final_price = ${b.amount}, pay_status = 'unpaid',
+        pay_code = ${payCode(id)}, claimed_at = null, paid_at = null, delivered_at = null, pay_updated_by = ${actor}, updated_at = ${now}
+      where id = ${id}`;
+    return b.user_id;
+  });
+  return { lot: await adminView(sql, id), userId };
+}
+
+/** Đấu lại: bản sao ở nháp của món đã kết thúc không bán được / bị hủy kết quả / đã hủy (giữ món cũ để tra cứu). */
 export async function relistLot(sql: Sql, id: number, actor: string): Promise<AdminLot> {
   const r = await mustGet(sql, id);
   if (!(r.status === "cancelled" || (r.status === "ended" && r.result !== "sold"))) {
-    throw new ConflictError("Chỉ đấu lại được món đã hủy hoặc không bán được");
+    throw new ConflictError("Chỉ đấu lại được món đã hủy, không bán được hoặc đã hủy kết quả");
   }
   const [n] = await sql<{ id: number }[]>`
     insert into auction_lots (title, description, images, start_price, step, reserve_price, duration_sec,

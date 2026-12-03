@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { errMsg, html, val } from "./html.ts";
 import { api } from "../api.ts";
 import { ImageField } from "./imageField.ts";
@@ -10,6 +10,7 @@ import {
 import { BANKS, bankName, type PaymentInfo } from "../../../shared/orders.ts";
 import { CHAIN_GAP_SEC, RESULT_SEC } from "../../../shared/auction.ts";
 import { WebhookCard } from "../orders/webhookCard.ts";
+import { fetchSettings, saveSettings, type SettingVersions } from "./settingsApi.ts";
 
 type Settings = { settings: MarketSettings };
 const getSettings = async () => (await api<Settings>("/api/admin/settings")).settings;
@@ -70,6 +71,7 @@ function AuctionCard() {
   const [resultSec, setResultSec] = useState<number>(RESULT_SEC.default);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const ver = useRef<SettingVersions>({});
   const apply = (s: MarketSettings) => {
     setSaved(s.auctionPayment);
     if (s.auctionPayment) setPay(s.auctionPayment);
@@ -77,14 +79,15 @@ function AuctionCard() {
     setResultSec(s.auctionResultSec);
   };
   useEffect(() => {
-    api<{ settings: MarketSettings }>("/api/admin/settings").then((r) => apply(r.settings), (e) => setMsg({ text: errMsg(e), ok: false }));
+    fetchSettings().then((r) => { apply(r.settings); ver.current = r.versions; }, (e) => setMsg({ text: errMsg(e), ok: false }));
   }, []);
   if (saved === undefined || !chain) return html`<div class="card"><h3>Đấu giá</h3><p class=${msg ? "err" : "muted"}>${msg?.text ?? "Đang tải…"}</p></div>`;
 
   const put = async (body: Partial<MarketSettings>) => {
     setBusy(true);
     try {
-      const r = await api<{ settings: MarketSettings }>("/api/admin/settings", { method: "PUT", body: JSON.stringify(body) });
+      const r = await saveSettings(body, ver.current);
+      ver.current = r.versions;
       apply(r.settings);
       setMsg({ text: "Đã lưu lúc " + new Date().toLocaleTimeString("vi-VN"), ok: true });
     } catch (err) { setMsg({ text: errMsg(err), ok: false }); }
@@ -135,8 +138,9 @@ function MarketCard() {
   const [form, setForm] = useState<MarketSettings | null>(null);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const ver = useRef<SettingVersions>({});
   useEffect(() => {
-    api<{ settings: MarketSettings }>("/api/admin/settings").then((r) => setForm(r.settings), (e) => setMsg({ text: errMsg(e), ok: false }));
+    fetchSettings().then((r) => { setForm(r.settings); ver.current = r.versions; }, (e) => setMsg({ text: errMsg(e), ok: false }));
   }, []);
   if (!form) return html`<div class="card"><h3>Cổng chào</h3><p class=${msg ? "err" : "muted"}>${msg?.text ?? "Đang tải…"}</p></div>`;
 
@@ -146,7 +150,8 @@ function MarketCard() {
     try {
       // Chỉ gửi phần cổng: các thẻ khác (sân khấu, nhân vật…) lưu riêng, không bị ghi đè bằng giá trị cũ.
       const body = { gateTheme: form.gateTheme, gateTitle: form.gateTitle };
-      const r = await api<{ settings: MarketSettings }>("/api/admin/settings", { method: "PUT", body: JSON.stringify(body) });
+      const r = await saveSettings(body, ver.current);
+      ver.current = r.versions;
       setForm(r.settings);
       setMsg({ text: "Đã lưu lúc " + new Date().toLocaleTimeString("vi-VN") + " — người trong chợ thấy sau khoảng 1 giây", ok: true });
     } catch (err) { setMsg({ text: errMsg(err), ok: false }); }
@@ -182,15 +187,17 @@ function useSettingForm<K extends "donation">(key: K) {
   const [form, setForm] = useState<MarketSettings[K] | null>(null);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const ver = useRef<SettingVersions>({});
   useEffect(() => {
-    api<{ settings: MarketSettings }>("/api/admin/settings").then((r) => setForm(r.settings[key]), (e) => setMsg({ text: errMsg(e), ok: false }));
+    fetchSettings().then((r) => { setForm(r.settings[key]); ver.current = r.versions; }, (e) => setMsg({ text: errMsg(e), ok: false }));
   }, []);
   const edit = (p: Partial<MarketSettings[K]>) => { setForm((f) => f && { ...f, ...p }); setMsg(null); };
   const save = async (e: Event) => {
     e.preventDefault();
     setBusy(true);
     try {
-      const r = await api<{ settings: MarketSettings }>("/api/admin/settings", { method: "PUT", body: JSON.stringify({ [key]: form }) });
+      const r = await saveSettings({ [key]: form } as Partial<MarketSettings>, ver.current);
+      ver.current = r.versions;
       setForm(r.settings[key]);
       setMsg({ text: "Đã lưu lúc " + new Date().toLocaleTimeString("vi-VN") + " — người trong chợ thấy sau khoảng 1 giây", ok: true });
     } catch (err) { setMsg({ text: errMsg(err), ok: false }); }
@@ -269,9 +276,13 @@ function LookCard() {
   const [form, setForm] = useState<{ avatarStyle: AvatarStyle; effects: Effects; showPerf: boolean; nameTagBox: boolean } | null>(null);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const ver = useRef<SettingVersions>({});
   useEffect(() => {
-    api<{ settings: MarketSettings }>("/api/admin/settings").then(
-      (r) => setForm({ avatarStyle: r.settings.avatarStyle, effects: r.settings.effects, showPerf: r.settings.showPerf, nameTagBox: r.settings.nameTagBox }),
+    fetchSettings().then(
+      (r) => {
+        ver.current = r.versions;
+        setForm({ avatarStyle: r.settings.avatarStyle, effects: r.settings.effects, showPerf: r.settings.showPerf, nameTagBox: r.settings.nameTagBox });
+      },
       (e) => setMsg({ text: errMsg(e), ok: false }),
     );
   }, []);
@@ -281,7 +292,8 @@ function LookCard() {
     e.preventDefault();
     setBusy(true);
     try {
-      const r = await api<{ settings: MarketSettings }>("/api/admin/settings", { method: "PUT", body: JSON.stringify(form) });
+      const r = await saveSettings(form, ver.current);
+      ver.current = r.versions;
       setForm({ avatarStyle: r.settings.avatarStyle, effects: r.settings.effects, showPerf: r.settings.showPerf, nameTagBox: r.settings.nameTagBox });
       setMsg({ text: "Đã lưu lúc " + new Date().toLocaleTimeString("vi-VN") + " — người trong chợ thấy sau khoảng 1 giây", ok: true });
     } catch (err) { setMsg({ text: errMsg(err), ok: false }); }

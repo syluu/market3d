@@ -1,13 +1,13 @@
 import express, { type Application, type Request, type Router } from "express";
-import type { Auth, AuthedRequest } from "../auth.ts";
+import { bidDeniedMessage, canBid, type Auth, type AuthedRequest } from "../auth.ts";
 import type { Sql } from "../db/index.ts";
 import { parseId, ValidationError } from "../validate.ts";
 import { loadSettings } from "../settings.ts";
 import { RateLimiter, rateLimit } from "../rateLimit.ts";
 import { handle } from "./handle.ts";
-import { notifyChat, publicOrigin, type FetchFn } from "../notify/chat.ts";
+import { chatLink, notifyChat, plain, publicOrigin, type FetchFn } from "../notify/chat.ts";
 import {
-  claimDonation, createDonation, decideDonation, listAdmin, listMine, loadBoard, parseDonationInput, parseRejectReason,
+  cancelDonation, claimDonation, createDonation, decideDonation, listAdmin, listMine, loadBoard, parseDonationInput, parseRejectReason,
 } from "../donations/donations.ts";
 import { DONATION_FILTERS, type DonationBoard, type DonationFilter, type DonationMsg, type DonationView } from "../../shared/donations.ts";
 import { formatVnd } from "../../shared/notify.ts";
@@ -39,8 +39,8 @@ function cachedBoard(sql: Sql): Promise<DonationBoard> {
 function donationText(v: DonationView, email: string, origin: string): string {
   return [
     `♥ *Ủng hộ ${v.code} cần kiểm tra chuyển khoản*`,
-    `${v.anonymous ? `${v.name} (${email}) — muốn *ẩn danh* trên bảng vinh danh` : `*${v.name}* (${email})`} báo đã chuyển *${formatVnd(v.amount)}* (nội dung: ${v.code}).`,
-    `Kiểm tra tài khoản quỹ rồi xác nhận ở tab Ủng hộ: <${origin}/admin/|Quản trị chợ>`,
+    `${v.anonymous ? `${plain(v.name)} (${email}) — muốn *ẩn danh* trên bảng vinh danh` : `*${plain(v.name)}* (${email})`} báo đã chuyển *${formatVnd(v.amount)}* (nội dung: ${v.code}).`,
+    `Kiểm tra tài khoản quỹ rồi xác nhận ở tab Ủng hộ: ${chatLink(origin, "/admin/", "Quản trị chợ")}`,
   ].join("\n");
 }
 
@@ -55,6 +55,7 @@ export function donationApiRoutes(app: Application, d: DonationDeps) {
   r.use(d.auth.required, express.json({ limit: "4kb" }));
   const createLimit = rateLimit(d.limits?.create ?? new RateLimiter(10));
   r.post("/", createLimit, handle(async (req, res) => {
+    if (!canBid(userOf(req).email)) { res.status(403).json({ error: bidDeniedMessage() }); return; }
     const s = await loadSettings(d.sql);
     if (!s.donation.enabled) throw new ValidationError("Hòm công đức đang tắt");
     res.status(201).json(await createDonation(d.sql, userOf(req), parseDonationInput(req.body), s.donation.payment));
@@ -68,6 +69,10 @@ export function donationApiRoutes(app: Application, d: DonationDeps) {
     const { view, changed } = await claimDonation(d.sql, userOf(req).id, idOf(req), s.donation.payment);
     if (changed) notifyChat(s.donationWebhook, donationText(view, userOf(req).email, publicOrigin(req)), d.fetch);
     res.json(view);
+  }));
+  // Tự hủy mã chưa chuyển (nhả chỗ trong giới hạn 3 lượt đang mở). Mã chờ quá 48 giờ cũng tự hủy (khi đọc / tạo).
+  r.post("/:id/cancel", handle(async (req, res) => {
+    res.json(await cancelDonation(d.sql, userOf(req).id, idOf(req), (await loadSettings(d.sql)).donation.payment));
   }));
   app.use("/api/donations", r);
 }

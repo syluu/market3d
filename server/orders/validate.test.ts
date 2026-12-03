@@ -74,9 +74,9 @@ describe("parseListQuery", () => {
   it("mặc định đơn đang mở; stallId chỉ khi được phép", () => {
     expect(parseListQuery({}, true)).toEqual({ statuses: ["pending", "claimed"] });
     expect(parseListQuery({ status: "all", stallId: "4", q: "  m3d " }, true)).toEqual({ statuses: null, stallId: 4, q: "m3d" });
-    expect(parseListQuery({ stallId: "4" }, false)).toEqual({ statuses: ["pending", "claimed"] });
+    expect(parseListQuery({ stallId: "4" }, false)).toEqual({ statuses: ["pending", "claimed"], currentSeller: true });
     expect(parseListQuery({ status: "paid", from: "2026-11-01", to: "2026-11-02" }, false))
-      .toEqual({ statuses: ["paid"], range: { from: "2026-11-01", to: "2026-11-02" } });
+      .toEqual({ statuses: ["paid"], range: { from: "2026-11-01", to: "2026-11-02" }, currentSeller: true });
   });
   it("status lạ → lỗi (kể cả thuộc tính của Object.prototype)", () => {
     expect(() => parseListQuery({ status: "toString" }, true)).toThrow(/status/);

@@ -11,7 +11,9 @@ import { PUBLIC_BUCKET } from "../imageStore.ts";
 import { RateLimiter } from "../rateLimit.ts";
 import { AuctionHub } from "../auctions/hub.ts";
 import { thumbPath } from "../../shared/seller.ts";
-import type { AuctionMessage } from "../../shared/auction.ts";
+import { BID_GRACE_MS, type AuctionMessage } from "../../shared/auction.ts";
+import type { UserNotice } from "../../shared/userNotice.ts";
+import { onUserNotice } from "../world.ts";
 import { createTestDb, type TestDb } from "../test/db.ts";
 import { createTestSigner, TEST_ISSUER } from "../test/jwt.ts";
 import { MemoryImageStore } from "../test/imageStore.ts";
@@ -25,6 +27,9 @@ const PAY = { bank: "970436", account: "0011001234567", name: "Công ty A" };
 let db: TestDb, catalog: CatalogStore, hub: AuctionHub, store: MemoryImageStore, server: Server, base = "";
 let t = Date.parse("2026-12-01T13:00:00Z");
 const msgs: AuctionMessage[] = [];
+/** Tin riêng room gửi cho từng tài khoản (world.userNotice). */
+const notices: { userId: string; m: UserNotice }[] = [];
+onUserNotice((userId, m) => { notices.push({ userId, m }); });
 /** Google Chat giả: ghi lại tin đã gửi, trả status đặt sẵn. */
 const chat = { sent: [] as { url: string; text: string }[], status: 200 };
 const fakeFetch = async (url: string, init: RequestInit) => {
@@ -45,7 +50,7 @@ beforeAll(async () => {
   await catalog.start();
   store = new MemoryImageStore();
   const now = () => t;
-  hub = new AuctionHub({ sql: db.sql, now, publish: (m) => msgs.push(m) });
+  hub = new AuctionHub({ sql: db.sql, now, publish: (m) => msgs.push(m), fetch: fakeFetch });
   const app = express();
   adminApiRoutes(app, {
     auth, sql: db.sql, catalog, images: store, auctionHub: hub, stats: async () => ({ online: 0, visibleAvg: 0 }),
@@ -61,7 +66,10 @@ beforeAll(async () => {
   H.binh = { ...H.none, Authorization: "Bearer " + await signer.token(BINH, "binh@x.vn") };
 });
 afterAll(async () => { server.close(); catalog.stop(); await db.drop(); });
-beforeEach(async () => { await db.sql`delete from auction_lots`; msgs.length = 0; chat.sent.length = 0; chat.status = 200; });
+beforeEach(async () => {
+  await hub.idle();
+  await db.sql`delete from auction_lots`; msgs.length = 0; notices.length = 0; chat.sent.length = 0; chat.status = 200;
+});
 
 const LOT = { title: "Loa bluetooth", description: "Mới 100%", startPrice: 200_000, step: 10_000, reservePrice: 250_000, durationSec: 120 };
 async function startLot() {
@@ -97,6 +105,7 @@ describe("trả giá qua API", () => {
     const id = await startLot();
     const ok = await json(await call("an", "POST", `/api/auctions/${id}/bids`, { amount: 200_000 }));
     expect(ok.status).toBe(201);
+    await hub.idle(); // trả lời 201 trước, phát trạng thái chạy nền
     expect(msgs.at(-1)).toMatchObject({ event: { type: "bid", lotId: id, name: "an", amount: 200_000 }, state: { live: { currentPrice: 200_000 } } });
     const low = await json(await call("binh", "POST", `/api/auctions/${id}/bids`, { amount: 205_000 }));
     expect(low).toMatchObject({ status: 409, body: { error: expect.stringContaining("210.000") } });
@@ -117,7 +126,7 @@ describe("thắng → giỏ → báo chuyển khoản → admin xác nhận", ()
     await call("admin", "PUT", "/api/admin/settings", { auctionPayment: PAY });
     const id = await startLot();
     await call("an", "POST", `/api/auctions/${id}/bids`, { amount: 260_000 });
-    t += 120_000;
+    t += 120_000 + BID_GRACE_MS;
     await hub.tick();
     expect(msgs.at(-1)).toMatchObject({ event: { type: "end", lotId: id }, state: { lastResult: { result: "sold", winner: { id: AN } } } });
     expect((await json(await call("binh", "GET", "/api/auctions/won"))).body.lots).toEqual([]);
@@ -129,6 +138,8 @@ describe("thắng → giỏ → báo chuyển khoản → admin xác nhận", ()
     expect((await json(await call("an", "POST", `/api/auctions/${id}/claim`))).body.payStatus).toBe("claimed");
     const paid = await json(await call("admin", "PUT", `/api/admin/auctions/${id}/pay`, { status: "paid" }));
     expect(paid.body).toMatchObject({ payStatus: "paid", winnerEmail: "an@x.vn" });
+    // Người thắng nhận tin riêng (popup) khi admin đổi thanh toán.
+    expect(notices.at(-1)).toEqual({ userId: AN, m: { kind: "auction", lotId: id, title: "Loa bluetooth", event: "pay", payStatus: "paid", amount: 260_000 } });
     expect((await call("admin", "PUT", `/api/admin/auctions/${id}/pay`, { status: "lost" })).status).toBe(400);
     const bids = await json(await call("admin", "GET", `/api/admin/auctions/${id}/bids`));
     expect(bids.body.bids).toEqual([expect.objectContaining({ email: "an@x.vn", amount: 260_000 })]);
@@ -138,15 +149,20 @@ describe("thắng → giỏ → báo chuyển khoản → admin xác nhận", ()
     await call("admin", "PUT", "/api/admin/settings", { auctionPayment: PAY, auctionWebhook: HOOK });
     const id = await startLot();
     await call("an", "POST", `/api/auctions/${id}/bids`, { amount: 260_000 });
-    t += 120_000;
+    t += 120_000 + BID_GRACE_MS;
     await hub.tick();
+    // Chốt có người thắng → một tin "đã chốt" cho admin.
+    await vi.waitFor(() => expect(chat.sent).toHaveLength(1));
+    expect(chat.sent[0].text).toContain("đã chốt");
+    expect(chat.sent[0].text).toContain("an@x.vn");
     await call("an", "POST", `/api/auctions/${id}/claim`);
     await call("an", "POST", `/api/auctions/${id}/claim`); // bấm lại: không gửi lần nữa
-    await vi.waitFor(() => expect(chat.sent).toHaveLength(1));
-    expect(chat.sent[0].url).toBe(HOOK);
-    expect(chat.sent[0].text).toContain(`DG${id}`);
-    expect(chat.sent[0].text).toContain("260.000đ");
-    expect(chat.sent[0].text).toContain("Loa bluetooth");
+    await vi.waitFor(() => expect(chat.sent).toHaveLength(2));
+    expect(chat.sent[1].url).toBe(HOOK);
+    expect(chat.sent[1].text).toContain("cần kiểm tra chuyển khoản");
+    expect(chat.sent[1].text).toContain(`DG${id}`);
+    expect(chat.sent[1].text).toContain("260.000đ");
+    expect(chat.sent[1].text).toContain("Loa bluetooth");
   });
 
   it("webhook đấu giá: kiểm tra link, gửi thử, chỉ admin", async () => {
@@ -180,6 +196,28 @@ describe("thắng → giỏ → báo chuyển khoản → admin xác nhận", ()
     expect(cleared.status).toBe(200);
     expect(cleared.body.settings).toMatchObject({ auctionPayment: null, auctionWebhook: null, auctionResultSec: 30 });
     expect(s).not.toHaveProperty("auctionChain");
+  });
+});
+
+describe("người thắng không thanh toán", () => {
+  it("hủy kết quả (bắt buộc lý do) → báo người thắng; mời người giá cao kế tiếp → họ thấy món trong giỏ; chỉ admin", async () => {
+    const id = await startLot();
+    // Bình đã hết lượt trả trong 10 giây ở test giới hạn tốc độ → người trả thứ hai là admin.
+    expect((await call("admin", "POST", `/api/auctions/${id}/bids`, { amount: 250_000 })).status).toBe(201);
+    await call("an", "POST", `/api/auctions/${id}/bids`, { amount: 260_000 });
+    t += 120_000 + BID_GRACE_MS;
+    await hub.tick();
+    expect((await call("an", "POST", `/api/admin/auctions/${id}/void`, { reason: "x" })).status).toBe(403);
+    expect((await call("admin", "POST", `/api/admin/auctions/${id}/void`, { reason: " " })).status).toBe(400);
+    const v = await json(await call("admin", "POST", `/api/admin/auctions/${id}/void`, { reason: "Quá hạn 3 ngày" }));
+    expect(v).toMatchObject({ status: 200, body: { result: "void", winner: null, voidReason: "Quá hạn 3 ngày", voidCount: 1 } });
+    expect(notices.at(-1)).toMatchObject({ userId: AN, m: { kind: "auction", lotId: id, event: "void" } });
+    expect((await json(await call("an", "GET", "/api/auctions/won"))).body.lots).toEqual([]);
+    const o = await json(await call("admin", "POST", `/api/admin/auctions/${id}/offer`));
+    expect(o).toMatchObject({ status: 200, body: { result: "sold", winner: { id: ADMIN }, finalPrice: 250_000, payStatus: "unpaid" } });
+    expect(notices.at(-1)).toMatchObject({ userId: ADMIN, m: { event: "offer", amount: 250_000, payStatus: "unpaid" } });
+    expect((await json(await call("admin", "GET", "/api/auctions/won"))).body.lots[0]).toMatchObject({ lot: { id }, payStatus: "unpaid" });
+    expect((await call("admin", "POST", `/api/admin/auctions/${id}/relist`)).status).toBe(409); // đang có người thắng
   });
 });
 

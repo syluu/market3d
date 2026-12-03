@@ -59,10 +59,10 @@ export const sellerApi = {
 
 export const adminStatsApi = (r: StatsRange) => api<AdminStats>(`/api/admin/stats?${qs(r)}`);
 
-/** Tải CSV (cần header Authorization nên không dùng được thẻ <a href> trực tiếp). */
-export async function downloadOrdersCsv(q: OrderQuery): Promise<void> {
+/** Tải CSV (cần header Authorization nên không dùng được thẻ <a href> trực tiếp). Người bán: chỉ đơn của sạp mình. */
+export async function downloadOrdersCsv(q: OrderQuery, base: "/api/admin" | "/api/seller" = "/api/admin"): Promise<void> {
   const token = await accessToken();
-  const res = await fetch(`/api/admin/orders.csv?${qs(q)}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const res = await fetch(`${base}/orders.csv?${qs(q)}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
   if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({}))).error ?? `HTTP ${res.status}`);
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement("a");

@@ -17,7 +17,7 @@ const STATUS_TEXT: Record<WonLot["payStatus"], string> = {
 export function openAuctionPayment(lotId: number) {
   const w = wonLots().find((x) => x.lot.id === lotId);
   if (!w) return;
-  const m = openModal(`Đấu giá · ${w.lot.title}`);
+  const m = openModal(`Đấu giá · ${w.lot.title}`, { closeOnBackdrop: false });
   const status = h("p", { class: "pay-status" });
   const err = h("p", { class: "err" });
   const actions = h("div", { class: "pay-actions" });

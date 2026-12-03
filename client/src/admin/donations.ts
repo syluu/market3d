@@ -39,6 +39,8 @@ export function DonationsTab() {
 
   const act = async (d: AdminDonation, action: "confirm" | "reject") => {
     let reason = "";
+    // Xác nhận là lên bảng vinh danh và cả chợ thấy lời cảm ơn → hỏi lại như "Đã nhận tiền" của đơn hàng.
+    if (action === "confirm" && !confirm(`Bạn đã thấy ${formatVnd(d.amount)} với nội dung ${d.code} trong app ngân hàng?`)) return;
     if (action === "reject") {
       const r = prompt(`Từ chối lượt ${d.code} (${formatVnd(d.amount)})? Lý do (người ủng hộ sẽ thấy):`, d.status === "confirmed" ? "Xác nhận nhầm" : "Không thấy tiền về");
       if (r === null) return;
@@ -68,7 +70,7 @@ export function DonationsTab() {
     </div>
     ${err && html`<p class="err">${err}</p>`}
     ${!rows ? html`<p class="muted">Đang tải…</p>` : !rows.length ? html`<p class="muted">Không có lượt ủng hộ nào.</p>` : html`
-      <table>
+      <div class="table-wrap"><table>
         <thead><tr><th>Mã</th><th>Người ủng hộ</th><th>Số tiền</th><th>Trạng thái</th><th></th></tr></thead>
         <tbody>${rows.map((d) => html`<tr key=${d.id} class=${d.status === "claimed" ? "claimed" : ""}>
           <td><b>${d.code}</b><br /><small class="muted">${when(d.claimedAt ?? d.createdAt)}</small></td>
@@ -80,7 +82,7 @@ export function DonationsTab() {
             ${d.status !== "rejected" && html`<button class="danger" disabled=${busy === d.id} onClick=${() => { void act(d, "reject"); }}>Từ chối</button>`}
           </td>
         </tr>`)}</tbody>
-      </table>`}
+      </table></div>`}
     <p class="muted"><small>Mở app ngân hàng của quỹ, tìm giao dịch có nội dung là <b>mã UH…</b> và đúng số tiền rồi bấm "Xác nhận":
       tên người ủng hộ (hoặc "Người ẩn danh") lên bảng vinh danh và cả chợ thấy lời cảm ơn. Dòng nền vàng là người đã báo chuyển khoản.
       Người quên bấm "Tôi đã chuyển khoản" vẫn xác nhận được.</small></p>`;

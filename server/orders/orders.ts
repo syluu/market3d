@@ -116,7 +116,8 @@ async function insertOrder(tx: Tx, buyerId: string, input: OrderInput, code: str
   }
 
   const [stall] = await tx<{ seller_id: string | null; pay_bank: string | null; pay_account: string | null; pay_name: string | null }[]>`
-    select seller_id, pay_bank, pay_account, pay_name from stalls where id = ${input.stallId} and deleted_at is null`;
+    select seller_id, pay_bank, pay_account, pay_name from stalls where id = ${input.stallId} and deleted_at is null
+    for share`; // admin đổi người bán / gỡ sạp (khóa dòng sạp) chờ đơn này xong mới đếm đơn chưa xong, và ngược lại
   if (!stall) throw new NotFoundError("Không có sạp");
   if (stall.seller_id === buyerId) throw new ValidationError("Không thể mua hàng của sạp mình");
   if (!stall.seller_id || !stall.pay_bank || !stall.pay_account || !stall.pay_name) {

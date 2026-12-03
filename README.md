@@ -101,7 +101,7 @@ Bản cũ (15 Hz, không AOI) với 200 bot: 200/200 vào được, RTT p95 ~37 
 
 ## Deploy lên server riêng (Docker: Postgres + MinIO)
 
-Xem [`docs/deploy-docker.md`](docs/deploy-docker.md): `deploy/docker-compose.yml` chạy app, Postgres 16, MinIO (ảnh, nhạc), nginx (một cổng cho trang, WebSocket và kho file) và job sao lưu DB hằng ngày. Đăng nhập Google vẫn qua Supabase Auth. Server chọn kho file theo biến môi trường: đủ `S3_ENDPOINT`, `S3_PUBLIC_URL`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` thì dùng S3/MinIO, không thì dùng Supabase Storage như trên Render.
+Xem [`docs/deploy-docker.md`](docs/deploy-docker.md): `deploy/docker-compose.yml` chạy app, Postgres 16, MinIO (ảnh, nhạc), nginx (một cổng cho trang, WebSocket và kho file) và job sao lưu hằng ngày (DB đã kiểm tra + ảnh MinIO, tùy chọn chép ra ngoài máy và báo lỗi qua Google Chat). Đăng nhập Google vẫn qua Supabase Auth. Server chọn kho file theo biến môi trường: đủ `S3_ENDPOINT`, `S3_PUBLIC_URL`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` thì dùng S3/MinIO, không thì dùng Supabase Storage như trên Render.
 
 ## Deploy lên Render (Free)
 
@@ -121,6 +121,8 @@ Repo có sẵn `render.yaml`. Chỉ cần **một** web service: server Node v�
    ```bash
    npm run bots -- --url wss://<tên-service>.onrender.com --count 30 --duration 60
    ```
+
+**Giới hạn ai được vào (tùy chọn, cả Render lẫn Docker):** `ALLOWED_EMAIL_DOMAINS=smartosc.com` (cách nhau dấu phẩy) → chỉ email thuộc các tên miền này đăng nhập được chợ, `/seller`, `/admin`; người khác thấy "Chợ chỉ dành cho email @smartosc.com" (đúng một tên miền thì nút đăng nhập Google gợi ý luôn tài khoản công ty qua tham số `hd`). `BID_EMAIL_DOMAINS=smartosc.com` → chỉ các tên miền này được trả giá đấu giá và ủng hộ, người khác vẫn dạo và mua. Không đặt = mọi tài khoản Google như trước. `PUBLIC_URL` (vd. `https://cho3d.smartosc.com`) là địa chỉ dùng cho link trong tin Google Chat; khi chạy thật mà thiếu cả `PUBLIC_URL` lẫn `RENDER_EXTERNAL_URL` thì tin không kèm link (server không tin header Host). `DB_POOL_MAX` (mặc định 5) là số kết nối DB tối đa của server; giờ cao điểm đấu giá nên đặt 10–15 (không vượt giới hạn pooler của Supabase).
 
 **Không bao giờ đặt `ALLOW_GUESTS` trên Render** — biến này cho người không đăng nhập vào chợ, chỉ dùng khi chạy bot load test trên máy mình.
 
@@ -414,7 +416,7 @@ Người bán đăng nhập Google bằng đúng email mà admin đã gán cho s
 - Tồn kho mặc định là 0: người bán nhập "Còn bán được" ở tab Doanh thu.
 - **Thông báo cho người bán:**
   - **Trong chợ:** chủ sạp đang ở trong chợ nhận popup trên cùng giữa màn hình khi có đơn mới và khi người mua báo đã chuyển khoản (tin `order` của room, chỉ gửi cho tài khoản chủ sạp). Popup giữ tới khi bấm ×, vuốt ngang hoặc bấm vào; bấm vào thì mở ngăn kéo Quản lý sạp ở tab Đơn hàng (tab này tải lại ngay). Vừa vào chợ mà còn đơn đang mở thì hiện một popup tóm tắt.
-  - **Google Chat:** `/seller` → tab Thanh toán → "Thông báo qua Google Chat": dán link Incoming Webhook của Space (cần Google Workspace), bấm **Gửi thử** rồi **Lưu**. Khi người mua bấm "Tôi đã chuyển khoản", server gửi tin (mã đơn, số tiền, món, link Quản lý sạp) vào Space và **tag chủ sạp** (`<users/ID Google>`; ID lấy từ `user_metadata.provider_id` mỗi lần đăng nhập, lưu ở `users.google_id` — người bán cần đăng nhập chợ ít nhất một lần sau khi có tính năng này). Nút Gửi thử tag chính người bấm. Admin có thể tắt **"Cho người bán tự khai webhook"** (Cài đặt → Đơn hàng: thông báo qua Google Chat): khi đó mọi sạp gửi vào **webhook chung** admin khai (một Space cho tất cả người bán, tin vẫn tag đúng chủ sạp); tab Thanh toán của người bán chỉ còn dòng thông báo, webhook riêng đã khai được giữ lại. Chỉ nhận link `https://chat.googleapis.com/v1/spaces/…` (chặn SSRF); gửi lỗi chỉ ghi log, không ảnh hưởng người mua. Link trong tin lấy từ `PUBLIC_URL` → `RENDER_EXTERNAL_URL` → host của request.
+  - **Google Chat:** `/seller` → tab Thanh toán → "Thông báo qua Google Chat": dán link Incoming Webhook của Space (cần Google Workspace), bấm **Gửi thử** rồi **Lưu**. Khi người mua bấm "Tôi đã chuyển khoản", server gửi tin (mã đơn, số tiền, món, link Quản lý sạp) vào Space và **tag chủ sạp** (`<users/ID Google>`; ID lấy từ `user_metadata.provider_id` mỗi lần đăng nhập, lưu ở `users.google_id` — người bán cần đăng nhập chợ ít nhất một lần sau khi có tính năng này). Nút Gửi thử tag chính người bấm. Admin có thể tắt **"Cho người bán tự khai webhook"** (Cài đặt → Đơn hàng: thông báo qua Google Chat): khi đó mọi sạp gửi vào **webhook chung** admin khai (một Space cho tất cả người bán, tin vẫn tag đúng chủ sạp); tab Thanh toán của người bán chỉ còn dòng thông báo, webhook riêng đã khai được giữ lại. Chỉ nhận link `https://chat.googleapis.com/v1/spaces/…` (chặn SSRF); gửi lỗi chỉ ghi log, không ảnh hưởng người mua. Link trong tin lấy từ `PUBLIC_URL` → `RENDER_EXTERNAL_URL` (chạy thật mà thiếu cả hai thì tin không kèm link; chỉ lúc dev mới lấy host của request). Tên, ghi chú người dùng nhập được lọc bỏ cú pháp của Google Chat (`*`, `<link|chữ>`, `<users/all>`…) trước khi đưa vào tin.
 
 ### Đấu giá
 
@@ -443,7 +445,7 @@ shared/orders.ts       kiểu đơn hàng, trạng thái và giới hạn dùng 
 shared/vietqr.ts       tạo nội dung và mã VietQR (số tiền, mã đơn M3D…)
 shared/seat.ts         vị trí ghế người bán, chỗ đứng dậy, khoảng cách ngồi
 server/
-  env.ts               biến môi trường (DATABASE_URL, SUPABASE_URL, ADMIN_EMAILS…)
+  env.ts               biến môi trường (DATABASE_URL, SUPABASE_URL, ADMIN_EMAILS, ALLOWED_EMAIL_DOMAINS, BID_EMAIL_DOMAINS…)
   db/                  kết nối Postgres, migration SQL, seed sạp mẫu
   catalog.ts           đọc sạp/sản phẩm từ DB, cache trong RAM (ETag, tự thử lại)
   auth.ts              kiểm tra JWT Supabase (chỉ Google), tạo user, vai trò, nối người bán

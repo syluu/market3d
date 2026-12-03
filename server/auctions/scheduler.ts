@@ -20,15 +20,18 @@ export interface TickResult {
  *     + khoảng hiện kết quả).
  * Index auction_one_live bảo đảm không bao giờ có hai món live. Giả định một process server (như rate limit, presence).
  */
-export async function auctionTick(sql: Sql, cfg: TickConfig, nowMs: number): Promise<TickResult> {
+export async function auctionTick(sql: Sql, cfg: TickConfig, nowMs: number, graceMs = 0): Promise<TickResult> {
   const now = new Date(nowMs);
+  // Chỉ chốt khi đã quá giờ kết thúc graceMs: lượt trả server nhận trước giờ kết thúc (đang chờ đăng nhập / kết nối DB) vẫn
+  // kịp ghi. Giờ chốt (ended_at) vẫn là giờ kết thúc.
+  const dueAt = new Date(nowMs - Math.max(0, graceMs));
   const out: TickResult = { closed: [], started: [], nextAt: null };
 
   await sql.begin(async (tx) => {
     // Khóa dòng: lượt trả đang chạy (cũng khóa dòng này) xong trước; nếu nó cộng giờ thì điều kiện ends_at được xét lại.
     const due = await tx<{ id: number; ends_at: Date; bid_count: number; current_price: number | null; reserve_price: number | null; leader_id: string | null }[]>`
       select id, ends_at, bid_count, current_price, reserve_price, leader_id from auction_lots
-      where status = 'live' and ends_at <= ${now} for update`;
+      where status = 'live' and ends_at <= ${dueAt} for update`;
     for (const l of due) {
       const result = closeResult({ bidCount: l.bid_count, currentPrice: l.current_price, reservePrice: l.reserve_price });
       const sold = result === "sold";
@@ -48,7 +51,7 @@ export async function auctionTick(sql: Sql, cfg: TickConfig, nowMs: number): Pro
   });
 
   const [live] = await sql<{ ends_at: Date }[]>`select ends_at from auction_lots where status = 'live'`;
-  if (live) { out.nextAt = live.ends_at.getTime(); return out; }
+  if (live) { out.nextAt = live.ends_at.getTime() + Math.max(0, graceMs); return out; }
 
   const lastEnded = await lastEndedAt(sql);
   const [next] = await sql<{ id: number; starts_at: Date }[]>`
@@ -62,7 +65,7 @@ export async function auctionTick(sql: Sql, cfg: TickConfig, nowMs: number): Pro
       update auction_lots set status = 'live', started_at = ${now},
         ends_at = ${now}::timestamptz + make_interval(secs => duration_sec), updated_at = ${now}
       where id = ${next.id} and status = 'scheduled' returning id, title, ends_at`;
-    if (s) { out.started.push({ id: s.id, title: s.title }); out.nextAt = s.ends_at.getTime(); }
+    if (s) { out.started.push({ id: s.id, title: s.title }); out.nextAt = s.ends_at.getTime() + Math.max(0, graceMs); }
   } catch (e) {
     if ((e as { code?: string }).code !== "23505") throw e; // đã có món live (process khác vừa mở): nhịp sau xét lại
     out.nextAt = nowMs + 1000;

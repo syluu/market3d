@@ -3,7 +3,8 @@ import { ConflictError, NotFoundError } from "../admin/errors.ts";
 import { ValidationError, asObject } from "../validate.ts";
 import type { PaymentInfo } from "../../shared/orders.ts";
 import {
-  BOARD_RECENT, DONATION_FILTERS, DONATION_MAX, DONATION_MIN, DONATION_OPEN_MAX, REJECT_REASON_MAX, donationCode,
+  BOARD_RECENT, DONATION_CANCEL_EXPIRED, DONATION_CANCEL_SELF, DONATION_FILTERS, DONATION_MAX, DONATION_MIN, DONATION_OPEN_MAX,
+  DONATION_PENDING_TTL_HOURS, REJECT_REASON_MAX, donationCode,
   type AdminDonation, type BoardVisibility, type DonationBoard, type DonationFilter, type DonationStatus, type DonationView,
 } from "../../shared/donations.ts";
 
@@ -45,6 +46,19 @@ export function parseRejectReason(body: unknown): string {
   return t;
 }
 
+/**
+ * Mã chờ chuyển khoản quá DONATION_PENDING_TTL_HOURS → cancelled (nhả chỗ trong giới hạn DONATION_OPEN_MAX). Chạy lười mỗi
+ * lần đọc / tạo (không cần bộ hẹn giờ); userId = chỉ của người đó. Trả về số lượt vừa hủy.
+ */
+export async function expirePendingDonations(sql: Sql, userId?: string): Promise<number> {
+  const rows = await sql`
+    update donations set status = 'cancelled', decided_at = now(), reject_reason = ${DONATION_CANCEL_EXPIRED}
+    where status = 'pending' and created_at <= now() - make_interval(hours => ${DONATION_PENDING_TTL_HOURS})
+      ${userId ? sql`and user_id = ${userId}` : sql``}
+    returning id`;
+  return rows.length;
+}
+
 /** Tạo lượt ủng hộ (chờ chuyển khoản). Tên lấy theo tên đang dùng trong chợ lúc này. */
 export async function createDonation(
   sql: Sql, user: { id: string; displayName: string }, input: DonationInput, payment: PaymentInfo | null,
@@ -53,10 +67,11 @@ export async function createDonation(
   return sql.begin(async (tx) => {
     // Khóa theo người dùng để hai yêu cầu cùng lúc không vượt giới hạn.
     await tx`select pg_advisory_xact_lock(hashtext(${"donation:" + user.id}))`;
+    await expirePendingDonations(tx as unknown as Sql, user.id);
     const [{ n }] = await tx<{ n: number }[]>`
       select count(*)::int as n from donations where user_id = ${user.id} and status in ('pending', 'claimed')`;
     if (n >= DONATION_OPEN_MAX) {
-      throw new ConflictError(`Bạn đang có ${n} lượt ủng hộ chờ xác nhận — chuyển khoản / chờ ban tổ chức xác nhận trước khi tạo thêm`);
+      throw new ConflictError(`Bạn đang có ${n} lượt ủng hộ chờ xác nhận — chuyển khoản, hủy mã chưa dùng hoặc chờ ban tổ chức xác nhận trước khi tạo thêm`);
     }
     const [r] = await tx<Row[]>`
       insert into donations (user_id, display_name, anonymous, amount)
@@ -67,6 +82,7 @@ export async function createDonation(
 
 /** Lượt ủng hộ của mình (mới trước). */
 export async function listMine(sql: Sql, userId: string, payment: PaymentInfo | null): Promise<DonationView[]> {
+  await expirePendingDonations(sql, userId);
   const rows = await sql<Row[]>`select * from donations where user_id = ${userId} order by id desc limit 20`;
   return rows.map((r) => toView(r, payment));
 }
@@ -82,10 +98,29 @@ export async function claimDonation(
   const [cur] = await sql<Row[]>`select * from donations where id = ${id} and user_id = ${userId}`;
   if (!cur) throw new NotFoundError("Không có lượt ủng hộ này");
   if (cur.status === "rejected") throw new ConflictError("Lượt ủng hộ này đã bị từ chối");
+  if (cur.status === "cancelled") throw new ConflictError("Mã này đã hủy — tạo mã mới để ủng hộ");
   return { view: toView(cur, payment), changed: false };
 }
 
+/**
+ * Người ủng hộ tự hủy mã chưa chuyển (pending → cancelled). Đã báo chuyển khoản / đã xử lý thì không hủy được; hủy lại mã đã
+ * hủy thì giữ nguyên.
+ */
+export async function cancelDonation(sql: Sql, userId: string, id: number, payment: PaymentInfo | null): Promise<DonationView> {
+  const [r] = await sql<Row[]>`
+    update donations set status = 'cancelled', decided_at = now(), reject_reason = ${DONATION_CANCEL_SELF}
+    where id = ${id} and user_id = ${userId} and status = 'pending' returning *`;
+  if (r) return toView(r, payment);
+  const [cur] = await sql<Row[]>`select * from donations where id = ${id} and user_id = ${userId}`;
+  if (!cur) throw new NotFoundError("Không có lượt ủng hộ này");
+  if (cur.status === "cancelled") return toView(cur, payment);
+  throw new ConflictError(cur.status === "claimed"
+    ? "Bạn đã báo chuyển khoản, không hủy được — ban tổ chức sẽ kiểm tra và xác nhận"
+    : "Lượt ủng hộ này đã được xử lý, không hủy được");
+}
+
 export async function listAdmin(sql: Sql, filter: DonationFilter, q = ""): Promise<AdminDonation[]> {
+  await expirePendingDonations(sql);
   const statuses = DONATION_FILTERS[filter];
   const like = `%${q.replace(/[%_\\]/g, (c) => "\\" + c)}%`;
   const rows = await sql<Row[]>`
@@ -97,13 +132,14 @@ export async function listAdmin(sql: Sql, filter: DonationFilter, q = ""): Promi
 }
 
 /**
- * Admin / cộng tác viên xác nhận (pending | claimed → confirmed; người ủng hộ quên bấm "đã chuyển" vẫn xác nhận được)
- * hoặc từ chối (pending | claimed | confirmed → rejected; từ chối cả lượt đã xác nhận nhầm). Trả về lượt sau khi đổi.
+ * Admin / cộng tác viên xác nhận (pending | claimed | cancelled → confirmed; người ủng hộ quên bấm "đã chuyển", hoặc chuyển
+ * bằng mã đã hủy / quá hạn, vẫn xác nhận được) hoặc từ chối (pending | claimed | confirmed | cancelled → rejected; từ chối cả
+ * lượt đã xác nhận nhầm). Trả về lượt sau khi đổi.
  */
 export async function decideDonation(
   sql: Sql, id: number, action: "confirm" | "reject", actorId: string, reason = "",
 ): Promise<AdminDonation> {
-  const from = action === "confirm" ? ["pending", "claimed"] : ["pending", "claimed", "confirmed"];
+  const from = action === "confirm" ? ["pending", "claimed", "cancelled"] : ["pending", "claimed", "confirmed", "cancelled"];
   const [r] = await sql<Row[]>`
     update donations set status = ${action === "confirm" ? "confirmed" : "rejected"}, decided_at = now(), decided_by = ${actorId},
       reject_reason = ${action === "reject" ? reason || null : null}

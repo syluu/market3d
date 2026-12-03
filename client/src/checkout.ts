@@ -1,5 +1,5 @@
 import { errMsg, h, openModal } from "./modal.ts";
-import { clearCart, getCart, onCartChange, setQty } from "./cart.ts";
+import { clampToStock, clearCart, getCart, onCartChange, overStock, setQty } from "./cart.ts";
 import { buyerApi, stallStock } from "./orders/api.ts";
 import { accessToken, signInWithGoogle } from "./auth.ts";
 import { openPayment } from "./payment.ts";
@@ -27,15 +27,22 @@ export function openCheckout() {
   const note = h("textarea", { maxLength: NOTE_MAX, rows: 2, placeholder: "Ghi chú cho người bán (không bắt buộc)" });
   const total = h("b");
   const err = h("p", { class: "err" });
+  const stockNote = h("p", { class: "co-stock-note", role: "status" });
   const submit = h("button", { type: "button", class: "primary", disabled: true }, "…"); // chờ biết đã đăng nhập chưa
   const stallPart = h("div", { class: "co-stall" }, list, h("label", { class: "co-note" }, "Ghi chú", note),
-    h("div", { class: "co-total" }, "Tổng tạm tính: ", total), err, h("div", { class: "pay-actions" }, submit));
+    h("div", { class: "co-total" }, "Tổng tạm tính: ", total), stockNote, err, h("div", { class: "pay-actions" }, submit));
   m.body.append(won, stallPart);
 
   const renderWon = () => {
     const list = wonInCart();
     won.replaceChildren(...(list.length ? [h("h3", {}, "Đấu giá đã thắng"), ...wonRows(list, () => m.close())] : []));
   };
+
+  /** Đã biết đăng nhập chưa (nút mới bấm được), đang gửi đơn, và giỏ có dòng vượt số còn trong kho. */
+  let loggedIn: boolean | null = null;
+  let busy = false;
+  let over = false;
+  const syncSubmit = () => { submit.disabled = loggedIn === null || busy || (loggedIn && over); };
 
   const render = () => {
     renderWon();
@@ -56,12 +63,27 @@ export function openCheckout() {
         }, "+"));
     }));
     total.textContent = formatVnd(c.items.reduce((s, i) => s + i.price * i.qty, 0));
+    over = overStock(c.items, stock);
+    if (over) stockNote.textContent = "Có món vượt số còn lại — bớt số lượng hoặc bỏ món hết hàng để đặt.";
+    else if (stockNote.dataset.kind !== "clamped") stockNote.textContent = "";
+    syncSubmit();
+  };
+
+  /** Tồn kho mới: giảm các dòng về số còn lại (báo cho người mua) rồi vẽ lại. */
+  const applyStock = (s: Record<number, number>) => {
+    stock = s;
+    if (clampToStock(stock)) {
+      stockNote.dataset.kind = "clamped";
+      stockNote.textContent = "Đã giảm số lượng theo số hàng còn lại.";
+    }
+    render();
   };
 
   const place = async () => {
     const c = getCart();
-    if (!c) return;
-    submit.disabled = true;
+    if (!c || over) return;
+    busy = true;
+    syncSubmit();
     err.textContent = "";
     try {
       const order = await buyerApi.create(c.stallId, c.items.map((i) => ({ productId: i.productId, qty: i.qty })), note.value);
@@ -72,20 +94,21 @@ export function openCheckout() {
     } catch (e) {
       err.textContent = errMsg(e);
       invalidateStock(c.stallId);
-      stock = await stallStock(c.stallId).catch(() => stock);
-      render();
+      applyStock(await stallStock(c.stallId).catch(() => stock));
     } finally {
-      submit.disabled = false;
+      busy = false;
+      syncSubmit();
     }
   };
 
   void accessToken().then((t) => {
     submit.textContent = t ? "Đặt hàng & lấy mã QR" : "Đăng nhập Google để mua";
     submit.onclick = t ? () => { void place(); } : () => { void signInWithGoogle(); };
-    submit.disabled = false;
+    loggedIn = !!t;
+    syncSubmit();
   });
   m.onClose(onCartChange(render));
   m.onClose(onWonChange(render));
   render();
-  if (first) void stallStock(first.stallId).then((s) => { stock = s; render(); }, () => {});
+  if (first) void stallStock(first.stallId).then(applyStock, () => {});
 }

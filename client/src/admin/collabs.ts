@@ -6,7 +6,8 @@ import { COLLABORATORS_MAX, type MarketSettings } from "../../../shared/settings
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
- * Tab "Cộng tác viên" (chỉ admin): danh sách email được vào trang quản trị như admin, trừ tab Cài đặt và tab này.
+ * Tab "Cộng tác viên" (chỉ admin): danh sách email được vào trang quản trị như admin, trừ tab Cài đặt, Nhật ký và tab này;
+ * không gỡ sạp, không đổi người bán của sạp.
  * Lưu ngay khi thêm / xóa. Người được thêm có quyền ở lần gọi API kế tiếp (tải lại trang hoặc mở lại ngăn quản trị).
  */
 export function CollabsTab() {
@@ -49,19 +50,20 @@ export function CollabsTab() {
     <div class="card">
       <h3>Cộng tác viên</h3>
       <p class="muted"><small>Cộng tác viên đăng nhập Google bằng email trong danh sách này sẽ vào được trang quản trị (nút "Admin" trong chợ,
-        hoặc trang /admin/) và dùng mọi tab như admin, <b>trừ</b> tab Cài đặt và tab Cộng tác viên. Cộng tác viên không cho người khác
-        làm admin được và không khóa được admin. Tối đa ${COLLABORATORS_MAX} email.</small></p>
+        hoặc trang /admin/) và dùng mọi tab như admin, <b>trừ</b> tab Cài đặt, Nhật ký và Cộng tác viên. Cộng tác viên không gỡ sạp,
+        không đổi người bán của sạp, không cho người khác làm admin được và không khóa được admin. Mọi thao tác của cộng tác viên
+        đều ghi ở tab Nhật ký. Tối đa ${COLLABORATORS_MAX} email.</small></p>
       <form class="row wrap" onSubmit=${add}>
         <input type="text" inputmode="email" placeholder="email@gmail.com (dán được nhiều email)" value=${email}
           onInput=${(e: Event) => setEmail(val(e))} style="flex:1;min-width:220px" />
         <button class="primary" disabled=${busy || !email.trim()}>Thêm</button>
       </form>
       ${list.length === 0 ? html`<p class="muted">Chưa có cộng tác viên.</p>` : html`
-        <table>
+        <div class="table-wrap"><table>
           <thead><tr><th>Email</th><th></th></tr></thead>
           <tbody>${list.map((x) => html`<tr key=${x}><td>${x}</td>
             <td class="act"><button class="danger" disabled=${busy} onClick=${() => remove(x)}>Bỏ quyền</button></td></tr>`)}</tbody>
-        </table>`}
+        </table></div>`}
       ${msg && html`<p class=${msg.ok ? "ok" : "err"}>${msg.text}</p>`}
     </div>`;
 }

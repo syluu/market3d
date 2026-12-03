@@ -59,7 +59,8 @@ export function mountAuctionBoard(column: HTMLElement): { refresh: () => void } 
       rows.push(h("button", { type: "button", class: "ab-result", onclick: () => openLot(result.id) },
         result.result === "sold"
           ? `🏆 ${result.winner?.id === me ? "Bạn" : result.winner?.name} thắng "${result.title}" · ${vnd(result.finalPrice!)}`
-          : `"${result.title}": ${result.status === "cancelled" ? "đã hủy" : result.result === "reserve_not_met" ? "chưa đạt giá sàn" : "không có người trả giá"}`));
+          : `"${result.title}": ${result.status === "cancelled" ? "đã hủy" : result.result === "reserve_not_met" ? "chưa đạt giá sàn"
+            : result.result === "void" ? "kết quả đã hủy" : "không có người trả giá"}`));
     }
     const shown = s.upcoming.slice(0, s.live ? 3 : 5);
     for (const l of shown) rows.push(row(l, false));
@@ -78,7 +79,8 @@ export function mountAuctionBoard(column: HTMLElement): { refresh: () => void } 
 
 /**
  * Thanh trả giá nhanh khi đứng gần sân khấu (sân trước + sân khấu) và có món đang đấu: tên, giá, đồng hồ, "+1 bước" (bấm hai lần
- * trong 3 giây mới gửi), "Trả giá khác…" (popup).
+ * trong 3 giây mới gửi), "Trả giá khác…" (popup). Mình đang dẫn thì nút "+1 bước" thành "Bạn đang dẫn" (tắt) để không tự trả
+ * đè lên giá của mình; vẫn muốn nâng thì dùng "Trả giá khác…" (popup hỏi lại).
  */
 export function mountQuickBid(): { setNear: (near: boolean) => void } {
   const title = h("span", { class: "qb-title" });
@@ -99,6 +101,7 @@ export function mountQuickBid(): { setNear: (near: boolean) => void } {
     const lot = auctionState().live;
     if (!lot || busy) return;
     if (!auctionCtx().meId()) { auctionCtx().signIn(); return; }
+    if (leading(lot)) return;
     const amount = minBid(lot);
     if (!armed || armed.amount !== amount || Date.now() > armed.until) {
       armed = { amount, until: Date.now() + 3000 };
@@ -127,11 +130,15 @@ export function mountQuickBid(): { setNear: (near: boolean) => void } {
     time.textContent = "⏱ " + clock(left);
     time.classList.toggle("hot", left <= 60_000);
     const amount = minBid(lot);
-    if (armed && (armed.amount !== amount || Date.now() > armed.until)) armed = null;
-    plus.disabled = busy;
+    const lead = leading(lot);
+    if (armed && (lead || armed.amount !== amount || Date.now() > armed.until)) armed = null;
+    plus.disabled = busy || lead;
     plus.textContent = !auctionCtx().meId() ? "Đăng nhập để trả giá"
+      : lead ? "🏅 Bạn đang dẫn"
       : armed ? `Bấm lần nữa: trả ${vnd(amount)}` : lot.bidCount ? `+1 bước · ${vnd(amount)}` : `Trả ${vnd(amount)}`;
+    plus.title = lead ? "Bạn đang trả giá cao nhất. Muốn nâng giá thì bấm “Trả giá khác…”" : "";
     plus.classList.toggle("armed", !!armed);
+    plus.classList.toggle("leading", lead);
   }
 
   onAuctionChange(draw);
@@ -139,11 +146,18 @@ export function mountQuickBid(): { setNear: (near: boolean) => void } {
   return { setNear: (v: boolean) => { if (v !== near) { near = v; draw(); } } };
 }
 
+/** Mình đang là người trả giá cao nhất của món này. */
+function leading(l: LotPublic): boolean {
+  const me = auctionCtx().meId();
+  return !!me && l.leader?.id === me;
+}
+
 /** Câu ghi vào khung chat khi chốt (dùng cả cho thông báo của bảng). */
 export function resultLine(l: LotPublic, meId: string | null): string {
   if (l.status === "cancelled") return `🔨 "${l.title}" đã bị hủy${l.cancelReason ? `: ${l.cancelReason}` : ""}`;
   if (l.result === "sold") return `🏆 ${l.winner?.id === meId ? "Bạn" : l.winner?.name} thắng "${l.title}" với ${vnd(l.finalPrice!)}`;
   if (l.result === "reserve_not_met") return `🔨 "${l.title}": chưa đạt giá sàn, không bán`;
+  if (l.result === "void") return `🔨 "${l.title}": kết quả đã hủy`;
   return `🔨 "${l.title}": không có người trả giá`;
 }
 

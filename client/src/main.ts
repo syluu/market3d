@@ -205,7 +205,6 @@ const applyPerfBox = (s: PublicSettings) => $("perf").classList.toggle("hidden",
 /** Nền + viền tên trên đầu nhân vật (cài đặt admin): labels tạo ở dưới, nên gọi lại sau khi tạo. */
 const applyNameTags = (s: PublicSettings) => labels?.setBoxed(s.nameTagBox);
 applyPerfBox(catalog.settings);
-applyDonationHud(catalog.settings);
 /** Box thông báo / quảng cáo góc trên phải (announce.ts), dưới bảng Độ mượt, trên bảng đấu giá. */
 const announce = mountAnnounce($("rightCol"), appConfig.imageBaseUrl);
 /** Ủng hộ quỹ (donations.ts): bảng vinh danh ở cột phải, popup hòm công đức; tải bảng khi hòm công đức bật. */
@@ -226,6 +225,8 @@ function applyDonationHud(s: PublicSettings) {
   if (key && key !== donationBoardKey) void loadDonationBoard();
   donationBoardKey = key;
 }
+// Gọi sau khi donationHud / ticker đã tạo (gọi sớm hơn → lỗi TDZ / undefined, cả trang không chạy).
+applyDonationHud(catalog.settings);
 announce.set(catalog.settings.announcements);
 /** Tên chợ trên thanh trên cùng (và tab trình duyệt) theo chữ trên cổng chào; chữ cuối tô màu nhấn như logo "CHỢ 3D". */
 function applyBrand(s: PublicSettings) {

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../test/db.ts";
 import { placeBid } from "./bids.ts";
 import { auctionTick, type TickConfig } from "./scheduler.ts";
-import { loadAuctionPublic, loadLotPublic } from "./state.ts";
+import { loadAuctionCatalog, loadAuctionPublic, loadLotPublic } from "./state.ts";
 import {
   cancelLot, createLot, deleteLot, listAdminLots, listLotBids, relistLot, reorderLots, scheduleLot, setPayStatus, unscheduleLot, updateLot,
 } from "./admin.ts";
@@ -157,6 +157,7 @@ describe("trạng thái công khai", () => {
     expect(JSON.stringify(s)).not.toMatch(/reserve(Price|_price)/);
     expect(s.live).toMatchObject({ id: a, reserveMet: true, currentPrice: 160_000 });
     expect(s.upcoming.map((l) => l.title)).toEqual(["Sau"]);
+    expect(s.upcomingTotal).toBe(1);
     await auctionTick(db.sql, CFG, T0 + 300 * S);
     s = await loadAuctionPublic(db.sql, 20, T0 + 305 * S);
     expect(s.live).toBeNull();
@@ -164,6 +165,30 @@ describe("trạng thái công khai", () => {
     expect(s.resultUntil).toBe(new Date(T0 + 320 * S).toISOString());
     expect((await loadAuctionPublic(db.sql, 20, T0 + 321 * S)).resultUntil).toBeNull();
     expect(await loadLotPublic(db.sql, (await listAdminLots(db.sql)).find((l) => l.title === "Nháp")!.id)).toBeNull();
+  });
+
+  it("danh sách đầy đủ: mọi món sắp đấu (quá UPCOMING_MAX) theo giờ hẹn, món đã xong mới nhất trước; không có nháp, món hủy trước khi mở, giá sàn", async () => {
+    const a = await liveLot({ title: "Xong 1", reservePrice: 150_000 });
+    await placeBid(db.sql, a, AN, 160_000, T0 + S);
+    await auctionTick(db.sql, CFG, T0 + 300 * S);
+    const b = await liveLot({ title: "Xong 2" }, T0 + 400 * S);
+    await cancelLot(db.sql, b, "Hỏng", T0 + 410 * S);
+    for (let i = 12; i >= 1; i--) {
+      const l = await createLot(db.sql, input({ title: `Sắp ${i}` }), ADMIN);
+      await scheduleLot(db.sql, l.id, new Date(T0 + (3600 + i) * S), T0);
+    }
+    const gone = await createLot(db.sql, input({ title: "Hủy sớm" }), ADMIN);
+    await scheduleLot(db.sql, gone.id, new Date(T0 + 9000 * S), T0);
+    await cancelLot(db.sql, gone.id, "", T0 + 500 * S);
+    await createLot(db.sql, input({ title: "Nháp" }), ADMIN);
+
+    const c = await loadAuctionCatalog(db.sql);
+    expect(c.upcoming.map((l) => l.title)).toEqual(Array.from({ length: 12 }, (_, i) => `Sắp ${i + 1}`));
+    expect(c.past.map((l) => [l.title, l.status])).toEqual([["Xong 2", "cancelled"], ["Xong 1", "ended"]]);
+    expect(c.past[1]).toMatchObject({ result: "sold", winner: { name: "An" }, finalPrice: 160_000 });
+    expect(JSON.stringify(c)).not.toMatch(/reserve(Price|_price)/);
+    const s = await loadAuctionPublic(db.sql, 20, T0 + 600 * S);
+    expect([s.upcoming.length, s.upcomingTotal]).toEqual([10, 12]);
   });
 });
 

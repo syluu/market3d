@@ -10,7 +10,7 @@ import { RateLimiter, rateLimit } from "../rateLimit.ts";
 import { handle } from "./handle.ts";
 import type { AuctionHub } from "../auctions/hub.ts";
 import { placeBid } from "../auctions/bids.ts";
-import { loadLotPublic } from "../auctions/state.ts";
+import { loadAuctionCatalog, loadLotPublic } from "../auctions/state.ts";
 import { claimLot, listWon } from "../auctions/buyer.ts";
 import {
   cancelLot, createLot, deleteLot, listAdminLots, listLotBids, parseCancelReason, parsePayStatus, relistLot, reorderLots,
@@ -67,6 +67,11 @@ export function auctionApiRoutes(app: Application, d: AuctionDeps) {
   app.get("/api/auctions", handle(async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.json(await d.hub.state());
+  }));
+  // Danh sách đầy đủ (popup "Xem tất cả"); đăng ký trước /:id để "catalog" không bị hiểu là id.
+  app.get("/api/auctions/catalog", handle(async (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json(await loadAuctionCatalog(d.sql));
   }));
 
   // Gắn đăng nhập theo từng route (không dùng router.use): GET /api/auctions/:id vẫn công khai.

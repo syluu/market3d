@@ -1,5 +1,8 @@
 import { api, serverNow } from "../api.ts";
-import { EMPTY_AUCTION, minBid, type AuctionEvent, type AuctionMessage, type AuctionPublic, type LotPublic, type WonLot } from "../../../shared/auction.ts";
+import {
+  EMPTY_AUCTION, LOT_RESULT_LABEL, minBid,
+  type AuctionCatalog, type AuctionEvent, type AuctionMessage, type AuctionPublic, type LotPublic, type WonLot,
+} from "../../../shared/auction.ts";
 
 /**
  * Trạng thái đấu giá phía client: tải một lần khi vào chợ (GET /api/auctions), sau đó cập nhật bằng tin "auction" từ room
@@ -8,6 +11,8 @@ import { EMPTY_AUCTION, minBid, type AuctionEvent, type AuctionMessage, type Auc
 
 let state: AuctionPublic = EMPTY_AUCTION;
 let won: WonLot[] = [];
+/** Danh sách đầy đủ lần tải gần nhất (popup "Xem tất cả"); chỉ tải khi mở popup. */
+let catalog: AuctionCatalog = { upcoming: [], past: [] };
 const listeners = new Set<() => void>();
 const eventListeners = new Set<(e: AuctionEvent, s: AuctionPublic) => void>();
 const wonListeners = new Set<() => void>();
@@ -33,6 +38,15 @@ export async function loadAuction(): Promise<void> {
   try { set(await api<AuctionPublic>("/api/auctions", { auth: false })); } catch { /* server cũ / không có đấu giá */ }
 }
 
+/** Tải danh sách đầy đủ (mọi món sắp đấu + món đã xong gần nhất). Lỗi → ném ra cho popup báo. */
+export async function loadCatalog(): Promise<AuctionCatalog> {
+  catalog = await api<AuctionCatalog>("/api/auctions/catalog", { auth: false });
+  return catalog;
+}
+
+/** Tổng số món sắp đấu (state chỉ gửi kèm 10 món đầu). */
+export const upcomingTotal = (s = state) => Math.max(s.upcomingTotal ?? 0, s.upcoming.length);
+
 /** Tin "auction" từ room. */
 export function applyAuctionMessage(m: AuctionMessage) {
   if (!m || typeof m !== "object" || !m.state) return;
@@ -53,10 +67,17 @@ export function replaceWon(w: WonLot) {
   for (const fn of wonListeners) fn();
 }
 
-/** Món có id này trong trạng thái hiện tại (đang đấu / sắp tới / vừa chốt). */
+/** Món có id này trong trạng thái hiện tại (đang đấu / sắp tới / vừa chốt), không có thì trong danh sách đầy đủ đã tải. */
 export function findLot(id: number): LotPublic | null {
   const s = state;
-  return [s.live, ...s.upcoming, s.lastResult].find((l) => l?.id === id) ?? null;
+  return [s.live, ...s.upcoming, s.lastResult, ...catalog.upcoming, ...catalog.past].find((l) => l?.id === id) ?? null;
+}
+
+/** Kết quả một món đã xong: "🏆 Bạn thắng · 1.200.000 đ", "Đã hủy: …", "Không có người trả giá"… */
+export function outcomeText(l: LotPublic, meId: string | null): string {
+  if (l.status === "cancelled") return `Đã hủy${l.cancelReason ? ": " + l.cancelReason : ""}`;
+  if (l.result === "sold") return `🏆 ${l.winner?.id === meId ? "Bạn" : l.winner?.name} thắng · ${vnd(l.finalPrice ?? 0)}`;
+  return l.result ? LOT_RESULT_LABEL[l.result] : "Đã kết thúc";
 }
 
 /** Đang trong khoảng hiện kết quả (vừa chốt, món kế tiếp chưa mở). */

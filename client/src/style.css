@@ -347,6 +347,8 @@ body.customizing .ab-root { display: none; }
 .ab-clock, .qb-clock, .lot-clock { font-variant-numeric: tabular-nums; font-weight: 700; }
 .ab-clock.hot, .qb-clock.hot, .lot-clock.hot { color: #ff4d4f; }
 .ab-result { width: 100%; padding: 6px 8px; border: 1px solid rgba(242, 179, 61, 0.5); border-radius: 10px; background: rgba(242, 179, 61, 0.12); color: var(--warn); font: inherit; text-align: left; cursor: pointer; }
+.ab-all { width: 100%; margin-top: 6px; padding: 6px 8px; border: 1px dashed var(--panel-line); border-radius: 10px; background: none; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; }
+.ab-all:hover { border-color: var(--accent); }
 @media (max-width: 560px) {
   .ab-chip { display: block; }
   .ab-min { display: block; }
@@ -386,6 +388,27 @@ body.customizing .qb { display: none; }
 .lot-quick { display: flex; flex-wrap: wrap; gap: 6px; }
 .lot-quick button { flex: 1 1 auto; }
 .lot-custom { display: flex; gap: 6px; }
+.modal-body .lot-back { margin: 4px 0 8px; padding: 4px 10px; font-size: 13px; color: var(--accent); }
+/* Danh sách đấu giá (auction/listModal.ts) */
+.al-tabs { display: flex; gap: 6px; position: sticky; top: 0; z-index: 1; background: #1b1d22; padding: 4px 0 8px; }
+.al-tabs button { flex: 1; }
+.al-tabs button.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.al-live:not(:empty) { margin-bottom: 8px; }
+.al-list { display: flex; flex-direction: column; gap: 6px; }
+.modal-body .al-row { display: flex; gap: 10px; align-items: center; width: 100%; padding: 8px; border-radius: 12px; background: rgba(255, 255, 255, 0.04); text-align: left; }
+.modal-body .al-row:hover { border-color: var(--accent); }
+.modal-body .al-row.live { border-color: rgba(255, 77, 79, 0.7); background: rgba(255, 77, 79, 0.1); }
+.al-row.live .al-title, .al-row.live .al-no { color: #ff7a7c; }
+.al-row.sold .al-out { color: var(--warn); }
+.al-no { flex: none; width: 18px; text-align: center; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.al-row img, .al-noimg { flex: none; width: 56px; height: 56px; border-radius: 10px; object-fit: cover; background: rgba(255, 255, 255, 0.08); display: grid; place-items: center; font-size: 20px; }
+.al-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.al-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al-sub { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; font-size: 13px; }
+.al-sub small { color: var(--muted); }
+.al-sub small b { color: var(--text); }
+.al-when { font-variant-numeric: tabular-nums; }
+.al-empty { text-align: center; padding: 24px 0; }
 .lot-custom input { flex: 1; min-width: 0; padding: 8px; border-radius: 9px; border: 1px solid var(--panel-line); background: rgba(255, 255, 255, 0.06); color: var(--text); font: inherit; }
 .lot-modal h3 { font-size: 14px; margin: 14px 0 6px; color: var(--muted); }
 .lot-bids { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }

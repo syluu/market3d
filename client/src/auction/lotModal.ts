@@ -25,10 +25,12 @@ export function confirmBid(lot: LotPublic, amount: number): boolean {
  * Popup một món: ảnh, mô tả, giá khởi điểm / bước giá, giá hiện tại + người dẫn + đồng hồ, lượt trả gần nhất, nút trả giá.
  * Cập nhật theo tin "auction" (giá, người dẫn, giờ kết thúc); món sắp tới chỉ xem.
  */
-export function openLot(lotId: number) {
+export function openLot(lotId: number, opts: { back?: () => void } = {}) {
   const first = findLot(lotId);
   const m = openModal(first?.title ?? "Đấu giá");
   m.body.classList.add("lot-modal");
+  // Mở từ danh sách đấu giá: nút quay lại (openModal đóng popup đang mở nên danh sách được mở lại).
+  if (opts.back) m.body.append(h("button", { type: "button", class: "lot-back", onclick: opts.back }, "← Danh sách đấu giá"));
   let lot: LotPublic | null = first;
   let history: BidView[] = first?.recentBids ?? [];
   let imgIdx = 0;

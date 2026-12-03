@@ -21,6 +21,9 @@ export const CANCEL_REASON_MAX = 200;
 export const RECENT_BIDS = 5;
 /** Số món "sắp đấu giá" trong trạng thái công khai. */
 export const UPCOMING_MAX = 10;
+/** Danh sách đầy đủ (GET /api/auctions/catalog): tối đa chừng này món sắp đấu và món đã đấu xong gần nhất. */
+export const CATALOG_UPCOMING_MAX = 200;
+export const CATALOG_PAST_MAX = 30;
 
 export const AUCTION_DIR = "auction/";
 export const AUCTION_IMAGE_RE = /^auction\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp$/;
@@ -223,13 +226,23 @@ export interface AuctionPublic {
   live: LotPublic | null;
   /** scheduled, theo giờ hẹn rồi thứ tự admin xếp */
   upcoming: LotPublic[];
+  /** tổng số món sắp đấu (upcoming chỉ gửi UPCOMING_MAX món đầu); server cũ không có → dùng upcoming.length */
+  upcomingTotal?: number;
   /** món vừa chốt / hủy khi đang live gần nhất (để hiện người thắng) */
   lastResult: LotPublic | null;
   /** ISO: tới lúc này màn hình còn hiện kết quả; null = không còn */
   resultUntil: string | null;
 }
 
-export const EMPTY_AUCTION: AuctionPublic = { live: null, upcoming: [], lastResult: null, resultUntil: null };
+export const EMPTY_AUCTION: AuctionPublic = { live: null, upcoming: [], upcomingTotal: 0, lastResult: null, resultUntil: null };
+
+/** Danh sách đấu giá đầy đủ cho người xem (popup "Xem tất cả"). Không có lượt trả kèm theo. */
+export interface AuctionCatalog {
+  /** scheduled, cùng thứ tự với AuctionPublic.upcoming, tối đa CATALOG_UPCOMING_MAX */
+  upcoming: LotPublic[];
+  /** đã chốt hoặc bị hủy khi đang đấu, mới nhất trước, tối đa CATALOG_PAST_MAX */
+  past: LotPublic[];
+}
 
 /** Việc vừa xảy ra (để client ghi vào khung chat, mở popup chúc mừng…). Kết quả chốt nằm ở state.lastResult. */
 export type AuctionEvent =

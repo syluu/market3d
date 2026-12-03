@@ -3,11 +3,15 @@ import { h } from "../modal.ts";
 import { thumbPath } from "../../../shared/seller.ts";
 import type { LotPublic } from "../../../shared/auction.ts";
 import { auctionCtx, openLot } from "./lotModal.ts";
-import { auctionState, BidError, clock, minBid, onAuctionChange, placeBid, showingResult, startLabel, vnd } from "./store.ts";
+import { openAuctionList } from "./listModal.ts";
+import {
+  auctionState, BidError, clock, minBid, onAuctionChange, placeBid, showingResult, startLabel, upcomingTotal, vnd,
+} from "./store.ts";
 
 /**
  * Bảng đấu giá góc phải (dưới bảng Độ mượt): món đang đấu (giá, người dẫn, đồng hồ) + các món sắp tới; trong khoảng hiện kết
- * quả là người thắng. Bấm vào món → popup xem / trả giá. Không có gì đang đấu / sắp tới thì ẩn. Màn hẹp: thu thành nút 🔨.
+ * quả là người thắng. Bấm vào món → popup xem / trả giá; nút cuối bảng → popup danh sách đầy đủ (listModal.ts). Không có gì
+ * đang đấu / sắp tới thì ẩn. Màn hẹp: thu thành nút 🔨.
  */
 /** Bảng đấu giá trong cột góc phải (index.html #rightCol), dưới bảng Độ mượt và box thông báo. */
 export function mountAuctionBoard(column: HTMLElement): { refresh: () => void } {
@@ -15,7 +19,8 @@ export function mountAuctionBoard(column: HTMLElement): { refresh: () => void } 
   const chip = h("button", { type: "button", class: "ab-chip", "aria-expanded": "false", title: "Đấu giá" }, "🔨");
   const head = h("div", { class: "ab-head" }, h("span", {}, "🔨 Đấu giá"),
     h("button", { type: "button", class: "ab-min", "aria-label": "Thu gọn", onclick: () => setOpen(false) }, "–"));
-  const box = h("aside", { class: "ab hidden", "aria-label": "Đấu giá" }, head, list);
+  const all = h("button", { type: "button", class: "ab-all", onclick: () => openAuctionList() });
+  const box = h("aside", { class: "ab hidden", "aria-label": "Đấu giá" }, head, list, all);
   const root = h("div", { class: "ab-root hidden" }, chip, box);
   column.append(root);
 
@@ -57,8 +62,11 @@ export function mountAuctionBoard(column: HTMLElement): { refresh: () => void } 
           ? `🏆 ${result.winner?.id === me ? "Bạn" : result.winner?.name} thắng "${result.title}" · ${vnd(result.finalPrice!)}`
           : `"${result.title}": ${result.status === "cancelled" ? "đã hủy" : result.result === "reserve_not_met" ? "chưa đạt giá sàn" : "không có người trả giá"}`));
     }
-    for (const l of s.upcoming.slice(0, s.live ? 3 : 5)) rows.push(row(l, false));
+    const shown = s.upcoming.slice(0, s.live ? 3 : 5);
+    for (const l of shown) rows.push(row(l, false));
     list.replaceChildren(...rows);
+    const total = upcomingTotal(s), more = total - shown.length;
+    all.textContent = more > 0 ? `Xem tất cả · còn ${more} món sắp đấu` : "Xem danh sách đấu giá";
   }
 
   onAuctionChange(refresh);

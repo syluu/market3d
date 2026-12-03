@@ -45,6 +45,8 @@ export interface AdminDeps {
   onDonations?: (m: DonationMsg) => void;
   /** Đấu giá (/api/admin/auctions). Không truyền → không có route đấu giá. */
   auctionHub?: AuctionHub;
+  /** Đồng hồ cho route đấu giá (test cố định giờ); mặc định Date.now. */
+  now?: () => number;
 }
 
 export function adminApiRoutes(app: Application, d: AdminDeps) {
@@ -198,6 +200,6 @@ export function adminApiRoutes(app: Application, d: AdminDeps) {
   adminOrderRoutes(r, d.sql);
   adminDonationRoutes(r, { sql: d.sql, onChanged: d.onDonations });
   adminRentRoutes(r, { sql: d.sql, changed });
-  if (d.auctionHub) adminAuctionRoutes(r, { sql: d.sql, hub: d.auctionHub, images: d.images ?? null, uploads: d.limits?.auctionUploads });
+  if (d.auctionHub) adminAuctionRoutes(r, { sql: d.sql, hub: d.auctionHub, images: d.images ?? null, uploads: d.limits?.auctionUploads, now: d.now });
   app.use("/api/admin", r);
 }

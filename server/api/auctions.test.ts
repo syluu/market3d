@@ -49,7 +49,7 @@ beforeAll(async () => {
   const app = express();
   adminApiRoutes(app, {
     auth, sql: db.sql, catalog, images: store, auctionHub: hub, stats: async () => ({ online: 0, visibleAvg: 0 }),
-    limits: { auctionUploads: new RateLimiter(2) }, fetch: fakeFetch,
+    limits: { auctionUploads: new RateLimiter(2) }, fetch: fakeFetch, now,
   });
   auctionApiRoutes(app, { auth, sql: db.sql, hub, now, limits: { bids: new RateLimiter(5, 10_000) }, fetch: fakeFetch });
   apiFallbacks(app);
@@ -79,6 +79,8 @@ describe("quyền", () => {
     expect(pub.status).toBe(200);
     expect(pub.body.live).toMatchObject({ id, title: "Loa bluetooth", reserveMet: false });
     expect(JSON.stringify(pub.body)).not.toContain("reservePrice");
+    const cat = await json(await call("none", "GET", "/api/auctions/catalog"));
+    expect(cat).toMatchObject({ status: 200, body: { upcoming: [], past: [] } });
     const one = await json(await call("none", "GET", `/api/auctions/${id}`));
     expect(one.status).toBe(200);
     expect(one.body).not.toHaveProperty("reservePrice");

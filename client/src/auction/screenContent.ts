@@ -1,6 +1,6 @@
 import type { ScreenContent, ScreenFrame } from "../stageScreen.ts";
 import type { AuctionPublic, LotPublic } from "../../../shared/auction.ts";
-import { clock, nextLot, showingResult, startLabel, vnd } from "./store.ts";
+import { clock, HIDDEN_PRICE, nextLot, price, showingResult, startLabel, vnd } from "./store.ts";
 
 /** Trước giờ mở món kế tiếp chừng này thì màn hình chuyển sang "Sắp đấu giá". */
 export const SOON_MS = 5 * 60_000;
@@ -34,7 +34,7 @@ export class AuctionScreenContent implements ScreenContent {
         redraw: `${l.currentPrice}|${l.bidCount}|${secs}|${blinkOff}|${l.reserveMet}`,
         auction: {
           mode: "live",
-          price: vnd(l.currentPrice ?? l.startPrice),
+          price: price(l.currentPrice ?? l.startPrice),
           priceLabel: l.currentPrice === null ? "Giá khởi điểm" : "Giá hiện tại",
           clock: clock(left), hot: left <= 60_000, blinkOff,
           lastBid: last ? { name: last.name, amount: vnd(last.amount) } : null,
@@ -61,7 +61,7 @@ export class AuctionScreenContent implements ScreenContent {
         return {
           ...base, key: `soon|${next.id}`, title: next.title, imageUrl: this.image(next), badge: "SẮP ĐẤU GIÁ",
           redraw: String(Math.max(0, Math.ceil(left / 1000))),
-          auction: { mode: "soon", clock: left > 0 ? clock(left) : "Sắp bắt đầu", startPrice: `Giá khởi điểm ${vnd(next.startPrice)}` },
+          auction: { mode: "soon", clock: left > 0 ? clock(left) : "Sắp bắt đầu", startPrice: `Giá khởi điểm ${next.startPrice === null ? HIDDEN_PRICE : vnd(next.startPrice)}` },
         };
       }
     }

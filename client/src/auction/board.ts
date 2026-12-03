@@ -5,13 +5,14 @@ import type { LotPublic } from "../../../shared/auction.ts";
 import { auctionCtx, openLot } from "./lotModal.ts";
 import { openAuctionList } from "./listModal.ts";
 import {
-  auctionState, BidError, clock, minBid, onAuctionChange, placeBid, showingResult, startLabel, upcomingTotal, vnd,
+  auctionState, BidError, clock, HIDDEN_PRICE_NOTE, minBid, onAuctionChange, placeBid, price, showingResult, startLabel, upcomingTotal, vnd,
 } from "./store.ts";
 
 /**
  * Bảng đấu giá góc phải (dưới bảng Độ mượt): món đang đấu (giá, người dẫn, đồng hồ) + các món sắp tới; trong khoảng hiện kết
- * quả là người thắng. Bấm vào món → popup xem / trả giá; nút cuối bảng → popup danh sách đầy đủ (listModal.ts). Không có gì
- * đang đấu / sắp tới thì ẩn. Màn hẹp: thu thành nút 🔨.
+ * quả là người thắng. Bấm vào món → popup xem / trả giá; nút cuối bảng → popup danh sách đầy đủ (listModal.ts). Luôn hiện để
+ * người chơi ghé xem lúc nào cũng được: không có gì đang đấu / sắp tới thì chỉ còn dòng báo + nút xem danh sách (món đã xong).
+ * Màn hẹp: thu thành nút 🔨.
  */
 /** Bảng đấu giá trong cột góc phải (index.html #rightCol), dưới bảng Độ mượt và box thông báo. */
 export function mountAuctionBoard(column: HTMLElement): { refresh: () => void } {
@@ -21,7 +22,7 @@ export function mountAuctionBoard(column: HTMLElement): { refresh: () => void } 
     h("button", { type: "button", class: "ab-min", "aria-label": "Thu gọn", onclick: () => setOpen(false) }, "–"));
   const all = h("button", { type: "button", class: "ab-all", onclick: () => openAuctionList() });
   const box = h("aside", { class: "ab hidden", "aria-label": "Đấu giá" }, head, list, all);
-  const root = h("div", { class: "ab-root hidden" }, chip, box);
+  const root = h("div", { class: "ab-root" }, chip, box);
   column.append(root);
 
   let open = !matchMedia("(max-width: 560px)").matches;
@@ -35,11 +36,11 @@ export function mountAuctionBoard(column: HTMLElement): { refresh: () => void } 
     if (live) {
       const left = Date.parse(l.endsAt!) - serverNow();
       sub = h("span", { class: "ab-sub" },
-        h("b", {}, l.currentPrice !== null ? vnd(l.currentPrice) : vnd(l.startPrice)),
+        h("b", {}, price(l.currentPrice ?? l.startPrice)),
         h("span", { class: "ab-clock" + (left <= 60_000 ? " hot" : "") }, clock(left)),
         l.leader ? h("small", {}, l.leader.id === me ? "Bạn đang dẫn" : l.leader.name) : h("small", {}, "Chưa có ai trả"));
     } else {
-      sub = h("span", { class: "ab-sub" }, h("small", {}, startLabel(l.startsAt)), h("small", {}, "Khởi điểm " + vnd(l.startPrice)));
+      sub = h("span", { class: "ab-sub" }, h("small", {}, startLabel(l.startsAt)), h("small", { title: l.startPrice === null ? HIDDEN_PRICE_NOTE : "" }, "Khởi điểm " + price(l.startPrice)));
     }
     return h("button", { type: "button", class: "ab-row" + (live ? " live" : ""), onclick: () => openLot(l.id) },
       img, h("span", { class: "ab-text" }, h("span", { class: "ab-title" }, live ? "● " + l.title : l.title), sub));
@@ -48,11 +49,9 @@ export function mountAuctionBoard(column: HTMLElement): { refresh: () => void } 
   function refresh() {
     const s = auctionState();
     const result = showingResult(s) ? s.lastResult : null;
-    const has = !!(s.live || result || s.upcoming.length);
-    root.classList.toggle("hidden", !has);
     root.classList.toggle("is-live", !!s.live);
     box.classList.toggle("hidden", !open);
-    if (!has || !open) return;
+    if (!open) return;
     const me = auctionCtx().meId();
     const rows: Node[] = [];
     if (s.live) rows.push(row(s.live, true));
@@ -64,6 +63,7 @@ export function mountAuctionBoard(column: HTMLElement): { refresh: () => void } 
     }
     const shown = s.upcoming.slice(0, s.live ? 3 : 5);
     for (const l of shown) rows.push(row(l, false));
+    if (!rows.length) rows.push(h("p", { class: "ab-empty" }, "Chưa có phiên đấu giá nào sắp diễn ra."));
     list.replaceChildren(...rows);
     const total = upcomingTotal(s), more = total - shown.length;
     all.textContent = more > 0 ? `Xem tất cả · còn ${more} món sắp đấu` : "Xem danh sách đấu giá";
@@ -82,13 +82,13 @@ export function mountAuctionBoard(column: HTMLElement): { refresh: () => void } 
  */
 export function mountQuickBid(): { setNear: (near: boolean) => void } {
   const title = h("span", { class: "qb-title" });
-  const price = h("b", { class: "qb-price" });
+  const priceEl = h("b", { class: "qb-price" });
   const time = h("span", { class: "qb-clock" });
   const plus = h("button", { type: "button", class: "primary qb-plus" });
   const more = h("button", { type: "button", class: "qb-more" }, "Trả giá khác…");
   const msg = h("small", { class: "qb-msg" });
   const bar = h("div", { class: "qb hidden", role: "group", "aria-label": "Trả giá nhanh" },
-    h("div", { class: "qb-info" }, title, h("span", {}, price, " · ", time)), plus, more, msg);
+    h("div", { class: "qb-info" }, title, h("span", {}, priceEl, " · ", time)), plus, more, msg);
   document.body.append(bar);
 
   let near = false;
@@ -123,7 +123,7 @@ export function mountQuickBid(): { setNear: (near: boolean) => void } {
     if (!show || !lot) return;
     const left = Date.parse(lot.endsAt!) - serverNow();
     title.textContent = lot.title;
-    price.textContent = lot.currentPrice !== null ? vnd(lot.currentPrice) : `Khởi điểm ${vnd(lot.startPrice)}`;
+    priceEl.textContent = lot.currentPrice !== null ? price(lot.currentPrice) : `Khởi điểm ${price(lot.startPrice)}`;
     time.textContent = "⏱ " + clock(left);
     time.classList.toggle("hot", left <= 60_000);
     const amount = minBid(lot);

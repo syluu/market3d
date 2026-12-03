@@ -3,7 +3,9 @@ import { errMsg, h, openModal } from "../modal.ts";
 import { thumbPath } from "../../../shared/seller.ts";
 import type { AuctionCatalog, LotPublic } from "../../../shared/auction.ts";
 import { auctionCtx, openLot } from "./lotModal.ts";
-import { auctionState, clock, loadCatalog, onAuctionChange, onAuctionEvent, outcomeText, startLabel, vnd } from "./store.ts";
+import {
+  auctionState, clock, HIDDEN_PRICE_NOTE, loadCatalog, onAuctionChange, onAuctionEvent, outcomeText, price, startLabel,
+} from "./store.ts";
 
 export type ListTab = "upcoming" | "past";
 
@@ -56,8 +58,8 @@ export function openAuctionList(tab: ListTab = "upcoming") {
       h("span", { class: "al-text" },
         h("span", { class: "al-title" }, l.title),
         h("span", { class: "al-sub" }, when, at),
-        h("span", { class: "al-sub" }, h("small", {}, "Khởi điểm ", h("b", {}, vnd(l.startPrice))),
-          h("small", {}, "Bước ", vnd(l.step)))));
+        h("span", { class: "al-sub", title: l.startPrice === null ? HIDDEN_PRICE_NOTE : "" },
+          h("small", {}, "Khởi điểm ", h("b", {}, price(l.startPrice))), h("small", {}, "Bước ", price(l.step)))));
   };
 
   const pastRow = (l: LotPublic) =>
@@ -79,7 +81,7 @@ export function openAuctionList(tab: ListTab = "upcoming") {
       h("span", { class: "al-no" }, "●"), thumb(l),
       h("span", { class: "al-text" },
         h("span", { class: "al-title" }, "Đang đấu: " + l.title),
-        h("span", { class: "al-sub" }, h("b", {}, vnd(l.currentPrice ?? l.startPrice)),
+        h("span", { class: "al-sub" }, h("b", {}, price(l.currentPrice ?? l.startPrice)),
           h("span", { class: "ab-clock" + (left <= 60_000 ? " hot" : "") }, "⏱ " + clock(left))),
         h("span", { class: "al-sub" }, h("small", {},
           l.leader ? (l.leader.id === me ? "Bạn đang dẫn" : "Đang dẫn: " + l.leader.name) : "Chưa có ai trả")))));

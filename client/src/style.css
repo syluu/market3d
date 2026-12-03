@@ -347,6 +347,7 @@ body.customizing .ab-root { display: none; }
 .ab-clock, .qb-clock, .lot-clock { font-variant-numeric: tabular-nums; font-weight: 700; }
 .ab-clock.hot, .qb-clock.hot, .lot-clock.hot { color: #ff4d4f; }
 .ab-result { width: 100%; padding: 6px 8px; border: 1px solid rgba(242, 179, 61, 0.5); border-radius: 10px; background: rgba(242, 179, 61, 0.12); color: var(--warn); font: inherit; text-align: left; cursor: pointer; }
+.ab-empty { margin: 2px 0; color: var(--muted); font-size: 12px; }
 .ab-all { width: 100%; margin-top: 6px; padding: 6px 8px; border: 1px dashed var(--panel-line); border-radius: 10px; background: none; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; }
 .ab-all:hover { border-color: var(--accent); }
 @media (max-width: 560px) {
@@ -388,6 +389,7 @@ body.customizing .qb { display: none; }
 .lot-quick { display: flex; flex-wrap: wrap; gap: 6px; }
 .lot-quick button { flex: 1 1 auto; }
 .lot-custom { display: flex; gap: 6px; }
+.lot-hidden { flex-basis: 100%; }
 .modal-body .lot-back { margin: 4px 0 8px; padding: 4px 10px; font-size: 13px; color: var(--accent); }
 /* Danh sách đấu giá (auction/listModal.ts) */
 .al-tabs { display: flex; gap: 6px; position: sticky; top: 0; z-index: 1; background: #1b1d22; padding: 4px 0 8px; }

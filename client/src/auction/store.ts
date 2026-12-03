@@ -1,7 +1,7 @@
 import { api, serverNow } from "../api.ts";
 import {
-  EMPTY_AUCTION, LOT_RESULT_LABEL, minBid,
-  type AuctionCatalog, type AuctionEvent, type AuctionMessage, type AuctionPublic, type LotPublic, type WonLot,
+  EMPTY_AUCTION, LOT_RESULT_LABEL, maxBid as maxBidOf, minBid as minBidOf,
+  type AuctionCatalog, type BidState, type AuctionEvent, type AuctionMessage, type AuctionPublic, type LotPublic, type WonLot,
 } from "../../../shared/auction.ts";
 
 /**
@@ -100,10 +100,19 @@ export async function placeBid(lotId: number, amount: number): Promise<void> {
   }
 }
 
-export { minBid };
+/** Giá để tính lượt trả. Chỉ món đang đấu mới gọi tới (món đã mở luôn có giá; null chỉ ở món chưa mở). */
+const bidState = (l: LotPublic): BidState =>
+  ({ startPrice: l.startPrice ?? 0, step: l.step ?? 0, currentPrice: l.currentPrice, bidCount: l.bidCount });
+export const minBid = (l: LotPublic) => minBidOf(bidState(l));
+export const maxBid = (l: LotPublic) => maxBidOf(bidState(l));
 
 // ---- định dạng ----
 export const vnd = (n: number) => n.toLocaleString("vi-VN") + " đ";
+/** Giá món chưa mở đấu giá bị server giấu (null) → "xxxx đ". */
+export const HIDDEN_PRICE = "xxxx đ";
+export const price = (n: number | null) => (n === null ? HIDDEN_PRICE : vnd(n));
+/** Ghi chú cạnh giá bị giấu. */
+export const HIDDEN_PRICE_NOTE = "Giá công bố khi bắt đầu đấu giá";
 
 /** "4:05", "1:02:03" */
 export function clock(ms: number): string {

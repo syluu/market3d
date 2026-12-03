@@ -47,11 +47,15 @@ export const lotJoin = (sql: Sql) =>
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
-/** Dữ liệu công khai của một món. Không bao giờ có giá sàn. */
+/**
+ * Dữ liệu công khai của một món. Không bao giờ có giá sàn. Món chưa mở đấu giá (chưa có started_at: đã lên lịch, hoặc bị hủy
+ * trước giờ mở) giấu cả giá khởi điểm và bước giá cho tới lúc bắt đầu.
+ */
 export function toPublic(r: LotRow, recentBids: BidView[] = []): LotPublic {
+  const priced = r.started_at !== null;
   return {
     id: r.id, title: r.title, description: r.description, images: r.images,
-    startPrice: r.start_price, step: r.step, durationSec: r.duration_sec,
+    startPrice: priced ? r.start_price : null, step: priced ? r.step : null, durationSec: r.duration_sec,
     extendWindowSec: r.extend_window_sec, extendSec: r.extend_sec,
     status: r.status, startsAt: iso(r.starts_at), endsAt: iso(r.ends_at), endedAt: iso(r.ended_at),
     currentPrice: r.current_price, bidCount: r.bid_count,
@@ -67,6 +71,7 @@ export function toPublic(r: LotRow, recentBids: BidView[] = []): LotPublic {
 export function toAdmin(r: LotRow, recentBids: BidView[] = []): AdminLot {
   return {
     ...toPublic(r, recentBids),
+    startPrice: r.start_price, step: r.step,
     reservePrice: r.reserve_price, sort: r.sort, startedAt: iso(r.started_at),
     winnerEmail: r.winner_email, payStatus: r.pay_status, payCode: r.pay_code,
     claimedAt: iso(r.claimed_at), paidAt: iso(r.paid_at), deliveredAt: iso(r.delivered_at),

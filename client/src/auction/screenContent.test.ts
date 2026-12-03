@@ -54,9 +54,10 @@ describe("màn hình sân khấu ở chế độ đấu giá", () => {
   });
 
   it("hết khoảng hiện kết quả: 5 phút trước giờ mở món kế tiếp thì hiện 'Sắp đấu giá', xa hơn thì slide", () => {
-    const next = lot({ id: 3, status: "scheduled", startsAt: new Date(NOW + SOON_MS - 1000).toISOString() });
+    // Server giấu giá món chưa mở (startPrice null) → màn hình hiện "xxxx đ".
+    const next = lot({ id: 3, status: "scheduled", startPrice: null, step: null, startsAt: new Date(NOW + SOON_MS - 1000).toISOString() });
     const soon = make({ ...EMPTY_AUCTION, upcoming: [next] }).frameAt(NOW);
-    expect(soon).toMatchObject({ key: "soon|3", badge: "SẮP ĐẤU GIÁ", auction: { mode: "soon" } });
+    expect(soon).toMatchObject({ key: "soon|3", badge: "SẮP ĐẤU GIÁ", auction: { mode: "soon", startPrice: "Giá khởi điểm xxxx đ" } });
     const far = lot({ id: 3, status: "scheduled", startsAt: new Date(NOW + SOON_MS + 60_000).toISOString() });
     expect(make({ ...EMPTY_AUCTION, upcoming: [far] }).frameAt(NOW)).toMatchObject({ title: "Slide" });
   });

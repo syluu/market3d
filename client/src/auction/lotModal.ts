@@ -1,8 +1,10 @@
 import { api, serverNow } from "../api.ts";
 import { errMsg, h, openModal } from "../modal.ts";
 import { thumbPath } from "../../../shared/seller.ts";
-import { LOT_RESULT_LABEL, maxBid, type BidView, type LotPublic } from "../../../shared/auction.ts";
-import { BidError, clock, findLot, minBid, onAuctionChange, placeBid, startLabel, vnd } from "./store.ts";
+import { LOT_RESULT_LABEL, type BidView, type LotPublic } from "../../../shared/auction.ts";
+import {
+  BidError, clock, findLot, HIDDEN_PRICE_NOTE, maxBid, minBid, onAuctionChange, placeBid, price, startLabel, vnd,
+} from "./store.ts";
 
 /** Phần chợ mà giao diện đấu giá cần (main.ts truyền vào một lần). */
 export interface AuctionUiCtx {
@@ -58,8 +60,9 @@ export function openLot(lotId: number, opts: { back?: () => void } = {}) {
     info.replaceChildren(
       lot.description ? h("p", { class: "lot-desc" }, lot.description) : "",
       h("div", { class: "lot-facts" },
-        h("span", {}, "Khởi điểm ", h("b", {}, vnd(lot.startPrice))),
-        h("span", {}, "Bước giá ", h("b", {}, vnd(lot.step))),
+        h("span", {}, "Khởi điểm ", h("b", {}, price(lot.startPrice))),
+        h("span", {}, "Bước giá ", h("b", {}, price(lot.step))),
+        lot.startPrice === null ? h("span", { class: "lot-hidden" }, "🔒 " + HIDDEN_PRICE_NOTE) : "",
         lot.extendWindowSec > 0 && lot.extendSec > 0
           ? h("span", {}, `Trả giá khi còn ≤ ${lot.extendWindowSec} giây → cộng thêm ${lot.extendSec} giây`) : ""),
     );
@@ -123,7 +126,7 @@ export function openLot(lotId: number, opts: { back?: () => void } = {}) {
       return;
     }
     const min = minBid(lot);
-    const steps = [0, 1, 4].map((k) => min + k * lot!.step).filter((v) => v <= maxBid(lot!));
+    const steps = [0, 1, 4].map((k) => min + k * (lot!.step ?? 0)).filter((v) => v <= maxBid(lot!));
     const input = h("input", { type: "text", inputMode: "numeric", placeholder: `≥ ${vnd(min)}`, "aria-label": "Số tiền tự nhập" });
     actions.replaceChildren(
       h("div", { class: "lot-quick" }, ...steps.map((v, i) => h("button", {

@@ -155,8 +155,13 @@ describe("trạng thái công khai", () => {
     await createLot(db.sql, input({ title: "Nháp" }), ADMIN);
     let s = await loadAuctionPublic(db.sql, 20, T0 + 2 * S);
     expect(JSON.stringify(s)).not.toMatch(/reserve(Price|_price)/);
-    expect(s.live).toMatchObject({ id: a, reserveMet: true, currentPrice: 160_000 });
+    expect(s.live).toMatchObject({ id: a, reserveMet: true, currentPrice: 160_000, startPrice: 100_000, step: 10_000 });
     expect(s.upcoming.map((l) => l.title)).toEqual(["Sau"]);
+    // Món chưa mở: giấu giá khởi điểm / bước giá (công khai) nhưng admin vẫn thấy.
+    expect(s.upcoming[0]).toMatchObject({ startPrice: null, step: null });
+    expect(JSON.stringify(s.upcoming)).not.toContain("100000");
+    expect(await loadLotPublic(db.sql, up.id)).toMatchObject({ startPrice: null, step: null });
+    expect((await listAdminLots(db.sql)).find((l) => l.id === up.id)).toMatchObject({ startPrice: 100_000, step: 10_000 });
     expect(s.upcomingTotal).toBe(1);
     await auctionTick(db.sql, CFG, T0 + 300 * S);
     s = await loadAuctionPublic(db.sql, 20, T0 + 305 * S);
@@ -185,7 +190,9 @@ describe("trạng thái công khai", () => {
     const c = await loadAuctionCatalog(db.sql);
     expect(c.upcoming.map((l) => l.title)).toEqual(Array.from({ length: 12 }, (_, i) => `Sắp ${i + 1}`));
     expect(c.past.map((l) => [l.title, l.status])).toEqual([["Xong 2", "cancelled"], ["Xong 1", "ended"]]);
-    expect(c.past[1]).toMatchObject({ result: "sold", winner: { name: "An" }, finalPrice: 160_000 });
+    expect(c.past[1]).toMatchObject({ result: "sold", winner: { name: "An" }, finalPrice: 160_000, startPrice: 100_000 });
+    expect(c.upcoming.every((l) => l.startPrice === null && l.step === null)).toBe(true);
+    expect(await loadLotPublic(db.sql, gone.id)).toMatchObject({ status: "cancelled", startPrice: null, step: null });
     expect(JSON.stringify(c)).not.toMatch(/reserve(Price|_price)/);
     const s = await loadAuctionPublic(db.sql, 20, T0 + 600 * S);
     expect([s.upcoming.length, s.upcomingTotal]).toEqual([10, 12]);

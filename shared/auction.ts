@@ -195,14 +195,15 @@ export function reserveProblem(startPrice: number, reservePrice: number | null):
 export interface PersonRef { id: string; name: string }
 export interface BidView { name: string; amount: number; at: string }
 
-/** Một món như mọi người thấy. KHÔNG có giá sàn (chỉ reserveMet). */
+/** Một món như mọi người thấy. KHÔNG có giá sàn (chỉ reserveMet); món chưa mở không có cả giá khởi điểm / bước giá. */
 export interface LotPublic {
   id: number;
   title: string;
   description: string;
   images: string[];
-  startPrice: number;
-  step: number;
+  /** null = món chưa mở đấu giá: giá khởi điểm / bước giá giữ kín tới lúc bắt đầu (giao diện hiện "xxxx đ") */
+  startPrice: number | null;
+  step: number | null;
   durationSec: number;
   extendWindowSec: number;
   extendSec: number;
@@ -266,6 +267,9 @@ export interface WonLot {
 
 /** Món như admin thấy: đủ thông tin (giá sàn, giờ hẹn, người thắng, thanh toán). */
 export interface AdminLot extends LotPublic {
+  /** admin luôn thấy giá, kể cả món chưa mở */
+  startPrice: number;
+  step: number;
   reservePrice: number | null;
   sort: number;
   startedAt: string | null;

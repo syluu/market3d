@@ -190,7 +190,10 @@ describe("admin", () => {
     const s = await json(await call("admin", "POST", `/api/admin/auctions/${created.body.id}/schedule`, { startsAt: at }));
     expect(s.body).toMatchObject({ status: "scheduled", startsAt: at });
     expect((await call("admin", "POST", `/api/admin/auctions/${created.body.id}/schedule`, { startsAt: "mai" })).status).toBe(400);
-    expect((await json(await call("none", "GET", "/api/auctions"))).body.upcoming).toHaveLength(1);
+    const pub = (await json(await call("none", "GET", "/api/auctions"))).body;
+    expect(pub.upcoming).toHaveLength(1);
+    expect(pub.upcoming[0]).toMatchObject({ startPrice: null, step: null });
+    expect((await json(await call("none", "GET", `/api/auctions/${created.body.id}`))).body).toMatchObject({ startPrice: null, step: null });
     await call("admin", "DELETE", `/api/admin/auctions/${created.body.id}`).then((r) => expect(r.status).toBe(409));
 
     const id = await startLot();

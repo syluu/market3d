@@ -2,6 +2,7 @@ import type { Sql } from "../db/index.ts";
 import { ConflictError, NotFoundError } from "../admin/errors.ts";
 import { ValidationError, asObject } from "../validate.ts";
 import type { PaymentInfo } from "../../shared/orders.ts";
+import { formatVnd } from "../../shared/money.ts";
 import {
   BOARD_RECENT, DONATION_CANCEL_EXPIRED, DONATION_CANCEL_SELF, DONATION_FILTERS, DONATION_MAX, DONATION_MIN, DONATION_OPEN_MAX,
   DONATION_PENDING_TTL_HOURS, REJECT_REASON_MAX, donationCode,
@@ -31,7 +32,7 @@ export function parseDonationInput(body: unknown): DonationInput {
   const b = asObject(body);
   const amount = b.amount;
   if (typeof amount !== "number" || !Number.isInteger(amount) || amount < DONATION_MIN || amount > DONATION_MAX) {
-    throw new ValidationError(`Số tiền ủng hộ từ ${DONATION_MIN.toLocaleString("vi-VN")}đ đến ${DONATION_MAX.toLocaleString("vi-VN")}đ`);
+    throw new ValidationError(`Số tiền ủng hộ từ ${formatVnd(DONATION_MIN)} đến ${formatVnd(DONATION_MAX)}`);
   }
   const anonymous = b.anonymous ?? false;
   if (typeof anonymous !== "boolean") throw new ValidationError("Ẩn danh phải là true/false");

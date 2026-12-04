@@ -12,7 +12,7 @@ const statusText = (o: OrderView): string => ({
   claimed: "Đang chờ người bán xác nhận đã nhận tiền…",
   paid: "Đã thanh toán ✓ Người bán sẽ giao hàng cho bạn.",
   completed: "Đã giao ✓ Cảm ơn bạn!",
-  cancelled: `Đơn đã huỷ${o.cancelReason ? `: ${o.cancelReason}` : ""}.`,
+  cancelled: `Đơn đã hủy${o.cancelReason ? `: ${o.cancelReason}` : ""}.`,
   expired: "Đơn đã hết hạn giữ hàng. Nếu bạn đã lỡ chuyển tiền, hãy liên hệ người bán để được hoàn tiền.",
 })[o.status];
 
@@ -55,7 +55,7 @@ export function openPayment(initial: OrderView) {
     canvas,
     h("div", { class: "pay-rows" },
       h("div", { class: "pay-row" }, h("span", {}, "Ngân hàng"), h("b", {}, bankName(p.bank))),
-      h("div", { class: "pay-row" }, h("span", {}, "Số tài khoản"), h("b", {}, p.account), copyBtn(p.account)),
+      h("div", { class: "pay-row" }, h("span", {}, "Số tài khoản"), h("b", { class: "pay-acct" }, p.account), copyBtn(p.account)),
       h("div", { class: "pay-row" }, h("span", {}, "Chủ tài khoản"), h("b", {}, p.name)),
       h("div", { class: "pay-row" }, h("span", {}, "Số tiền"), h("b", {}, formatVnd(order.total)), copyBtn(String(order.total))),
       h("div", { class: "pay-row" }, h("span", {}, "Nội dung"), h("b", {}, order.code), copyBtn(order.code)),
@@ -67,7 +67,7 @@ export function openPayment(initial: OrderView) {
 
   void drawQr(canvas, qrBox, () => vietQrPayload({ bin: p.bank, account: p.account, amount: order.total, content: order.code }), `qr-${order.code}.png`);
 
-  let busy = false;   // đang gửi claim/cancel: nút khoá, poll không ghi đè
+  let busy = false;   // đang gửi claim/cancel: nút khóa, poll không ghi đè
   let seq = 0;        // tăng mỗi khi một thao tác bắt đầu/kết thúc → bỏ kết quả poll gửi trước đó
   let stopped = false;
   let shown = "";     // trạng thái đang hiển thị (status + hết hạn tại máy) → chỉ dựng lại khi đổi
@@ -112,7 +112,7 @@ export function openPayment(initial: OrderView) {
     if (!payable) return [h("button", { type: "button", onclick: () => m.close() }, "Đóng")];
     return [
       h("button", { type: "button", class: "primary", onclick: () => act(() => buyerApi.claim(order.id)) }, "Tôi đã chuyển khoản"),
-      h("button", { type: "button", class: "danger", onclick: () => { if (confirm("Huỷ đơn này?")) void act(() => buyerApi.cancel(order.id)); } }, "Huỷ đơn"),
+      h("button", { type: "button", class: "danger", onclick: () => { if (confirm("Hủy đơn này?")) void act(() => buyerApi.cancel(order.id)); } }, "Hủy đơn"),
     ];
   }
 

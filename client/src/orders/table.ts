@@ -7,7 +7,7 @@ import { serverNow } from "../api.ts";
 const STALE_CLAIM_MS = 24 * 3600_000;
 const isOpen = (o: OrderView) => o.status === "pending" || o.status === "claimed";
 
-/** Bảng đơn cho người bán và admin, có nút Đã nhận tiền / Đã giao / Huỷ. */
+/** Bảng đơn cho người bán và admin, có nút Đã nhận tiền / Đã giao / Hủy. */
 export function OrderTable(p: { orders: OrderView[]; staff: StaffApi; showStall: boolean; onChanged: () => void }) {
   const [busy, setBusy] = useState<number | null>(null);
   const [err, setErr] = useState("");
@@ -22,8 +22,8 @@ export function OrderTable(p: { orders: OrderView[]; staff: StaffApi; showStall:
   };
   const reject = (o: OrderView) => {
     const ask = o.status === "paid"
-      ? `Đơn ${o.code} ĐÃ THANH TOÁN. Chỉ huỷ khi bạn đã hoàn ${formatVnd(o.total)} cho người mua. Lý do:`
-      : `Lý do huỷ đơn ${o.code}:`;
+      ? `Đơn ${o.code} ĐÃ THANH TOÁN. Chỉ hủy khi bạn đã hoàn ${formatVnd(o.total)} cho người mua. Lý do:`
+      : `Lý do hủy đơn ${o.code}:`;
     const reason = prompt(ask)?.trim();
     if (reason) void run(o, () => p.staff.reject(o.id, reason));
   };
@@ -47,7 +47,7 @@ export function OrderTable(p: { orders: OrderView[]; staff: StaffApi; showStall:
           <td class="act">
             ${isOpen(o) && html`<button class="primary" disabled=${busy === o.id} onClick=${() => confirmPaid(o)}>Đã nhận tiền</button>`}
             ${o.status === "paid" && html`<button class="primary" disabled=${busy === o.id} onClick=${() => { void run(o, () => p.staff.complete(o.id)); }}>Đã giao</button>`}
-            ${(isOpen(o) || o.status === "paid") && html`<button class="danger" disabled=${busy === o.id} onClick=${() => reject(o)}>Huỷ</button>`}
+            ${(isOpen(o) || o.status === "paid") && html`<button class="danger" disabled=${busy === o.id} onClick=${() => reject(o)}>Hủy</button>`}
           </td>
         </tr>`;
       })}</tbody>

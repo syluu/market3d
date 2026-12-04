@@ -69,7 +69,7 @@ export class BoxRenderer implements AvatarRenderer {
   private hair: Part[]; private sleeves: Part; private forearms: Part;
   private thighs: Part; private shins: Part; private shoes: Part;
   private bag: Part; private chestBag: Part; private backpack: Part; private suitcase: Part; private shadow: Part;
-  /** Kiểu tóc đang vẽ của từng slot (để xoá ở mesh kiểu cũ khi đổi). */
+  /** Kiểu tóc đang vẽ của từng slot (để xóa ở mesh kiểu cũ khi đổi). */
   private hairOf = new Map<number, number>();
 
   constructor(private scene: THREE.Scene, private capacity: number) {

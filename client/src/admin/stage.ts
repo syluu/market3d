@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { errMsg, html, val } from "./html.ts";
-import { api } from "../api.ts";
 import { fetchSettings, saveSettings, type SettingVersions } from "./settingsApi.ts";
 import { useDirty } from "./dirty.ts";
 import { uploadStageAudio, uploadStageImage } from "../ui/upload.ts";
@@ -37,21 +36,26 @@ export function StageTab({ imageBase }: { imageBase: string }) {
   if (!loaded) return html`<p class=${err ? "err" : "muted"}>${err || "Đang tải…"}</p>`;
   const settings = loaded.settings;
   return html`
-    <${LightsCard} initial=${settings} />
+    <${LightsCard} initial=${settings} versions=${loaded.versions} />
     <${SlidesCard} initial=${settings} versions=${loaded.versions} imageBase=${imageBase} />
-    <${MusicSection} initial=${settings} />`;
+    <${MusicSection} initial=${settings} versions=${loaded.versions} />`;
 }
 
-/** Bật / tắt đèn sân khấu (chùm đèn quét, vệt sáng trên sàn, laze): lưu ngay khi bấm. */
-function LightsCard({ initial }: { initial: MarketSettings }) {
+/**
+ * Bật / tắt đèn sân khấu (chùm đèn quét, vệt sáng trên sàn, laze): lưu ngay khi bấm.
+ * Gửi kèm phiên bản đã tải: người khác vừa bật / tắt → 409 "hãy tải lại" (không bật ngược ý người kia).
+ */
+function LightsCard({ initial, versions }: { initial: MarketSettings; versions: SettingVersions }) {
   const [on, setOn] = useState(initial.stageLights);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
+  const ver = useRef<SettingVersions>(versions);
   const toggle = async (e: Event) => {
     const next = (e.currentTarget as HTMLInputElement).checked;
     setBusy(true);
     try {
-      const r = await api<{ settings: MarketSettings }>("/api/admin/settings", { method: "PUT", body: JSON.stringify({ stageLights: next }) });
+      const r = await saveSettings({ stageLights: next }, ver.current);
+      ver.current = r.versions;
       setOn(r.settings.stageLights);
       setMsg({ text: savedAt(r.settings.stageLights ? " · đèn sân khấu bật" : " · đèn sân khấu tắt"), ok: true });
     } catch (er) { setMsg({ text: errMsg(er), ok: false }); }
@@ -78,26 +82,38 @@ interface MusicState {
   setVolume(v: number): void;
   /** Hiện video YouTube trên màn hình LED (cài đặt stageVideo). */
   video: boolean;
-  /** Gửi PUT /api/admin/settings; cập nhật nhạc + thư viện theo kết quả. Lỗi thì throw. */
+  /**
+   * Gửi PUT /api/admin/settings kèm phiên bản đã tải của các khóa trong patch (người khác vừa đổi nhạc / thư viện
+   * → 409 "hãy tải lại"); cập nhật nhạc + thư viện theo kết quả. Lỗi thì throw.
+   */
   save(patch: { stageMusic?: StageMusic | Omit<StageMusic, "startedAt">; stageTracks?: StageTrack[]; stageVideo?: boolean }): Promise<MarketSettings>;
 }
 
-function MusicSection({ initial }: { initial: MarketSettings }) {
+function MusicSection({ initial, versions }: { initial: MarketSettings; versions: SettingVersions }) {
   const [music, setMusic] = useState<StageMusic>(initial.stageMusic);
   const [tracks, setTracks] = useState<StageTrack[]>(initial.stageTracks);
   const [volume, setVolume] = useState(initial.stageMusic.volume);
   const [video, setVideo] = useState(initial.stageVideo);
+  /** Phiên bản nhạc / thư viện / video đang hiện (cập nhật sau mỗi lần lưu, và sau khi chính mình tải bài lên). */
+  const ver = useRef<SettingVersions>(versions);
   const save: MusicState["save"] = async (patch) => {
-    const r = await api<{ settings: MarketSettings }>("/api/admin/settings", { method: "PUT", body: JSON.stringify(patch) });
+    // Kiểu patch cho phép nhạc chưa có startedAt: server tự đặt thời điểm bắt đầu (resolveStageMusic).
+    const r = await saveSettings(patch as Partial<MarketSettings>, ver.current);
+    ver.current = r.versions;
     setMusic(r.settings.stageMusic);
     setTracks(r.settings.stageTracks);
     setVideo(r.settings.stageVideo);
     return r.settings;
   };
+  /** Chính mình vừa tải bài lên: thư viện mới + phiên bản mới của nó (không thì lần sửa kế tiếp bị 409 nhầm). */
+  const uploaded = (r: { tracks: StageTrack[]; versions?: SettingVersions }) => {
+    setTracks(r.tracks);
+    if (r.versions?.stageTracks) ver.current = { ...ver.current, stageTracks: r.versions.stageTracks };
+  };
   const st: MusicState = { music, tracks, volume, setVolume, video, save };
   return html`
     <${MusicCard} st=${st} />
-    <${LibraryCard} st=${st} setTracks=${setTracks} />`;
+    <${LibraryCard} st=${st} onUploaded=${uploaded} />`;
 }
 
 function SlidesCard({ initial, versions, imageBase }: { initial: MarketSettings; versions: SettingVersions; imageBase: string }) {
@@ -330,7 +346,7 @@ function MusicCard({ st }: { st: MusicState }) {
  * Bài vào thư viện ngay khi tải xong (server xác nhận). Xóa bài đang chọn cho sân khấu → hỏi lại rồi tắt nhạc cùng lúc
  * (server không cho nhạc trỏ tới bài đã xóa). File bị xóa khỏi Storage bởi job dọn file mồ côi sau 24 giờ.
  */
-function LibraryCard({ st, setTracks }: { st: MusicState; setTracks(t: StageTrack[]): void }) {
+function LibraryCard({ st, onUploaded }: { st: MusicState; onUploaded(r: { tracks: StageTrack[]; versions?: SettingVersions }): void }) {
   const { music, tracks, volume } = st;
   const [upload, setUpload] = useState<{ name: string; pct: number } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -358,7 +374,7 @@ function LibraryCard({ st, setTracks }: { st: MusicState; setTracks(t: StageTrac
     setUpload({ name: file.name, pct: 0 });
     try {
       const r = await uploadStageAudio(file, (f) => setUpload({ name: file.name, pct: Math.round(f * 100) }));
-      setTracks(r.tracks);
+      onUploaded(r);
       setMsg({ text: `Đã thêm "${r.track.title}" vào thư viện — bấm "Phát bài này" để phát cho cả chợ`, ok: true });
     } catch (er) { setMsg({ text: `Không tải được file nhạc: ${errMsg(er)}`, ok: false }); }
     setUpload(null);

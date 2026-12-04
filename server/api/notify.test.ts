@@ -53,7 +53,7 @@ const call = (method: string, path: string, who: Who, body?: unknown) =>
   fetch(base + path, { method, headers: H[who], body: body === undefined ? undefined : JSON.stringify(body) });
 
 describe("webhook Google Chat của sạp", () => {
-  it("lưu / đọc / xoá; chỉ nhận link Google Chat; mỗi sạp một link", async () => {
+  it("lưu / đọc / xóa; chỉ nhận link Google Chat; mỗi sạp một link", async () => {
     expect(await (await call("GET", "/api/seller/notify", "seller")).json()).toEqual({ webhook: null, allowed: true, shared: false });
     expect((await call("PUT", "/api/seller/notify", "seller", { webhook: "http://127.0.0.1:2567/x" })).status).toBe(400);
     expect(await (await call("PUT", "/api/seller/notify", "seller", { webhook: ` ${HOOK} ` })).json()).toEqual({ webhook: HOOK });
@@ -93,7 +93,7 @@ describe("thông báo khi có đơn", () => {
     const t = chat.sent[0].text;
     expect(t).toContain(o.code);
     expect(t.startsWith("🧾 *CHỢ NOEL* · ")).toBe(true); // tên chợ admin đặt, không phải "Chợ 3D" cố định
-    expect(t).toContain("60.000đ");
+    expect(t).toContain("60.000 đ");
     expect(t).toContain("Trà sữa × 2");
     expect(t).toContain("Ghi chú: ít đá"); // ký tự định dạng của Google Chat bị bỏ
     expect(t).toMatch(/<http:\/\/127\.0\.0\.1:\d+\/seller\/\|Quản lý sạp>/);

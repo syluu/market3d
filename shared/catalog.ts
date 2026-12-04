@@ -92,6 +92,11 @@ export interface CatalogStall {
    */
   counter: CounterItem[];
   version: number;
+  /**
+   * Sạp nhận đặt hàng online (có người bán và đã khai tài khoản nhận tiền — shared/orders.ts acceptsOrders).
+   * false → popup sản phẩm hiện "Sạp chưa nhận đặt hàng online" thay cho nút mua, giỏ không cho đặt.
+   */
+  acceptsOrders: boolean;
 }
 
 export interface CounterItem { productId: number; category: CategoryId; image: string | null }

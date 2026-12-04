@@ -80,7 +80,7 @@ export function overStock(items: readonly CartItem[], stock: Record<number, numb
 
 /**
  * Giảm số lượng các dòng về số còn trong kho. Món đã hết hẳn (còn 0) giữ nguyên dòng để người mua thấy và tự bỏ
- * (nút Đặt hàng khoá trong lúc còn dòng vượt kho). Trả true nếu có dòng bị giảm.
+ * (nút Đặt hàng khóa trong lúc còn dòng vượt kho). Trả true nếu có dòng bị giảm.
  */
 export function clampToStock(stock: Record<number, number>): boolean {
   if (!cart) return false;
@@ -108,6 +108,17 @@ export function clearCart() {
   cart = null;
   changed();
 }
+
+/**
+ * Sạp có nhận đặt hàng online không (cờ CatalogStall.acceptsOrders). main.ts gắn hàm đọc catalog hiện tại và gọi lại
+ * mỗi lần catalog đổi; chưa gắn / sạp không có trong catalog → coi như nhận (server vẫn kiểm tra khi đặt).
+ */
+let acceptsOf: (stallId: number) => boolean | undefined = () => undefined;
+export function setOrderGate(fn: (stallId: number) => boolean | undefined): void {
+  acceptsOf = fn;
+  for (const l of listeners) l(); // nút mua / giỏ đang mở cập nhật theo
+}
+export const stallAcceptsOrders = (stallId: number): boolean => acceptsOf(stallId) !== false;
 
 export function onCartChange(fn: () => void): () => void {
   listeners.add(fn);

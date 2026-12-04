@@ -18,7 +18,7 @@ export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
   claimed: "Chờ người bán xác nhận",
   paid: "Đã thanh toán",
   completed: "Đã giao",
-  cancelled: "Đã huỷ",
+  cancelled: "Đã hủy",
   expired: "Hết hạn",
 };
 
@@ -34,6 +34,14 @@ export type StatusFilter = keyof typeof STATUS_FILTERS;
 
 /** bank = mã BIN 6 số của NAPAS; name = IN HOA không dấu */
 export interface PaymentInfo { bank: string; account: string; name: string }
+
+/**
+ * Sạp nhận đặt hàng online: đã có người bán và người bán đã khai đủ tài khoản nhận tiền (ngân hàng, số TK, tên).
+ * Server dùng khi đặt đơn (server/orders/orders.ts) và khi dựng catalog công khai (cờ CatalogStall.acceptsOrders).
+ */
+export function acceptsOrders(s: { sellerId: string | null; payBank: string | null; payAccount: string | null; payName: string | null }): boolean {
+  return !!(s.sellerId && s.payBank && s.payAccount && s.payName);
+}
 
 export interface OrderItemView { productId: number; name: string; price: number; qty: number }
 
@@ -60,7 +68,7 @@ export interface OrderView {
 export interface StatsRange { from: string; to: string }
 export interface StatsTotals { revenue: number; orders: number; itemsSold: number; openOrders: number; openAmount: number }
 export interface DayStat { day: string; revenue: number; orders: number }
-/** stock = null: sản phẩm đã xoá nhưng từng bán */
+/** stock = null: sản phẩm đã xóa nhưng từng bán */
 export interface ProductStat { productId: number; name: string; qty: number; revenue: number; stock: number | null }
 export interface StallStat { stallId: number; code: string; name: string; revenue: number; orders: number; itemsSold: number; openOrders: number }
 export interface SellerStats { range: StatsRange; totals: StatsTotals; byDay: DayStat[]; byProduct: ProductStat[] }
@@ -89,7 +97,7 @@ export const BANKS: readonly { bin: string; name: string }[] = [
 ];
 
 export const bankName = (bin: string) => BANKS.find((b) => b.bin === bin)?.name ?? bin;
-export const formatVnd = (n: number) => n.toLocaleString("vi-VN") + " đ";
+export { formatVnd } from "./money.ts";
 
 /** Hôm nay theo giờ Việt Nam (UTC+7, không có giờ mùa hè). */
 export function vnToday(now = new Date()): string {

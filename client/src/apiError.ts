@@ -13,6 +13,6 @@ export function apiErrorMessage(status: number, body: unknown): string {
   if (typeof msg === "string" && msg.trim()) return msg;
   if (status >= 500 || status === 0) return MSG_BUSY;
   if (status === 429) return "Bạn thao tác hơi nhanh, đợi vài giây rồi thử lại nhé.";
-  if (status === 404) return "Không tìm thấy dữ liệu (có thể đã bị xoá).";
+  if (status === 404) return "Không tìm thấy dữ liệu (có thể đã bị xóa).";
   return `Yêu cầu không thành công (mã ${status}).`;
 }

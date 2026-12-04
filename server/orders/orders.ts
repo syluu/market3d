@@ -3,7 +3,7 @@ import type postgres from "postgres";
 import type { Sql } from "../db/index.ts";
 import { slotPosition } from "../../shared/catalog.ts";
 import {
-  MAX_OPEN_ORDERS, MAX_ORDER_TOTAL, ORDER_STATUS_LABEL, ORDER_TTL_MIN, formatVnd,
+  MAX_OPEN_ORDERS, MAX_ORDER_TOTAL, ORDER_STATUS_LABEL, ORDER_TTL_MIN, acceptsOrders, formatVnd,
   type OrderItemView, type OrderStatus, type OrderView,
 } from "../../shared/orders.ts";
 import { ConflictError, NotFoundError } from "../admin/errors.ts";
@@ -112,7 +112,7 @@ async function insertOrder(tx: Tx, buyerId: string, input: OrderInput, code: str
     select count(*)::int as n from orders where buyer_id = ${buyerId} and status in ('pending', 'claimed')`;
   if (n >= MAX_OPEN_ORDERS) {
     throw new ConflictError(
-      `Bạn đang có ${n} đơn chưa xong (chờ chuyển khoản hoặc chờ xác nhận). Chờ người bán xác nhận hoặc huỷ bớt trước khi đặt thêm.`);
+      `Bạn đang có ${n} đơn chưa xong (chờ chuyển khoản hoặc chờ xác nhận). Chờ người bán xác nhận hoặc hủy bớt trước khi đặt thêm.`);
   }
 
   const [stall] = await tx<{ seller_id: string | null; pay_bank: string | null; pay_account: string | null; pay_name: string | null }[]>`
@@ -120,7 +120,7 @@ async function insertOrder(tx: Tx, buyerId: string, input: OrderInput, code: str
     for share`; // admin đổi người bán / gỡ sạp (khóa dòng sạp) chờ đơn này xong mới đếm đơn chưa xong, và ngược lại
   if (!stall) throw new NotFoundError("Không có sạp");
   if (stall.seller_id === buyerId) throw new ValidationError("Không thể mua hàng của sạp mình");
-  if (!stall.seller_id || !stall.pay_bank || !stall.pay_account || !stall.pay_name) {
+  if (!acceptsOrders({ sellerId: stall.seller_id, payBank: stall.pay_bank, payAccount: stall.pay_account, payName: stall.pay_name })) {
     throw new ConflictError("Sạp này chưa nhận thanh toán");
   }
 

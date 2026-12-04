@@ -105,7 +105,7 @@ export function StallsTab({ staff = "admin" }: { staff?: Staff }) {
     const base = `Gỡ sạp "${s.name}" (${s.code})? Ô sẽ thành "Cho thuê", người bán mất quyền quản lý sạp, banner bị gỡ.`;
     const ask = open > 0
       ? `${base}\n\nSạp đang có ${open} đơn chưa xong (chờ chuyển khoản, chờ xác nhận hoặc đã trả tiền chưa giao). ` +
-        "Người bán sẽ không xử lý được các đơn này nữa — admin phải tự xác nhận / hoàn tiền / huỷ ở tab Đơn hàng.\n\nVẫn gỡ?"
+        "Người bán sẽ không xử lý được các đơn này nữa — admin phải tự xác nhận / hoàn tiền / hủy ở tab Đơn hàng.\n\nVẫn gỡ?"
       : base;
     if (!confirm(ask)) return;
     try { await api(`/api/admin/stalls/${s.id}${open > 0 ? "?force=1" : ""}`, { method: "DELETE" }); await load(); }

@@ -9,7 +9,7 @@ import { ORDERS_REFRESH } from "../../../shared/notify.ts";
 const POLL_MS = 15_000;
 
 /**
- * Đơn của sạp mình (từ lúc nhận sạp): lọc trạng thái, ngày đặt, từ khoá; xuất CSV. Hỏi lại mỗi 15 giây khi tab trình duyệt
+ * Đơn của sạp mình (từ lúc nhận sạp): lọc trạng thái, ngày đặt, từ khóa; xuất CSV. Hỏi lại mỗi 15 giây khi tab trình duyệt
  * đang hiện; tiêu đề trang có số đơn đang mở.
  */
 export function SellerOrdersTab(p: { baseTitle: string }) {
@@ -41,7 +41,7 @@ export function SellerOrdersTab(p: { baseTitle: string }) {
     return () => { clearInterval(t); removeEventListener(ORDERS_REFRESH, now); seq.current++; };
   }, [q]);
   useEffect(() => {
-    // Số trên tiêu đề chỉ khi đang xem mọi đơn đang mở (không lọc ngày / từ khoá).
+    // Số trên tiêu đề chỉ khi đang xem mọi đơn đang mở (không lọc ngày / từ khóa).
     const all = (x: OrderQuery) => x.status === "open" && !x.q && !x.from && !x.to;
     const n = all(q) && all(shown.current) && orders ? orders.length : 0;
     document.title = n ? `(${n}) ${p.baseTitle}` : p.baseTitle;

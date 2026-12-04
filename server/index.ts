@@ -139,7 +139,7 @@ const server = defineServer({
         stats: async () => ({ online: await ccu(), visibleAvg: roomStats.aoiVisibleAvg }),
       });
       const seller = sellerApiRoutes(app, { auth, sql, catalog, images });
-      orderApiRoutes(app, { auth, sql, seller, onOrder: purchased, onNotice: orderNotice });
+      orderApiRoutes(app, { auth, sql, seller, onOrder: purchased, onNotice: orderNotice, onPaymentChanged: () => catalog.reload() });
       auctionApiRoutes(app, { auth, sql, hub: auctionHub! });
       donationApiRoutes(app, { auth, sql, onChanged: donationsChanged });
       rentRoutes(app, { auth, sql, catalog });

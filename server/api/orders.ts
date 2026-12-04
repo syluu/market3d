@@ -34,6 +34,8 @@ export interface OrderDeps {
   fetch?: FetchFn;
   /** Người bán / admin đổi trạng thái đơn → tin riêng cho người mua đang ở trong chợ. Mặc định: room gửi "notice"; test thay. */
   notifyBuyer?: BuyerNoticeFn;
+  /** Người bán khai / xóa tài khoản nhận tiền → nạp lại catalog (cờ acceptsOrders của sạp đổi). index.ts gắn catalog.reload. */
+  onPaymentChanged?: () => Promise<void> | void;
 }
 
 export type BuyerNoticeFn = (userId: string, m: UserNotice) => void;
@@ -100,7 +102,7 @@ export function orderApiRoutes(app: Application, d: OrderDeps) {
     res.json(order);
   }));
   buyer.post("/:id/cancel", handle(async (req, res) => {
-    res.json(await transition(d.sql, mine(req), idOf(req), "cancel", { actorId: userOf(req).id, reason: "Người mua huỷ" }));
+    res.json(await transition(d.sql, mine(req), idOf(req), "cancel", { actorId: userOf(req).id, reason: "Người mua hủy" }));
   }));
   app.use("/api/orders", buyer);
 
@@ -113,7 +115,9 @@ export function orderApiRoutes(app: Application, d: OrderDeps) {
   staffActions(seller, d.sql, (req) => ({ stallId: stallOf(req) }), d.notifyBuyer);
   seller.get("/payment", handle(async (req, res) => { res.json({ payment: await getPayment(d.sql, stallOf(req)) }); }));
   seller.put("/payment", handle(async (req, res) => {
-    res.json({ payment: await setPayment(d.sql, stallOf(req), parsePaymentInput(req.body)) });
+    const payment = await setPayment(d.sql, stallOf(req), parsePaymentInput(req.body));
+    await d.onPaymentChanged?.(); // chờ catalog mới: người mua thấy nút mua ngay khi người bán vừa khai xong
+    res.json({ payment });
   }));
   // Webhook Google Chat: người mua báo đã chuyển khoản → gửi tin vào Space của người bán (tag chủ sạp).
   // Admin tắt "cho người bán tự khai webhook" → mọi sạp dùng webhook chung của chợ, người bán chỉ xem (allowed: false).

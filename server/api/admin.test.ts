@@ -190,6 +190,38 @@ describe("/api/admin/settings: phiên bản (hai admin sửa cùng lúc)", () =>
     expect((await call("PUT", "/api/admin/settings", adminH, { stageSlideSeconds: 13, _versions: { stageSlideSeconds: "abc" } })).status).toBe(200);
     expect((await call("PUT", "/api/admin/settings", adminH, { stageSlideSeconds: 14 })).status).toBe(200);
   });
+
+  it("webhook Google Chat, đèn / nhạc / video sân khấu, cộng tác viên: lưu kèm phiên bản cũ → 409, giá trị người kia giữ nguyên", async () => {
+    const hook = (n: number) => `https://chat.googleapis.com/v1/spaces/AAA${n}/messages?key=k&token=t${n}`;
+    const music = (volume: number) => ({ url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", playing: false, volume });
+    const cases: [string, unknown, unknown][] = [
+      ["auctionWebhook", hook(1), hook(2)],
+      ["marketWebhook", hook(3), null],
+      ["donationWebhook", hook(5), hook(6)],
+      ["sellerWebhooks", false, true],
+      ["stageLights", false, true],
+      ["stageVideo", true, false],
+      ["stageMusic", music(0.5), music(0.8)],
+      ["collaborators", ["ctv@x.vn"], []],
+    ];
+    for (const [key, first, second] of cases) {
+      const v0 = (await (await call("GET", "/api/admin/settings", adminH)).json()).versions[key] as string;
+      expect(typeof v0, key).toBe("string");
+      // Admin A lưu với phiên bản vừa tải → được, phiên bản đổi.
+      const a = await call("PUT", "/api/admin/settings", adminH, { [key]: first, _versions: { [key]: v0 } });
+      expect(a.status, key).toBe(200);
+      const after = await a.json();
+      expect(after.versions[key], key).not.toBe(v0);
+      // Admin B còn giữ phiên bản lúc tải trang → 409, không ghi.
+      const b = await call("PUT", "/api/admin/settings", adminH, { [key]: second, _versions: { [key]: v0 } });
+      expect(b.status, key).toBe(409);
+      expect((await b.json()).error).toBe("Người khác vừa sửa cài đặt này — hãy tải lại.");
+      const now = (await (await call("GET", "/api/admin/settings", adminH)).json()).settings[key];
+      expect(now, key).toEqual(after.settings[key]);
+      // Tải lại (phiên bản mới) thì lưu được.
+      expect((await call("PUT", "/api/admin/settings", adminH, { [key]: second, _versions: { [key]: after.versions[key] } })).status, key).toBe(200);
+    }
+  });
 });
 
 describe("/api/admin/pending-counts và nhật ký", () => {

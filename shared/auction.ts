@@ -3,6 +3,7 @@
  * Thiết kế: docs/superpowers/specs/2026-11-29-auction-design.md.
  */
 import type { PaymentInfo } from "./orders.ts";
+import { formatVnd } from "./money.ts";
 
 export const LOT_TITLE_MAX = 80;
 export const LOT_DESC_MAX = 1000;
@@ -112,7 +113,7 @@ export function suggestStep(price: number): number {
 /** Nội dung chuyển khoản của món đấu giá. */
 export const payCode = (lotId: number) => `DG${lotId}`;
 
-const vnd = (n: number) => n.toLocaleString("vi-VN") + " đ";
+const vnd = formatVnd;
 
 // ---------------------------------------------------------------- input của admin
 

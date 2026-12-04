@@ -9,7 +9,7 @@ export async function getStallWebhook(sql: Sql, stallId: number): Promise<string
   return r.notify_webhook;
 }
 
-/** url đã kiểm tra bằng parseChatWebhook; null = xoá. */
+/** url đã kiểm tra bằng parseChatWebhook; null = xóa. */
 export async function setStallWebhook(sql: Sql, stallId: number, url: string | null): Promise<string | null> {
   const rows = await sql`update stalls set notify_webhook = ${url} where id = ${stallId} and deleted_at is null returning id`;
   if (!rows.length) throw new NotFoundError("Không có sạp");

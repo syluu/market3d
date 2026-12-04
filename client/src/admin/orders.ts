@@ -10,11 +10,11 @@ import type { OrderView, StatusFilter } from "../../../shared/orders.ts";
 export const ORDER_LIST_LIMIT = 200;
 
 export const ORDER_FILTERS: [StatusFilter, string][] = [
-  ["open", "Đang mở"], ["paid", "Đã thanh toán"], ["completed", "Đã giao"], ["closed", "Đã huỷ / hết hạn"], ["all", "Tất cả"],
+  ["open", "Đang mở"], ["paid", "Đã thanh toán"], ["completed", "Đã giao"], ["closed", "Đã hủy / hết hạn"], ["all", "Tất cả"],
 ];
 
 /**
- * Thanh lọc đơn dùng chung cho admin và người bán: trạng thái, (admin) sạp, ngày đặt, từ khoá, tải lại, xuất CSV.
+ * Thanh lọc đơn dùng chung cho admin và người bán: trạng thái, (admin) sạp, ngày đặt, từ khóa, tải lại, xuất CSV.
  * stalls = undefined → không có ô chọn sạp (trang người bán).
  */
 export function OrderFilterBar(p: {
@@ -43,7 +43,7 @@ export function OrderFilterBar(p: {
 
 /** Chạm mức tối đa → báo còn đơn không hiện. */
 export const truncatedNote = (n: number | undefined) => n !== undefined && n >= ORDER_LIST_LIMIT
-  && html`<p class="muted"><small>Chỉ hiện ${ORDER_LIST_LIMIT} đơn gần nhất — lọc hẹp hơn (ngày, từ khoá) hoặc xuất CSV để xem hết.</small></p>`;
+  && html`<p class="muted"><small>Chỉ hiện ${ORDER_LIST_LIMIT} đơn gần nhất — lọc hẹp hơn (ngày, từ khóa) hoặc xuất CSV để xem hết.</small></p>`;
 
 export function OrdersTab() {
   const staff = useMemo(() => staffApi("/api/admin"), []);

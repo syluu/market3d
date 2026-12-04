@@ -27,9 +27,7 @@ export const BANNER_PREVIEW_TTL_S = 600;
 /** Mỗi ảnh là hai file `<uuid>.webp` và `<uuid>_s.webp`. DB chỉ lưu đường dẫn bản lớn. */
 export const thumbPath = (path: string) => path.replace(/\.webp$/, "_s.webp");
 
-export function formatVnd(n: number): string {
-  return new Intl.NumberFormat("vi-VN").format(n) + " ₫";
-}
+export { formatVnd } from "./money.ts";
 
 export interface SellerProduct {
   id: number;

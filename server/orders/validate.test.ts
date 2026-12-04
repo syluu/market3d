@@ -66,7 +66,7 @@ describe("ký tự NUL", () => {
     expect(() => parseOrderInput({ stallId: 1, items: [{ productId: 1, qty: 1 }], note: "x\u0000" })).toThrow(/Ghi chú không hợp lệ/);
   });
   it("q chứa NUL → ValidationError", () => {
-    expect(() => parseListQuery({ q: "a\u0000" }, true)).toThrow(/Từ khoá không hợp lệ/);
+    expect(() => parseListQuery({ q: "a\u0000" }, true)).toThrow(/Từ khóa không hợp lệ/);
   });
 });
 

@@ -59,8 +59,8 @@ export function SellerPaymentTab() {
     } catch (ex) { setErr(errMsg(ex)); setMsg(""); }
   };
   const clear = async () => {
-    if (!confirm("Xoá thông tin nhận tiền? Người mua sẽ không đặt được hàng của sạp cho tới khi bạn nhập lại.")) return;
-    try { await sellerApi.setPayment(null); setSaved(null); setMsg("Đã xoá"); setErr(""); } catch (ex) { setErr(errMsg(ex)); }
+    if (!confirm("Xóa thông tin nhận tiền? Người mua sẽ không đặt được hàng của sạp cho tới khi bạn nhập lại.")) return;
+    try { await sellerApi.setPayment(null); setSaved(null); setMsg("Đã xóa"); setErr(""); } catch (ex) { setErr(errMsg(ex)); }
   };
 
   if (saved === undefined && !err) return html`<p class="muted">Đang tải…</p>`;
@@ -81,7 +81,7 @@ export function SellerPaymentTab() {
       </label>
       <div class="row">
         <button class="primary">Lưu</button>
-        ${saved && html`<button type="button" class="danger" onClick=${clear}>Xoá</button>`}
+        ${saved && html`<button type="button" class="danger" onClick=${clear}>Xóa</button>`}
         ${msg && html`<span class="ok">${msg}</span>`}
       </div>
       ${err && html`<p class="err">${err}</p>`}

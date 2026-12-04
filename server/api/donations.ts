@@ -25,7 +25,7 @@ export interface DonationDeps {
 const userOf = (req: Request) => (req as AuthedRequest).user;
 const idOf = (req: Request) => parseId(String(req.params.id));
 
-// Memo 2 giây cho bảng vinh danh công khai (nhiều người mở chợ cùng lúc không đập DB); đổi thì xoá.
+// Memo 2 giây cho bảng vinh danh công khai (nhiều người mở chợ cùng lúc không đập DB); đổi thì xóa.
 let boardCache: { at: number; board: Promise<DonationBoard> } | null = null;
 export function invalidateBoard() { boardCache = null; }
 function cachedBoard(sql: Sql): Promise<DonationBoard> {

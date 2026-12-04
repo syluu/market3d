@@ -9,7 +9,7 @@ export async function getPayment(sql: Sql, stallId: number): Promise<PaymentInfo
   return r.pay_bank && r.pay_account && r.pay_name ? { bank: r.pay_bank, account: r.pay_account, name: r.pay_name } : null;
 }
 
-/** null = xoá (sạp ngừng nhận đơn). Đơn đã tạo giữ bản chép riêng nên không bị ảnh hưởng. */
+/** null = xóa (sạp ngừng nhận đơn). Đơn đã tạo giữ bản chép riêng nên không bị ảnh hưởng. */
 export async function setPayment(sql: Sql, stallId: number, p: PaymentInfo | null): Promise<PaymentInfo | null> {
   const rows = await sql`
     update stalls set pay_bank = ${p?.bank ?? null}, pay_account = ${p?.account ?? null}, pay_name = ${p?.name ?? null}
@@ -37,7 +37,7 @@ export async function stallStock(sql: Sql, stallId: number): Promise<Record<numb
 }
 
 // Memo 2 giây cho API công khai: nhiều khách mở popup cùng sạp không đập DB mỗi lần.
-// Mọi thao tác đổi kho đi qua code (đặt/chuyển trạng thái/hết hạn đơn, setStock) đều xoá memo.
+// Mọi thao tác đổi kho đi qua code (đặt/chuyển trạng thái/hết hạn đơn, setStock) đều xóa memo.
 const STOCK_CACHE_MS = 2000;
 const stockCache = new Map<number, { at: number; stock: Promise<Record<number, number>> }>();
 
@@ -51,7 +51,7 @@ export function cachedStallStock(sql: Sql, stallId: number): Promise<Record<numb
   return stock;
 }
 
-/** Xoá memo tồn kho của một sạp; không truyền stallId thì xoá hết. */
+/** Xóa memo tồn kho của một sạp; không truyền stallId thì xóa hết. */
 export function invalidateStockCache(stallId?: number) {
   if (stallId === undefined) stockCache.clear();
   else stockCache.delete(stallId);

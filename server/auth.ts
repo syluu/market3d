@@ -4,6 +4,7 @@ import { sanitizeLook, type Look } from "../shared/config.ts";
 import type { MeView, Role, Staff } from "../shared/catalog.ts";
 import type { Sql } from "./db/index.ts";
 import { env } from "./env.ts";
+import { UserCache, USER_CACHE_TTL_MS, userCacheGeneration } from "./userCache.ts";
 
 export class AuthError extends Error {}
 /** Email không thuộc tên miền được phép (ALLOWED_EMAIL_DOMAINS). message hiện thẳng cho người dùng. */
@@ -34,6 +35,8 @@ export interface AuthDeps {
   allowedDomains?: ReadonlySet<string>;
   /** Gọi sau khi một sạp vừa được nối với người bán (để nạp lại catalog). */
   onLinked?: () => void;
+  /** Giữ user đã nạp trong RAM bao lâu (ms, mặc định USER_CACHE_TTL_MS); 0 = không dùng bộ đệm. */
+  userCacheTtlMs?: number;
 }
 
 export function remoteJwks(supabaseUrl: string): JWTVerifyGetKey {
@@ -82,7 +85,12 @@ export function bidDeniedMessage(domains: ReadonlySet<string> = env.bidEmailDoma
 }
 
 export class Auth {
-  constructor(private d: AuthDeps) {}
+  /** User đã nạp gần đây (xem userCache.ts): yêu cầu kế tiếp của cùng người không phải chạy lại ensureUser. */
+  readonly cache: UserCache<AuthUser> | null;
+  constructor(private d: AuthDeps) {
+    const ttl = d.userCacheTtlMs ?? USER_CACHE_TTL_MS;
+    this.cache = ttl > 0 ? new UserCache<AuthUser>(ttl) : null;
+  }
 
   async verify(token: string): Promise<Claims> {
     let payload: Record<string, unknown>;
@@ -115,8 +123,19 @@ export class Auth {
     return { sub, email: lower, name, googleId: googleIdOf(meta) };
   }
 
+  /**
+   * Xác minh token (luôn làm, kể cả tên miền email) rồi lấy user: còn trong bộ đệm thì dùng luôn, không thì ensureUser.
+   * Bộ đệm được xóa ở mọi chỗ đổi vai trò / khóa / sạp / cộng tác viên (invalidateUser, invalidateAllUsers).
+   */
   async userFromToken(token: string): Promise<AuthUser> {
-    return this.ensureUser(await this.verify(token));
+    const c = await this.verify(token);
+    const googleId = c.googleId ?? null;
+    const hit = this.cache?.get(c.sub, c.email, googleId);
+    if (hit) return { ...hit };
+    const gen = userCacheGeneration();
+    const user = await this.ensureUser(c);
+    this.cache?.set(c.sub, c.email, googleId, user, gen);
+    return { ...user };
   }
 
   /** Tạo user lần đầu; nâng admin theo ADMIN_EMAILS; nối sạp đã gán trước theo email. */

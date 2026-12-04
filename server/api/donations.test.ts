@@ -46,7 +46,7 @@ beforeEach(async () => {
   await db.sql`delete from donations`;
   await saveSettings(db.sql, { donation: { ...DEFAULT_DONATION, enabled: true, payment: PAY, goal: 1_000_000 }, donationWebhook: HOOK }, null);
   msgs.length = 0; chat.length = 0;
-  // các route công khai memo bảng vinh danh 2 giây: test nào đọc board thì đọc sau khi admin đổi (đã xoá memo)
+  // các route công khai memo bảng vinh danh 2 giây: test nào đọc board thì đọc sau khi admin đổi (đã xóa memo)
 });
 
 const give = async (who: Who, amount = 100_000, anonymous = false) => (await json(await call(who, "POST", "/api/donations", { amount, anonymous }))).body;
@@ -115,7 +115,7 @@ describe("báo đã chuyển → admin xác nhận → bảng vinh danh", () => 
     expect((await json(await call("an", "POST", `/api/donations/${d.id}/claim`))).body.status).toBe("claimed"); // bấm lại
     await vi.waitFor(() => expect(chat).toHaveLength(1));
     expect(chat[0]).toContain(`UH${d.id}`);
-    expect(chat[0]).toContain("150.000đ");
+    expect(chat[0]).toContain("150.000 đ");
     expect(chat[0]).toContain("Nguyễn An");
   });
 

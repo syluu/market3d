@@ -1,9 +1,10 @@
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { ApiError } from "../api.ts";
 import { errMsg, html } from "../admin/html.ts";
 import { thumbPath, type UploadTarget } from "../../../shared/seller.ts";
 import { uploadImage } from "../ui/upload.ts";
 import { Lightbox } from "./lightbox.ts";
+import { skippedMessage, takeFiles } from "./imageSlots.ts";
 
 interface Job { id: number; file: File; status: "wait" | "run" | "error"; pct: number; error: string }
 let jobSeq = 0;
@@ -20,6 +21,9 @@ export interface ImageManagerProps {
   onRemove: (path: string) => Promise<void>;
   /** Tải lại dữ liệu: sau khi một ảnh upload xong, hoặc khi server báo danh sách đã đổi (409). */
   onUploaded: () => void;
+  /** Ảnh người bán đã chọn ở form thêm sản phẩm: vào hàng đợi upload ngay khi hiện (một lần), rồi gọi onInitialTaken. */
+  initialFiles?: File[];
+  onInitialTaken?: () => void;
 }
 
 /** Ảnh đã có (‹ › đổi thứ tự, ✕ xóa) và hàng đợi upload (tiến độ, thử lại từng ảnh). Upload lần lượt từng ảnh. */
@@ -28,6 +32,8 @@ export function ImageManager(p: ImageManagerProps) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [zoom, setZoom] = useState<number | null>(null);
+  /** Báo ảnh bị bỏ vì quá số ảnh tối đa. */
+  const [note, setNote] = useState("");
   // Props mới nhất cho các job đang chạy nền (tránh closure cũ).
   const latest = useRef(p);
   latest.current = p;
@@ -50,14 +56,25 @@ export function ImageManager(p: ImageManagerProps) {
   };
 
   const free = p.max - p.paths.length - jobs.length;
-  const pick = (e: Event) => {
-    const input = e.currentTarget as HTMLInputElement;
-    const files = Array.from(input.files ?? []).slice(0, Math.max(0, free));
-    input.value = "";
-    const added: Job[] = files.map((file) => ({ id: ++jobSeq, file, status: "wait", pct: 0, error: "" }));
+  /** Đưa file vào hàng đợi, tối đa số chỗ còn trống; chọn thừa thì báo số ảnh bị bỏ (không bỏ lặng lẽ). */
+  const add = (files: File[], slots: number) => {
+    const { take, skipped } = takeFiles(files, slots);
+    setNote(skippedMessage(take.length, skipped, p.max) ?? "");
+    const added: Job[] = take.map((file) => ({ id: ++jobSeq, file, status: "wait", pct: 0, error: "" }));
     setJobs((js) => [...js, ...added]);
     for (const j of added) enqueue(j);
   };
+  const pick = (e: Event) => {
+    const input = e.currentTarget as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    input.value = "";
+    add(files, free);
+  };
+  useEffect(() => {
+    if (!p.initialFiles?.length) return;
+    add(p.initialFiles, p.max - p.paths.length);
+    p.onInitialTaken?.();
+  }, []);
   const drop = (id: number) => setJobs((js) => js.filter((j) => j.id !== id));
 
   // Đang có ảnh chờ/đang upload thì khóa ‹ › ✕: danh sách trên màn hình sắp đổi.
@@ -108,6 +125,7 @@ export function ImageManager(p: ImageManagerProps) {
       ? html`<p class="muted"><small>Server chưa bật upload ảnh (thiếu SUPABASE_SERVICE_ROLE_KEY).</small></p>`
       : free > 0 && html`<label class="pick">+ Thêm ảnh (còn ${free})
           <input type="file" accept="image/*" multiple hidden onChange=${pick} /></label>`}
+    ${note && html`<p class="err">${note}</p>`}
     ${err && html`<p class="err">${err}</p>`}
     ${zoom !== null && html`<${Lightbox} imageBase=${p.imageBase} paths=${p.paths} start=${zoom} onClose=${() => setZoom(null)} />`}`;
 }

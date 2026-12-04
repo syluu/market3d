@@ -2,6 +2,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createLocalJWKSet, errors, exportJWK, generateKeyPair, SignJWT, type JWK } from "jose";
 import { Auth, AuthError, AccountConflictError, EmailDomainError, canBid, bidDeniedMessage, emailDomainAllowed } from "./auth.ts";
 import { createTestDb, type TestDb } from "./test/db.ts";
+import { clearUserCache, invalidateAllUsers, invalidateUser, UserCache, userCacheGeneration } from "./userCache.ts";
+import { updateUser } from "./admin/users.ts";
+import { createStall, deleteStall } from "./admin/stalls.ts";
+import { saveSettings } from "./settings.ts";
+import { updateMe } from "./me.ts";
 
 const ISSUER = "https://test.supabase.co/auth/v1";
 let db: TestDb;
@@ -169,5 +174,135 @@ describe("Giới hạn tên miền email (ALLOWED_EMAIL_DOMAINS / BID_EMAIL_DOMA
     expect(status).toBe(403);
     expect(body).toEqual({ error: "Chợ chỉ dành cho email @smartosc.com" });
     expect(next).not.toHaveBeenCalled();
+  });
+});
+
+describe("Bộ đệm user đã đăng nhập (DG2)", () => {
+  /** Đếm số transaction ensureUser (mỗi lần nạp user từ DB đúng một sql.begin). */
+  const countLoads = () => vi.spyOn(db.sql, "begin");
+
+  it("lần sau của cùng người không chạy lại ensureUser; sửa thẳng DB không thấy cho tới khi xóa bộ đệm", async () => {
+    clearUserCache();
+    const t = await token({ sub: uid(100), email: "cache@x.vn", user_metadata: { full_name: "Bộ Đệm" } });
+    const spy = countLoads();
+    try {
+      const a = await auth.userFromToken(t);
+      expect(spy).toHaveBeenCalledTimes(1);
+      const b = await auth.userFromToken(t);
+      const c = await auth.userFromToken(await token({ sub: uid(100), email: "cache@x.vn" })); // token khác, cùng người
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(b).toEqual(a);
+      expect(c).toEqual(a);
+      expect(b).not.toBe(a); // bản sao: route sửa req.user không làm hỏng bộ đệm
+      await db.sql`update users set display_name = 'Tên Mới' where id = ${uid(100)}`;
+      expect((await auth.userFromToken(t)).displayName).toBe("Bộ Đệm");
+      invalidateUser(uid(100));
+      expect((await auth.userFromToken(t)).displayName).toBe("Tên Mới");
+      expect(spy).toHaveBeenCalledTimes(2);
+    } finally { spy.mockRestore(); }
+  });
+
+  it("email trong token đổi → nạp lại (ghi email mới)", async () => {
+    clearUserCache();
+    await auth.userFromToken(await token({ sub: uid(101), email: "cu@x.vn" }));
+    const u = await auth.userFromToken(await token({ sub: uid(101), email: "moi@x.vn" }));
+    expect(u.email).toBe("moi@x.vn");
+    const [r] = await db.sql`select email from users where id = ${uid(101)}`;
+    expect(r.email).toBe("moi@x.vn");
+  });
+
+  it("admin khóa tài khoản → yêu cầu kế tiếp bị từ chối ngay (403); mở khóa / đổi vai trò cũng thấy ngay", async () => {
+    clearUserCache();
+    const t = await token({ sub: uid(102), email: "bikhoa@x.vn" });
+    const required = async () => {
+      let status = 0;
+      const res = { status(n: number) { status = n; return this; }, json() { return this; } };
+      const next = vi.fn();
+      await auth.required({ get: () => `Bearer ${t}` } as never, res as never, next);
+      return next.mock.calls.length ? 200 : status;
+    };
+    expect(await required()).toBe(200);
+    await updateUser(db.sql, uid(2), uid(102), { disabled: true });
+    expect(await required()).toBe(403);
+    await updateUser(db.sql, uid(2), uid(102), { disabled: false });
+    expect(await required()).toBe(200);
+    await updateUser(db.sql, uid(2), uid(102), { role: "admin" });
+    expect(await auth.userFromToken(t)).toMatchObject({ role: "admin", staff: "admin" });
+    await updateUser(db.sql, uid(2), uid(102), { role: "user" });
+    expect(await auth.userFromToken(t)).toMatchObject({ role: "user", staff: null });
+  });
+
+  it("gán / gỡ sạp, danh sách cộng tác viên, tự đổi tên: thấy ngay ở yêu cầu kế tiếp", async () => {
+    clearUserCache();
+    const t = await token({ sub: uid(103), email: "nhansap@x.vn" });
+    expect(await auth.userFromToken(t)).toMatchObject({ role: "user", stallId: null, staff: null });
+    const s = await createStall(db.sql, { name: "SẠP ĐỆM", slot: 40, sellerEmail: "nhansap@x.vn" });
+    expect(await auth.userFromToken(t)).toMatchObject({ role: "seller", stallId: s.id });
+    await deleteStall(db.sql, s.id);
+    expect(await auth.userFromToken(t)).toMatchObject({ role: "user", stallId: null });
+
+    await saveSettings(db.sql, { collaborators: ["nhansap@x.vn"] }, null);
+    expect((await auth.userFromToken(t)).staff).toBe("collab");
+    await saveSettings(db.sql, { collaborators: [] }, null);
+    expect((await auth.userFromToken(t)).staff).toBeNull();
+
+    const me = await auth.userFromToken(t);
+    await updateMe(db.sql, me, { displayName: "Chủ Sạp" });
+    expect(await auth.userFromToken(t)).toMatchObject({ displayName: "Chủ Sạp", nameConfirmed: true });
+  });
+
+  it("tên miền email vẫn kiểm tra mỗi lần (không lấy từ bộ đệm)", async () => {
+    clearUserCache();
+    const a = new Auth({ sql: db.sql, jwks: auth["d"].jwks, issuer: ISSUER, adminEmails: new Set(), allowedDomains: new Set(["x.vn"]) });
+    const t = await token({ sub: uid(104), email: "ngoai@gmail.com" });
+    for (let i = 0; i < 2; i++) await expect(a.userFromToken(t)).rejects.toBeInstanceOf(EmailDomainError);
+  });
+
+  it("userCacheTtlMs = 0 → không dùng bộ đệm", async () => {
+    const a = new Auth({ sql: db.sql, jwks: auth["d"].jwks, issuer: ISSUER, adminEmails: new Set(), userCacheTtlMs: 0 });
+    const t = await token({ sub: uid(105), email: "khongdem@x.vn" });
+    const spy = countLoads();
+    try {
+      await a.userFromToken(t);
+      await a.userFromToken(t);
+      expect(spy).toHaveBeenCalledTimes(2);
+    } finally { spy.mockRestore(); }
+  });
+});
+
+describe("UserCache", () => {
+  it("hết hạn theo TTL; email khác / ID Google khác → trượt; token không có ID Google vẫn trúng", () => {
+    let now = 1000;
+    const c = new UserCache<string>(100, 10, () => now);
+    c.set("a", "a@x.vn", "123", "A", userCacheGeneration());
+    expect(c.get("a", "a@x.vn", "123")).toBe("A");
+    expect(c.get("a", "a@x.vn", null)).toBe("A");
+    expect(c.get("a", "khac@x.vn", "123")).toBeNull();
+    c.set("a", "a@x.vn", "123", "A", userCacheGeneration());
+    expect(c.get("a", "a@x.vn", "999")).toBeNull();
+    c.set("a", "a@x.vn", "123", "A", userCacheGeneration());
+    now += 100;
+    expect(c.get("a", "a@x.vn", "123")).toBeNull();
+    expect(c.size).toBe(0);
+  });
+
+  it("đầy thì bỏ người cũ nhất", () => {
+    const c = new UserCache<number>(60_000, 3);
+    for (let i = 0; i < 5; i++) c.set(String(i), `${i}@x.vn`, null, i, userCacheGeneration());
+    expect(c.size).toBe(3);
+    expect(c.get("0", "0@x.vn", null)).toBeNull();
+    expect(c.get("4", "4@x.vn", null)).toBe(4);
+  });
+
+  it("có lần xóa xen giữa lúc nạp → không lưu (dữ liệu đọc trước khi admin sửa có thể đã cũ)", () => {
+    const c = new UserCache<string>();
+    const gen = userCacheGeneration();
+    invalidateUser("b"); // admin khóa trong lúc đang nạp
+    c.set("b", "b@x.vn", null, "cũ", gen);
+    expect(c.get("b", "b@x.vn", null)).toBeNull();
+    c.set("b", "b@x.vn", null, "mới", userCacheGeneration());
+    expect(c.get("b", "b@x.vn", null)).toBe("mới");
+    invalidateAllUsers();
+    expect(c.get("b", "b@x.vn", null)).toBeNull();
   });
 });

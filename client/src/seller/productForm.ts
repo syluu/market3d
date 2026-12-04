@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { errMsg, html, val } from "../admin/html.ts";
 import { api } from "../api.ts";
 import { CATEGORIES, type CategoryId } from "../../../shared/catalog.ts";
@@ -7,6 +7,7 @@ import {
 } from "../../../shared/seller.ts";
 import { MAX_STOCK } from "../../../shared/orders.ts";
 import { ImageManager } from "./images.ts";
+import { skippedMessage, takeFiles } from "./imageSlots.ts";
 
 interface Draft { name: string; price: string; stock: string; description: string; category: CategoryId; onCounter: boolean }
 
@@ -20,13 +21,20 @@ export function ProductForm(p: {
   uploadsEnabled: boolean;
   /** Sạp đã đủ COUNTER_MAX món bày (quầy trước + kệ sau) */
   counterFull: boolean;
-  onSaved: (x: SellerProduct) => Promise<void>;
+  /** `files`: ảnh đã chọn khi thêm sản phẩm mới — người gọi mở form sửa của sản phẩm vừa tạo với các ảnh này (initialFiles). */
+  onSaved: (x: SellerProduct, files: File[]) => Promise<void>;
   onImagesChanged: () => Promise<void>;
   onClose: () => void;
+  /** Ảnh chờ upload ngay khi form sửa hiện (ảnh chọn lúc thêm sản phẩm); onInitialTaken khi đã đưa vào hàng đợi. */
+  initialFiles?: File[];
+  onInitialTaken?: () => void;
 }) {
   const [d, setD] = useState<Draft>(() => toDraft(p.product));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  /** Thêm mới: ảnh đã chọn, upload tự động ngay sau khi tạo sản phẩm. */
+  const [files, setFiles] = useState<File[]>([]);
+  const [fileNote, setFileNote] = useState("");
   const set = (x: Partial<Draft>) => setD({ ...d, ...x });
   const lockCounter = p.counterFull && !p.product?.onCounter;
 
@@ -55,12 +63,21 @@ export function ProductForm(p: {
         ? await api<SellerProduct>(`/api/seller/products/${p.product.id}`, { method: "PATCH", body })
         : await api<SellerProduct>("/api/seller/products", { method: "POST", body });
       setMsg({ text: "Đã lưu lúc " + new Date().toLocaleTimeString("vi-VN"), ok: true });
-      await p.onSaved(saved);
+      await p.onSaved(saved, p.product ? [] : files);
     } catch (err) {
       setMsg({ text: errMsg(err), ok: false });
     } finally {
       setBusy(false);
     }
+  };
+
+  const pickNew = (e: Event) => {
+    const input = e.currentTarget as HTMLInputElement;
+    const chosen = Array.from(input.files ?? []);
+    input.value = "";
+    const { take, skipped } = takeFiles(chosen, PRODUCT_IMAGES_MAX - files.length);
+    setFileNote(skippedMessage(take.length, skipped, PRODUCT_IMAGES_MAX) ?? "");
+    setFiles([...files, ...take]);
   };
 
   const patchImages = async (body: object) => {
@@ -107,8 +124,19 @@ export function ProductForm(p: {
               target=${{ kind: "product", productId: p.product.id }}
               imageBase=${p.imageBase} uploadsEnabled=${p.uploadsEnabled}
               onReorder=${(imagePaths: string[]) => patchImages({ imagePaths })}
-              onRemove=${(path: string) => patchImages({ removeImagePaths: [path] })} onUploaded=${() => { void p.onImagesChanged(); }} />`
-          : html`<p class="muted"><small>Lưu sản phẩm trước, rồi thêm ảnh.</small></p>`}
+              onRemove=${(path: string) => patchImages({ removeImagePaths: [path] })} onUploaded=${() => { void p.onImagesChanged(); }}
+              initialFiles=${p.initialFiles} onInitialTaken=${p.onInitialTaken} />`
+          : !p.uploadsEnabled
+            ? html`<p class="muted"><small>Server chưa bật upload ảnh (thiếu SUPABASE_SERVICE_ROLE_KEY).</small></p>`
+            : html`
+              <div class="images">
+                ${files.map((f, i) => html`<${PendingThumb} key=${i + f.name + f.size} file=${f} main=${i === 0} disabled=${busy}
+                  onRemove=${() => { setFiles(files.filter((_, j) => j !== i)); setFileNote(""); }} />`)}
+              </div>
+              ${files.length < PRODUCT_IMAGES_MAX && html`<label class="pick">+ Chọn ảnh (còn ${PRODUCT_IMAGES_MAX - files.length})
+                <input type="file" accept="image/*" multiple hidden disabled=${busy} onChange=${pickNew} /></label>`}
+              ${fileNote && html`<p class="err">${fileNote}</p>`}
+              ${files.length > 0 && html`<p class="muted"><small>Ảnh được tải lên ngay sau khi bấm Lưu (xem tiến độ từng ảnh ở form sửa).</small></p>`}`}
       </div>
       <div class="row">
         <button class="primary" disabled=${busy}>${busy ? "Đang lưu…" : "Lưu"}</button>
@@ -116,4 +144,20 @@ export function ProductForm(p: {
         ${msg && html`<span class=${msg.ok ? "ok" : "err"}>${msg.text}</span>`}
       </div>
     </form>`;
+}
+
+/** Ảnh đã chọn ở form thêm sản phẩm, chưa tải lên: xem trước (object URL, thu hồi khi bỏ) + nút Bỏ. */
+function PendingThumb(p: { file: File; main: boolean; disabled: boolean; onRemove: () => void }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    const u = URL.createObjectURL(p.file);
+    setUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [p.file]);
+  return html`<figure class="thumb">
+    ${url && html`<img src=${url} alt=${p.file.name} title=${p.file.name} />`}
+    ${p.main && html`<span class="tag">Ảnh chính</span>`}
+    <small class="job-name">${p.file.name}</small>
+    <div class="thumb-act"><button type="button" disabled=${p.disabled} onClick=${p.onRemove}>Bỏ</button></div>
+  </figure>`;
 }

@@ -41,6 +41,4 @@ export interface OrderNoticeMsg {
 /** Sự kiện trên window (client): tab Đơn hàng của người bán tải lại ngay (có tin "order" / bấm popup báo đơn). */
 export const ORDERS_REFRESH = "cho3d:orders-refresh";
 
-export function formatVnd(n: number): string {
-  return n.toLocaleString("vi-VN") + "đ";
-}
+export { formatVnd } from "./money.ts";

@@ -1,4 +1,5 @@
 import { api, serverNow } from "../api.ts";
+import { formatVnd } from "../../../shared/money.ts";
 import {
   EMPTY_AUCTION, LOT_RESULT_LABEL, maxBid as maxBidOf, minBid as minBidOf,
   type AuctionCatalog, type BidState, type AuctionEvent, type AuctionMessage, type AuctionPublic, type LotPublic, type WonLot,
@@ -126,7 +127,7 @@ export const minBid = (l: LotPublic) => minBidOf(bidState(l));
 export const maxBid = (l: LotPublic) => maxBidOf(bidState(l));
 
 // ---- định dạng ----
-export const vnd = (n: number) => n.toLocaleString("vi-VN") + " đ";
+export const vnd = formatVnd;
 /** Giá món chưa mở đấu giá bị server giấu (null) → "xxxx đ". */
 export const HIDDEN_PRICE = "xxxx đ";
 export const price = (n: number | null) => (n === null ? HIDDEN_PRICE : vnd(n));

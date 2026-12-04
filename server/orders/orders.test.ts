@@ -49,12 +49,12 @@ describe("createOrder", () => {
     expect(await stockOf(m.bread)).toBe(0);
   });
 
-  it("tối đa 3 đơn chờ thanh toán; huỷ bớt thì đặt tiếp được", async () => {
+  it("tối đa 3 đơn chờ thanh toán; hủy bớt thì đặt tiếp được", async () => {
     const first = await order(BUYER, [[m.tea, 1]]);
     await order(BUYER, [[m.tea, 1]]);
     await order(BUYER, [[m.tea, 1]]);
     await expect(order(BUYER, [[m.tea, 1]])).rejects.toBeInstanceOf(ConflictError);
-    await transition(db.sql, { buyerId: BUYER }, first.id, "cancel", { actorId: BUYER, reason: "Người mua huỷ" });
+    await transition(db.sql, { buyerId: BUYER }, first.id, "cancel", { actorId: BUYER, reason: "Người mua hủy" });
     await expect(order(BUYER, [[m.tea, 1]])).resolves.toMatchObject({ status: "pending" });
   });
 
@@ -116,16 +116,16 @@ describe("transition", () => {
     await expect(transition(db.sql, { buyerId: BUYER }, o.id, "claim", { actorId: BUYER })).rejects.toThrow(/hết hạn/);
   });
 
-  it("người mua huỷ → trả kho; huỷ lần hai → 409", async () => {
+  it("người mua hủy → trả kho; hủy lần hai → 409", async () => {
     const o = await order(BUYER, [[m.tea, 2]]);
-    const c = await transition(db.sql, { buyerId: BUYER }, o.id, "cancel", { actorId: BUYER, reason: "Người mua huỷ" });
-    expect(c).toMatchObject({ status: "cancelled", cancelReason: "Người mua huỷ" });
+    const c = await transition(db.sql, { buyerId: BUYER }, o.id, "cancel", { actorId: BUYER, reason: "Người mua hủy" });
+    expect(c).toMatchObject({ status: "cancelled", cancelReason: "Người mua hủy" });
     expect(await stockOf(m.tea)).toBe(5);
     await expect(transition(db.sql, { buyerId: BUYER }, o.id, "cancel", { actorId: BUYER })).rejects.toBeInstanceOf(ConflictError);
     expect(await stockOf(m.tea)).toBe(5);
   });
 
-  it("người bán huỷ đơn đã thanh toán (đã hoàn tiền) → trả kho", async () => {
+  it("người bán hủy đơn đã thanh toán (đã hoàn tiền) → trả kho", async () => {
     const o = await order(BUYER, [[m.bread, 1]]);
     await transition(db.sql, { stallId: m.stall1 }, o.id, "confirm", { actorId: SELLER });
     const r = await transition(db.sql, { stallId: m.stall1 }, o.id, "reject", { actorId: SELLER, reason: "Đã hoàn tiền" });

@@ -3,6 +3,7 @@ import { slotPosition, type Role } from "../../shared/catalog.ts";
 import type { AdminUser } from "../../shared/admin.ts";
 import { ValidationError, type UserPatch } from "../validate.ts";
 import { NotFoundError } from "./errors.ts";
+import { invalidateUser } from "../userCache.ts";
 
 interface Row {
   id: string; email: string; display_name: string; role: Role; disabled: boolean;
@@ -43,6 +44,8 @@ export async function updateUser(sql: Sql, actorId: string, id: string, patch: U
     }
     if (patch.disabled !== undefined) await tx`update users set disabled = ${patch.disabled} where id = ${id}`;
   });
+  // Đã ghi xong: yêu cầu kế tiếp của người này đọc lại từ DB (bị khóa → 403 ngay, không chờ hết hạn bộ đệm).
+  invalidateUser(id);
   const [row] = await sql<Row[]>`${userQuery(sql)} where u.id = ${id}`;
   return toAdminUser(row);
 }

@@ -1,7 +1,7 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { errMsg, html, val } from "./html.ts";
-import { api } from "../api.ts";
-import { COLLABORATORS_MAX, type MarketSettings } from "../../../shared/settings.ts";
+import { COLLABORATORS_MAX } from "../../../shared/settings.ts";
+import { fetchSettings, saveSettings, type SettingVersions } from "./settingsApi.ts";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -15,15 +15,18 @@ export function CollabsTab() {
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  /** Phiên bản danh sách đã tải: admin khác vừa thêm / bỏ → 409 "hãy tải lại" (không ghi đè mất người họ vừa thêm). */
+  const ver = useRef<SettingVersions>({});
   useEffect(() => {
-    api<{ settings: MarketSettings }>("/api/admin/settings").then((r) => setList(r.settings.collaborators ?? []), (e) => setMsg({ text: errMsg(e), ok: false }));
+    fetchSettings().then((r) => { setList(r.settings.collaborators ?? []); ver.current = r.versions; }, (e) => setMsg({ text: errMsg(e), ok: false }));
   }, []);
   if (!list) return html`<p class=${msg ? "err" : "muted"}>${msg?.text ?? "Đang tải…"}</p>`;
 
   const save = async (next: string[], text: string) => {
     setBusy(true);
     try {
-      const r = await api<{ settings: MarketSettings }>("/api/admin/settings", { method: "PUT", body: JSON.stringify({ collaborators: next }) });
+      const r = await saveSettings({ collaborators: next }, ver.current);
+      ver.current = r.versions;
       setList(r.settings.collaborators);
       setMsg({ text, ok: true });
       return true;

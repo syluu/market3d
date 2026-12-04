@@ -12,7 +12,7 @@ afterAll(async () => { await db.drop(); });
 beforeEach(async () => { m = await seedMarket(db.sql); });
 
 describe("tài khoản nhận tiền", () => {
-  it("đọc, đặt, xoá; đặt xong thì sạp nhận đơn được", async () => {
+  it("đọc, đặt, xóa; đặt xong thì sạp nhận đơn được", async () => {
     expect(await getPayment(db.sql, m.stall1)).toEqual({ bank: "970436", account: "0011001234567", name: "NGUYEN VAN BAN" });
     expect(await getPayment(db.sql, m.stall2)).toBeNull();
     const p = { bank: "970422", account: "123456789", name: "TRAN THI HAI" };
@@ -34,7 +34,7 @@ describe("tài khoản nhận tiền", () => {
 });
 
 describe("tồn kho", () => {
-  it("người bán sửa kho sản phẩm của mình; sạp khác hoặc đã xoá → 404", async () => {
+  it("người bán sửa kho sản phẩm của mình; sạp khác hoặc đã xóa → 404", async () => {
     expect(await setStock(db.sql, m.stall1, m.tea, 42)).toEqual({ productId: m.tea, stock: 42 });
     await expect(setStock(db.sql, m.stall2, m.tea, 1)).rejects.toBeInstanceOf(NotFoundError);
     await db.sql`update products set deleted_at = now() where id = ${m.bread}`;

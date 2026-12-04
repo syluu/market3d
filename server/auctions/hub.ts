@@ -58,6 +58,7 @@ export class AuctionHub {
   /** Lần đọc trước lỗi: nhịp lập lịch sau thử gửi lại. */
   private retry = false;
   private last: AuctionPublic = EMPTY_AUCTION;
+  private gen = 0;
   private readonly now: () => number;
   private readonly publish: (msg: AuctionMessage) => void;
   private readonly config: () => Promise<TickConfig>;
@@ -76,6 +77,9 @@ export class AuctionHub {
     this.coalesceMs = d.coalesceMs ?? COALESCE_MS;
     this.onWon = d.onWon ?? ((id) => { void notifyLotWon(d.sql, id, d.fetch); });
   }
+
+  /** Tăng ngay mỗi lần changed(): memo dữ liệu công khai khác (danh sách đầy đủ, chi tiết món — api/auctions.ts) so số này để bỏ bản cũ. */
+  get generation(): number { return this.gen; }
 
   /** Trạng thái công khai hiện tại (memo; hết hạn khi có đổi hoặc khi hết khoảng hiện kết quả). Có seq của tin gần nhất. */
   state(): Promise<AuctionPublic> {
@@ -98,6 +102,7 @@ export class AuctionHub {
    * Trả về trạng thái đã phát (đọc lỗi → trạng thái tốt gần nhất, không phát). Không bao giờ reject.
    */
   changed(event: AuctionEvent = { type: "update" }): Promise<AuctionPublic> {
+    this.gen++;
     this.cache = null;
     this.nextAt = 0;
     this.queue.push(event);

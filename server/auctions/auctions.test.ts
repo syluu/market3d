@@ -413,7 +413,7 @@ describe("hub", () => {
   it("tin Google Chat khi chốt có người thắng: mã, giá, người thắng; không có PUBLIC_URL thì không kèm link", () => {
     const text = lotWonText({ id: 7, title: "Loa *xịn*", code: "DG7", amount: 1_200_000, winner: "An", email: "an@x.vn" }, "", "Chợ");
     expect(text).toContain("DG7");
-    expect(text).toContain("1.200.000đ");
+    expect(text).toContain("1.200.000 đ");
     expect(text).toContain("An");
     expect(text).not.toContain("*xịn*");
     expect(text).not.toContain("<");

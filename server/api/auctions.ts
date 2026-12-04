@@ -5,7 +5,7 @@ import { parseId, ValidationError } from "../validate.ts";
 import { loadSettings } from "../settings.ts";
 import { NotFoundError } from "../admin/errors.ts";
 import type { ImageStore } from "../imageStore.ts";
-import { RateLimiter, rateLimit } from "../rateLimit.ts";
+import { RateLimiter, rateLimit, rateLimitByIp } from "../rateLimit.ts";
 import { handle } from "./handle.ts";
 import type { AuctionHub } from "../auctions/hub.ts";
 import { placeBid } from "../auctions/bids.ts";
@@ -17,7 +17,7 @@ import {
 } from "../auctions/admin.ts";
 import { lotNotice, sendNotice, type NoticeFn } from "../auctions/notify.ts";
 import { setAudit } from "../admin/audit.ts";
-import { parseLotInput, payCode, type AdminLot, type LotInput } from "../../shared/auction.ts";
+import { parseLotInput, payCode, type AdminLot, type AuctionCatalog, type LotInput, type LotPublic } from "../../shared/auction.ts";
 import { confirmAuctionUpload, createAuctionUpload } from "../auctions/images.ts";
 import { lotClaimedText, notifyChat, publicOrigin, type FetchFn } from "../notify/chat.ts";
 
@@ -26,8 +26,15 @@ export interface AuctionDeps {
   sql: Sql;
   hub: AuctionHub;
   now?: () => number;
-  /** Test truyền giới hạn riêng. Mặc định: 20 lượt trả / 10 giây mỗi người. */
-  limits?: { bids?: RateLimiter };
+  /**
+   * Test truyền giới hạn riêng. Mặc định: 20 lượt trả / 10 giây mỗi người; route công khai GET /api/auctions/catalog và
+   * GET /api/auctions/:id mỗi route 600 lần / phút mỗi IP (rộng tay: cả văn phòng có thể chung một IP; DB đã có cache nên chỉ chặn gọi dồn bất thường).
+   */
+  limits?: { bids?: RateLimiter; catalog?: RateLimiter; lot?: RateLimiter };
+  /** Số proxy phía trước để lấy IP thật cho giới hạn theo IP (rateLimit.ts clientIp). Mặc định env TRUST_PROXY_HOPS. */
+  proxyHops?: number;
+  /** Memo dữ liệu công khai (danh sách đầy đủ, chi tiết món), ms. Mặc định PUBLIC_MEMO_MS; hub báo đổi thì bỏ ngay. */
+  memoMs?: number;
   /** Test thay fetch khi gửi Google Chat. */
   fetch?: FetchFn;
 }
@@ -45,6 +52,34 @@ export interface AdminAuctionDeps {
 }
 
 const userOf = (req: Request) => (req as AuthedRequest).user;
+
+export const PUBLIC_MEMO_MS = 3000;
+const PUBLIC_LIMIT_PER_MIN = 600;
+
+/**
+ * Memo ngắn cho dữ liệu đấu giá công khai đọc nhiều (như bảng vinh danh ủng hộ, memo 2 s): nhiều người mở popup cùng lúc
+ * không đập DB (pool ít kết nối, tranh với lượt trả giá). Bỏ ngay khi hub báo đổi (generation tăng ở mỗi changed()),
+ * còn lại hết hạn sau ttlMs. Đọc lỗi thì không giữ. Giữ tối đa `max` khóa (vượt thì xóa hết, đọc lại từ đầu).
+ */
+export class PublicMemo<T> {
+  private entries = new Map<string, { gen: number; at: number; p: Promise<T> }>();
+
+  constructor(private ttlMs: number, private generation: () => number, private now: () => number = Date.now, private max = 500) {}
+
+  get(key: string, load: () => Promise<T>): Promise<T> {
+    const gen = this.generation();
+    const t = this.now();
+    const hit = this.entries.get(key);
+    if (hit && hit.gen === gen && t - hit.at < this.ttlMs) return hit.p;
+    if (this.entries.size >= this.max) this.entries.clear();
+    const p = load();
+    const entry = { gen, at: t, p };
+    this.entries.set(key, entry);
+    p.catch(() => { if (this.entries.get(key) === entry) this.entries.delete(key); });
+    return p;
+  }
+}
+
 /** Đối tượng trong nhật ký quản trị: "DG12 Loa bluetooth". */
 const auditTarget = (l: AdminLot) => `${payCode(l.id)} ${l.title}`;
 const idOf = (req: Request) => parseId(String(req.params.id));
@@ -75,9 +110,16 @@ export function auctionApiRoutes(app: Application, d: AuctionDeps) {
     res.json(await d.hub.state());
   }));
   // Danh sách đầy đủ (popup "Xem tất cả"); đăng ký trước /:id để "catalog" không bị hiểu là id.
-  app.get("/api/auctions/catalog", handle(async (_req, res) => {
+  // Hai route công khai đọc nhiều dòng (tới 230 món / 50 lượt trả): memo ngắn + giới hạn theo IP.
+  const memoMs = d.memoMs ?? PUBLIC_MEMO_MS;
+  const generation = () => d.hub.generation;
+  const catalogMemo = new PublicMemo<AuctionCatalog>(memoMs, generation);
+  const lotMemo = new PublicMemo<LotPublic | null>(memoMs, generation);
+  const catalogLimit = rateLimitByIp(d.limits?.catalog ?? new RateLimiter(PUBLIC_LIMIT_PER_MIN), d.proxyHops);
+  const lotLimit = rateLimitByIp(d.limits?.lot ?? new RateLimiter(PUBLIC_LIMIT_PER_MIN), d.proxyHops);
+  app.get("/api/auctions/catalog", catalogLimit, handle(async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
-    res.json(await loadAuctionCatalog(d.sql));
+    res.json(await catalogMemo.get("all", () => loadAuctionCatalog(d.sql)));
   }));
 
   // Gắn đăng nhập theo từng route (không dùng router.use): GET /api/auctions/:id vẫn công khai.
@@ -112,8 +154,9 @@ export function auctionApiRoutes(app: Application, d: AuctionDeps) {
   }));
 
   // Đăng ký sau /won để "won" không bị hiểu là :id.
-  app.get("/api/auctions/:id", handle(async (req, res) => {
-    const lot = await loadLotPublic(d.sql, idOf(req));
+  app.get("/api/auctions/:id", lotLimit, handle(async (req, res) => {
+    const id = idOf(req);
+    const lot = await lotMemo.get(String(id), () => loadLotPublic(d.sql, id));
     if (!lot) throw new NotFoundError("Không có món đấu giá này");
     res.setHeader("Cache-Control", "no-store");
     res.json(lot);

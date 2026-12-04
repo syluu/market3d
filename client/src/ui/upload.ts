@@ -135,7 +135,9 @@ function audioDuration(file: File): Promise<number | undefined> {
  * Nhạc sân khấu (admin): kiểm tra loại / cỡ → vé (POST /api/admin/stage/audio/uploads) → PUT nguyên file (không chuyển mã,
  * MIME chuẩn để bucket nhận) lên bucket public-images → xác nhận (bài vào thư viện ngay). onProgress nhận 0…1.
  */
-export async function uploadStageAudio(file: File, onProgress: (f: number) => void): Promise<{ track: StageTrack; tracks: StageTrack[] }> {
+export async function uploadStageAudio(
+  file: File, onProgress: (f: number) => void,
+): Promise<{ track: StageTrack; tracks: StageTrack[]; versions?: Partial<Record<string, string>> }> {
   const type = stageAudioType(file.name, file.type);
   if (!type) throw new Error("Chỉ nhận file nhạc .mp3, .m4a, .ogg hoặc .wav");
   if (file.size > STAGE_AUDIO_MAX_BYTES) throw new Error(`File lớn hơn ${formatBytes(STAGE_AUDIO_MAX_BYTES)} (file này ${formatBytes(file.size)})`);
@@ -145,7 +147,8 @@ export async function uploadStageAudio(file: File, onProgress: (f: number) => vo
     method: "POST", body: JSON.stringify({ name: file.name, size: file.size, type: file.type }),
   });
   await putFile(t.uploadUrl, new Blob([file], { type: t.contentType }), (sent) => onProgress(Math.min(0.99, sent / file.size)), 15 * 60_000, t.uploadFields);
-  const r = await api<{ track: StageTrack; tracks: StageTrack[] }>("/api/admin/stage/audio/uploads/confirm", {
+  // versions: phiên bản cài đặt sau khi thêm bài (trang admin dùng cho lần sửa thư viện kế tiếp).
+  const r = await api<{ track: StageTrack; tracks: StageTrack[]; versions?: Partial<Record<string, string>> }>("/api/admin/stage/audio/uploads/confirm", {
     method: "POST", body: JSON.stringify({ path: t.path, title: trackTitleFromFilename(file.name), durationSec: await duration }),
   });
   onProgress(1);

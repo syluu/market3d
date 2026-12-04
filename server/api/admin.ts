@@ -244,7 +244,9 @@ export function adminApiRoutes(app: Application, d: AdminDeps) {
   r.post("/stage/audio/uploads/confirm", needImages, handle(async (req, res) => {
     const r2 = await confirmStageAudioUpload(d.sql, d.images!, req.body, (req as AuthedRequest).user.id);
     console.log(`[admin] Thư viện nhạc: thêm ${r2.track.path} (${r2.track.size} byte)`);
-    res.json(r2);
+    // Kèm phiên bản thư viện mới: trang admin vừa tải bài lên dùng nó cho lần đổi tên / xóa kế tiếp (không bị 409 nhầm).
+    const versions = await settingVersions(d.sql);
+    res.json({ ...r2, versions: { stageTracks: versions.stageTracks } });
   }));
 
   adminBannerRoutes(r, { sql: d.sql, catalog: d.catalog, images: d.images ?? null, imageBase: d.imageBase ?? "" });

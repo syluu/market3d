@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { errors } from "jose";
 import { Auth } from "./auth.ts";
+import { invalidateUser } from "./userCache.ts";
 import { authorizeJoin, JoinRejectedError, MSG_DISABLED, MSG_INVALID, MSG_LOGIN_REQUIRED, MSG_UNAVAILABLE } from "./joinAuth.ts";
 import { createTestDb, type TestDb } from "./test/db.ts";
 import { createTestSigner, TEST_ISSUER, type TestSigner } from "./test/jwt.ts";
@@ -51,6 +52,7 @@ describe("authorizeJoin", () => {
     const t = await signer.token(uid(1), "khoa@x.vn");
     await auth.userFromToken(t);
     await db.sql`update users set disabled = true where id = ${uid(1)}`;
+    invalidateUser(uid(1)); // sửa thẳng DB thay cho admin (updateUser tự xóa bộ đệm)
     const e = await rejection(authorizeJoin(t, { auth, allowGuests: false }));
     expect(e).toBeInstanceOf(JoinRejectedError);
     expect((e as Error).message).toBe(MSG_DISABLED);
@@ -62,6 +64,7 @@ describe("authorizeJoin", () => {
       userId: uid(2), name: "an", look: null, role: "user", stallId: null,
     });
     await db.sql`update users set display_name = 'Cô Ba', look = ${db.sql.json(LOOK)} where id = ${uid(2)}`;
+    invalidateUser(uid(2));
     expect(await authorizeJoin(t, { auth, allowGuests: true })).toMatchObject({ userId: uid(2), name: "Cô Ba", look: LOOK });
   });
 

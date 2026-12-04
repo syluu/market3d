@@ -5,6 +5,7 @@ import type { AdminStall } from "../../shared/admin.ts";
 import type { StallInput } from "../validate.ts";
 import { MAX_SLOT } from "../../shared/admin.ts";
 import { ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
+import { invalidateAllUsers } from "../userCache.ts";
 
 type Tx = postgres.TransactionSql<{}>;
 
@@ -52,7 +53,7 @@ export async function openOrderCount(q: Sql | Tx, stallId: number): Promise<numb
 
 const openOrdersMsg = (n: number, what: string) =>
   `Sạp đang có ${n} đơn chưa xong (chờ chuyển khoản, chờ xác nhận hoặc đã trả tiền chưa giao). ` +
-  `Hãy xác nhận / giao / huỷ hết các đơn này ở tab Đơn hàng rồi mới ${what}.`;
+  `Hãy xác nhận / giao / hủy hết các đơn này ở tab Đơn hàng rồi mới ${what}.`;
 
 /** Lỗi unique của Postgres → ConflictError có thông báo dễ hiểu. */
 function mapUnique(e: unknown): never {
@@ -132,6 +133,7 @@ export const mapStallConflict = mapUnique;
 export async function createStall(sql: Sql, input: StallInput & { name: string }): Promise<AdminStall> {
   try {
     const id = await sql.begin((tx) => insertStallTx(tx, input));
+    if (input.sellerEmail) invalidateAllUsers(); // người bán được nối sạp → vai trò / sạp trong bộ đệm đăng nhập đã cũ
     return (await getStall(sql, id))!;
   } catch (e) { return mapUnique(e); }
 }
@@ -189,6 +191,7 @@ export async function updateStall(
       await tx`update stalls set version = version + 1 where id = ${id}`;
       return cleared;
     });
+    if (input.sellerEmail !== undefined) invalidateAllUsers(); // người bán cũ / mới đổi vai trò, sạp
     if (cleared) opts.onBannerCleared?.(cleared);
     if (change) opts.onSellerChanged?.(change);
     return (await getStall(sql, id))!;
@@ -203,7 +206,7 @@ export async function updateStall(
  * Còn đơn chưa xong → ConflictError, trừ khi force (các đơn vẫn ở tab Đơn hàng để admin xử lý).
  */
 export async function deleteStall(sql: Sql, id: number, opts: { force?: boolean } = {}): Promise<ClearedBanner> {
-  return sql.begin(async (tx) => {
+  const cleared = await sql.begin(async (tx) => {
     const [row] = await tx<{ seller_id: string | null }[]>`
       select seller_id from stalls where id = ${id} and deleted_at is null for update`;
     if (!row) throw new NotFoundError("Không có sạp");
@@ -217,4 +220,6 @@ export async function deleteStall(sql: Sql, id: number, opts: { force?: boolean 
     if (row.seller_id) await demote(tx, row.seller_id);
     return cleared;
   });
+  invalidateAllUsers(); // người bán về 'user', không còn sạp
+  return cleared;
 }

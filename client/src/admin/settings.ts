@@ -12,20 +12,34 @@ import { CHAIN_GAP_SEC, RESULT_SEC } from "../../../shared/auction.ts";
 import { WebhookCard } from "../orders/webhookCard.ts";
 import { fetchSettings, saveSettings, type SettingVersions } from "./settingsApi.ts";
 
-type Settings = { settings: MarketSettings };
-const getSettings = async () => (await api<Settings>("/api/admin/settings")).settings;
-const putSettings = async (body: Partial<MarketSettings>) =>
-  (await api<Settings>("/api/admin/settings", { method: "PUT", body: JSON.stringify(body) })).settings;
+/**
+ * Đọc / lưu riêng một khóa cài đặt, giữ phiên bản đã đọc: lưu gửi kèm phiên bản → người khác vừa sửa khóa này thì
+ * server trả 409 "Người khác vừa sửa cài đặt này — hãy tải lại." (hiện thẳng ở thẻ). Lưu xong dùng phiên bản mới.
+ */
+function useSettingKey<K extends keyof MarketSettings>(key: K) {
+  const ver = useRef<SettingVersions>({});
+  return {
+    load: async (): Promise<MarketSettings[K]> => {
+      const r = await fetchSettings();
+      ver.current = { ...ver.current, [key]: r.versions[key] };
+      return r.settings[key];
+    },
+    save: async (value: MarketSettings[K]): Promise<MarketSettings[K]> => {
+      const r = await saveSettings({ [key]: value } as Partial<MarketSettings>, ver.current);
+      ver.current = { ...ver.current, [key]: r.versions[key] };
+      return r.settings[key];
+    },
+  };
+}
 const testHook = (target: "auction" | "market" | "donation") => (url: string) =>
   api<void>("/api/admin/notify/test", { method: "POST", body: JSON.stringify({ webhook: url, target }) });
 
 /** Webhook Google Chat cho đấu giá: người thắng báo đã chuyển khoản → tin vào Space của công ty. */
 function AuctionWebhookCard() {
+  const hook = useSettingKey("auctionWebhook");
   return html`<${WebhookCard} title="Đấu giá: thông báo qua Google Chat"
     hint=${"Khi người thắng bấm \u201CTôi đã chuyển khoản\u201D, chợ gửi tin (mã DG…, món, số tiền, người thắng) vào Space này để kiểm tra tài khoản công ty."}
-    load=${async () => (await getSettings()).auctionWebhook}
-    save=${async (url: string | null) => (await putSettings({ auctionWebhook: url })).auctionWebhook}
-    test=${testHook("auction")} />`;
+    load=${hook.load} save=${hook.save} test=${testHook("auction")} />`;
 }
 
 /**
@@ -36,11 +50,13 @@ function OrderWebhookCard() {
   const [own, setOwn] = useState<boolean | null>(null);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { getSettings().then((s) => setOwn(s.sellerWebhooks), (e) => setMsg({ text: errMsg(e), ok: false })); }, []);
+  const sellerHooks = useSettingKey("sellerWebhooks");
+  const marketHook = useSettingKey("marketWebhook");
+  useEffect(() => { sellerHooks.load().then(setOwn, (e) => setMsg({ text: errMsg(e), ok: false })); }, []);
   if (own === null) return html`<div class="card"><h3>Đơn hàng: thông báo qua Google Chat</h3><p class=${msg ? "err" : "muted"}>${msg?.text ?? "Đang tải…"}</p></div>`;
   const toggle = async (v: boolean) => {
     setBusy(true);
-    try { setOwn((await putSettings({ sellerWebhooks: v })).sellerWebhooks); setMsg({ text: "Đã lưu", ok: true }); }
+    try { setOwn(await sellerHooks.save(v)); setMsg({ text: "Đã lưu", ok: true }); }
     catch (e) { setMsg({ text: errMsg(e), ok: false }); }
     setBusy(false);
   };
@@ -58,9 +74,7 @@ function OrderWebhookCard() {
     </div>
     ${!own && html`<${WebhookCard} title="Webhook chung cho đơn của mọi sạp"
       hint=${"Khi người mua bấm \u201CTôi đã chuyển khoản\u201D ở bất kỳ sạp nào, chợ gửi tin (sạp, mã đơn, số tiền, món) vào Space này và tag chủ sạp."}
-      load=${async () => (await getSettings()).marketWebhook}
-      save=${async (url: string | null) => (await putSettings({ marketWebhook: url })).marketWebhook}
-      test=${testHook("market")} />`}`;
+      load=${marketHook.load} save=${marketHook.save} test=${testHook("market")} />`}`;
 }
 
 /** Đấu giá: tài khoản công ty nhận tiền, nối tiếp tự động, thời gian hiện kết quả. Không công khai (chỉ admin / người thắng). */
@@ -213,6 +227,7 @@ function useSettingForm<K extends "donation">(key: K) {
  */
 function DonationCard({ imageBase }: { imageBase: string }) {
   const { form, msg, setMsg, busy, setBusy, edit, save } = useSettingForm("donation");
+  const hook = useSettingKey("donationWebhook");
   if (!form) return html`<div class="card"><h3>Hòm công đức</h3><p class=${msg ? "err" : "muted"}>${msg?.text ?? "Đang tải…"}</p></div>`;
   const pay = form.payment ?? { bank: BANKS[0].bin, account: "", name: "" };
   const editPay = (p: Partial<PaymentInfo>) => {
@@ -263,9 +278,7 @@ function DonationCard({ imageBase }: { imageBase: string }) {
     </form>
     <${WebhookCard} title="Ủng hộ: thông báo qua Google Chat"
       hint=${"Khi người ủng hộ bấm \u201CTôi đã chuyển khoản\u201D, chợ gửi tin (mã UH…, số tiền, tên, email) vào Space này để kiểm tra tài khoản quỹ rồi xác nhận ở tab Ủng hộ."}
-      load=${async () => (await getSettings()).donationWebhook}
-      save=${async (url: string | null) => (await putSettings({ donationWebhook: url })).donationWebhook}
-      test=${testHook("donation")} />`;
+      load=${hook.load} save=${hook.save} test=${testHook("donation")} />`;
 }
 
 /**

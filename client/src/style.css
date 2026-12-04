@@ -66,6 +66,19 @@ body { background: transparent; }
 .where-btn:hover { border-color: var(--accent); }
 .where-btn.help-btn { width: 32px; padding: 0; border-radius: 50%; font-size: 15px; }
 @media (max-width: 560px) { .where { padding: 6px 8px 6px 12px; gap: 6px; max-width: calc(100vw - 72px); } .where-btn { height: 30px; padding: 0 8px; } .where-btn.help-btn { width: 30px; } }
+/* Điện thoại: khung "Bạn đang ở" thành một dòng mảnh (bỏ nhãn nhỏ, chữ 13px) sát dưới thanh trên; đứng yên vài giây thì
+   chữ "Gần sạp…" tự thu lại (main.ts showWhere → .idle), chỉ còn nút 🔎 Sạp / ?. Phần đầu màn hình ≤ ~120px. */
+@media (max-width: 560px) {
+  .where { top: 60px; padding: 3px 4px 3px 10px; gap: 4px; border-radius: 10px; }
+  .where small { display: none; }
+  .where b { font-size: 13px; }
+  .where-btn { height: 28px; }
+  .where-btn.help-btn { width: 28px; }
+  .where-text { max-width: 60vw; transition: max-width 0.4s ease, opacity 0.3s; }
+  .where.idle { padding-left: 4px; }
+  .where.idle .where-text { max-width: 0; opacity: 0; }
+}
+@media (max-width: 560px) and (prefers-reduced-motion: reduce) { .where-text { transition: none; } }
 
 .perf { position: fixed; top: 64px; right: 8px; width: 238px; box-sizing: border-box; background: var(--panel); border-radius: 12px; padding: 10px 14px; z-index: 5; font-size: 13px; }
 .perf-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
@@ -226,9 +239,9 @@ body.customizing .hint, body.customizing .where { display: none; }
   .top-right { gap: 6px; }
   .brand { flex: 1 1 auto; min-width: 0; max-width: none; font-size: 17px; letter-spacing: 0.02em; }
   /* Màn hẹp: chữ chạy là dải mảnh ngay dưới thanh trên cùng (rộng hết màn), không tranh chỗ với tên chợ. */
-  .ticker { position: absolute; top: calc(100% + 4px); left: 0; right: 0; height: 24px; background: rgba(40, 18, 28, 0.82); }
-  .ticker-text { font-size: 12.5px; }
-  body.has-ticker .where, body.has-ticker .right-col, body.has-ticker .ab-root, body.has-ticker .music-hint { top: 92px; }
+  .ticker { position: absolute; top: calc(100% + 3px); left: 0; right: 0; height: 20px; border-radius: 6px; background: rgba(40, 18, 28, 0.82); }
+  .ticker-text { font-size: 11.5px; }
+  body.has-ticker .where, body.has-ticker .right-col, body.has-ticker .ab-root, body.has-ticker .music-hint { top: 82px; }
 }
 
 /* ---- Popup sạp: menu, sản phẩm, ảnh lớn (bước 4) ---- */
@@ -322,7 +335,10 @@ body.customizing .yt-panel, body.customizing .yt-chip { right: auto; left: 8px; 
 @media (max-width: 760px) {
   .yt-panel, .yt-chip { top: 122px; bottom: auto; left: 8px; right: auto; }
 }
-@media (max-width: 560px) { body.has-ticker .yt-panel, body.has-ticker .yt-chip { top: 150px; } }
+@media (max-width: 560px) {
+  .yt-panel, .yt-chip { top: 100px; }
+  body.has-ticker .yt-panel, body.has-ticker .yt-chip { top: 122px; }
+}
 /* Điện thoại xoay ngang (thấp): không đủ cao cho cột trái → ngay bên phải ô chat (rộng 360 px), dưới khung "Bạn đang ở";
    không đè ô chat, joystick, nút 🔎 Sạp / ?. */
 @media (max-height: 500px) {
@@ -367,7 +383,8 @@ body.customizing .yt-panel, body.customizing .yt-chip { right: auto; left: 8px; 
 .pay-rows { width: 100%; }
 .pay-row { display: grid; grid-template-columns: 7.5em 1fr auto; align-items: center; gap: 8px; padding: 5px 0; }
 .pay-row span { color: var(--muted); }
-.pay-row b { word-break: break-all; }
+.pay-row b { overflow-wrap: anywhere; } /* tên chủ tài khoản: chỉ ngắt từ quá dài, không cắt giữa chữ */
+.pay-row b.pay-acct { word-break: break-all; } /* số tài khoản là một dãy số dài: ngắt ở đâu cũng được */
 .pay-row .copy { padding: 4px 8px; font-size: 12px; }
 .pay-row b { user-select: all; -webkit-user-select: all; } /* chạm một lần chọn hết: dễ chép tay khi nút Sao chép không chạy */
 .pay-row .copy-err { grid-column: 1 / -1; color: var(--bad); font-size: 12px; }
@@ -379,9 +396,11 @@ body.customizing .yt-panel, body.customizing .yt-chip { right: auto; left: 8px; 
 /* Thẻ "Mở bằng Chrome/Safari để đăng nhập" (auth.ts, webview Zalo / Facebook…) */
 .iab-link { padding: 8px 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.06); font-size: 13px; word-break: break-all; user-select: all; -webkit-user-select: all; }
 .iab-open { display: inline-flex; align-items: center; padding: 8px 12px; border-radius: 9px; background: var(--accent); color: #fff; font-weight: 600; text-decoration: none; }
-/* Giỏ: báo đã giảm số lượng / có món vượt số còn lại (nút Đặt hàng khoá) */
+/* Giỏ: báo đã giảm số lượng / có món vượt số còn lại (nút Đặt hàng khóa) */
 .co-stock-note { margin: 4px 0; color: var(--warn); font-size: 13px; }
 .co-stock-note:empty { display: none; }
+.co-closed { margin: 4px 0; color: var(--warn); font-size: 13px; line-height: 1.5; }
+.co-closed .co-clear { margin-left: 4px; padding: 3px 10px; border: 1px solid var(--panel-line); border-radius: 8px; background: rgba(255, 255, 255, 0.08); color: var(--text); font: inherit; cursor: pointer; }
 .pay-countdown { text-align: center; color: var(--warn); margin: 8px 0; }
 .pay-items { margin-top: 8px; border-top: 1px solid var(--panel-line); padding-top: 8px; }
 .pay-items > div { display: flex; justify-content: space-between; padding: 2px 0; }
@@ -404,6 +423,8 @@ body.customizing .yt-panel, body.customizing .yt-chip { right: auto; left: 8px; 
 .buy button:disabled { opacity: 0.45; cursor: not-allowed; }
 .buy-add { background: rgba(242, 179, 61, 0.14); color: var(--warn); border: 2px solid var(--warn); }
 .buy-now { background: #ee4d2d; color: #fff; border: 2px solid #ee4d2d; }
+/* Sạp chưa nhận đặt hàng online: một dòng báo chiếm cả chân popup thay cho hai nút mua. */
+.buy-closed { grid-column: 1 / -1; margin: 0; padding: 12px 14px; border: 1px dashed var(--panel-line); border-radius: 12px; color: var(--muted); font-size: 15px; text-align: center; }
 
 /* ---------- Đấu giá (auction/*) ---------- */
 /* Bảng góc phải: ngay dưới bảng Độ mượt (top đặt bằng JS theo bảng đó). Màn hẹp: nút 🔨 mở / đóng danh sách. */

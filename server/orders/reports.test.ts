@@ -20,7 +20,7 @@ async function paidAt(o: OrderView, at: string) {
 }
 
 describe("listOrders", () => {
-  it("lọc theo trạng thái, sạp, từ khoá; đơn đang mở lên đầu", async () => {
+  it("lọc theo trạng thái, sạp, từ khóa; đơn đang mở lên đầu", async () => {
     const a = await order(BUYER, m.tea, 1);
     const b = await order(BUYER2, m.tea, 1);
     await transition(db.sql, { stallId: m.stall1 }, a.id, "confirm", { actorId: SELLER });
@@ -67,7 +67,7 @@ describe("số liệu", () => {
     ]);
   });
 
-  it("sản phẩm đã xoá nhưng từng bán vẫn có trong byProduct (stock = null)", async () => {
+  it("sản phẩm đã xóa nhưng từng bán vẫn có trong byProduct (stock = null)", async () => {
     const o = await order(BUYER, m.bread, 1);
     await paidAt(o, "2026-11-21T03:00:00Z");
     await db.sql`update products set deleted_at = now() where id = ${m.bread}`;

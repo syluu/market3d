@@ -161,7 +161,7 @@ describe("thắng → giỏ → báo chuyển khoản → admin xác nhận", ()
     expect(chat.sent[1].url).toBe(HOOK);
     expect(chat.sent[1].text).toContain("cần kiểm tra chuyển khoản");
     expect(chat.sent[1].text).toContain(`DG${id}`);
-    expect(chat.sent[1].text).toContain("260.000đ");
+    expect(chat.sent[1].text).toContain("260.000 đ");
     expect(chat.sent[1].text).toContain("Loa bluetooth");
   });
 

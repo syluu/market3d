@@ -3,6 +3,7 @@ import {
 } from "../shared/settings.ts";
 import type { Sql } from "./db/index.ts";
 import { ConflictError } from "./admin/errors.ts";
+import { invalidateAllUsers } from "./userCache.ts";
 
 /** Phiên bản từng cài đặt (theo tên trong MarketSettings): updated_at tính bằng micro giây; "0" = chưa từng lưu. */
 export type SettingVersions = Partial<Record<keyof MarketSettings, string>>;
@@ -64,5 +65,7 @@ export async function saveSettings(
         on conflict (key) do update set value = excluded.value, updated_at = clock_timestamp(), updated_by = excluded.updated_by`;
     }
   });
+  // Danh sách cộng tác viên đổi → quyền vào trang quản trị (staff) trong bộ đệm đăng nhập đã cũ.
+  if (patch.collaborators !== undefined) invalidateAllUsers();
   return loadSettings(sql);
 }

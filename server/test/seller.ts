@@ -1,4 +1,5 @@
 import type { Sql } from "../db/index.ts";
+import { clearUserCache } from "../userCache.ts";
 
 export const SELLER = "00000000-0000-0000-0000-0000000005e1";
 export const SELLER2 = "00000000-0000-0000-0000-0000000005e2";
@@ -9,6 +10,7 @@ export async function seedSellers(sql: Sql): Promise<{ stall: number; stall2: nu
   await sql`delete from products`;
   await sql`delete from stalls`;
   await sql`delete from users`;
+  clearUserCache(); // user được tạo lại bằng SQL trực tiếp → bộ đệm đăng nhập phải quên bản cũ
   await sql`insert into users (id, email, display_name, role) values
     (${SELLER}, 'ban@x.vn', 'Chị Bán', 'seller'),
     (${SELLER2}, 'ban2@x.vn', 'Anh Bán', 'seller'),

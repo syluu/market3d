@@ -238,8 +238,13 @@ describe("Thư viện nhạc: POST /api/admin/stage/audio/uploads (+ /confirm)",
     const ok = await confirm({ path: t3.path, title: "  Lạc   Trôi ", durationSec: 233.456 });
     expect(ok.status).toBe(200);
     const track = { path: t3.path, title: "Lạc Trôi", size: 3_000_000, durationSec: 233.5 };
-    expect(await ok.json()).toEqual({ track, tracks: [track] });
+    const okBody = await ok.json();
+    expect(okBody).toEqual({ track, tracks: [track], versions: { stageTracks: expect.stringMatching(/^\d+$/) } });
     expect(await tracks()).toEqual([track]);
+    // Phiên bản trả về là phiên bản hiện tại: đổi tên bài kèm phiên bản này → lưu được (không 409 nhầm).
+    const renamed = await call("admin", "PUT", "/api/admin/settings", { stageTracks: [{ ...track, title: "Lạc Trôi (remix)" }], _versions: okBody.versions });
+    expect(renamed.status).toBe(200);
+    await call("admin", "PUT", "/api/admin/settings", { stageTracks: [track] });
     // Xác nhận lại cùng file: không thêm lần nữa.
     expect((await (await confirm({ path: t3.path })).json()).tracks).toEqual([track]);
     // Storage không đọc được vài byte đầu (readStart null) → vẫn nhận (bucket đã chỉ nhận MIME âm thanh); không tên → "Bài hát".
@@ -263,6 +268,19 @@ describe("Thư viện nhạc: POST /api/admin/stage/audio/uploads (+ /confirm)",
     store.put(PUBLIC_BUCKET, path, 10, new Date(), ID3);
     expect((await confirm({ path })).status).toBe(400);
     expect(store.has(PUBLIC_BUCKET, path)).toBe(false);
+    await db.sql`update market_settings set value = ${db.sql.json(before)} where key = 'stage_tracks'`;
+  });
+
+  it("hai bài xác nhận cùng lúc → cả hai vào thư viện (không bài nào ghi đè mất bài kia)", async () => {
+    const before = await tracks();
+    const [t1, t2] = [await ticket(), await ticket()];
+    store.put(PUBLIC_BUCKET, t1.path, 10, new Date(), ID3);
+    store.put(PUBLIC_BUCKET, t2.path, 10, new Date(), ID3);
+    const rs = await Promise.all([confirm({ path: t1.path, title: "Một" }), confirm({ path: t2.path, title: "Hai" })]);
+    expect(rs.map((r) => r.status)).toEqual([200, 200]);
+    const paths = (await tracks()).map((t: { path: string }) => t.path);
+    expect(paths).toEqual(expect.arrayContaining([t1.path, t2.path]));
+    expect(paths).toHaveLength(before.length + 2);
     await db.sql`update market_settings set value = ${db.sql.json(before)} where key = 'stage_tracks'`;
   });
 

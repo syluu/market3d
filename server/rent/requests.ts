@@ -6,6 +6,7 @@ import {
 } from "../../shared/rent.ts";
 import { ConflictError, NotFoundError } from "../admin/errors.ts";
 import { insertStallTx, mapStallConflict } from "../admin/stalls.ts";
+import { invalidateAllUsers } from "../userCache.ts";
 import { ValidationError } from "../validate.ts";
 
 /**
@@ -133,7 +134,7 @@ export const TAKEN_REASON = "Ô đã được cho người khác thuê";
 /** Duyệt: tạo sạp cho người đăng ký ở đúng ô; các đăng ký đang chờ khác của ô đó bị từ chối. Trả id sạp mới. */
 export async function approveRentRequest(sql: Sql, id: number, actorId: string): Promise<number> {
   try {
-    return await sql.begin(async (tx) => {
+    const stallId = await sql.begin(async (tx) => {
       const [pre] = await tx<{ slot: number }[]>`select slot from stall_requests where id = ${id}`;
       if (!pre) throw new NotFoundError("Không có đăng ký");
       await tx`select pg_advisory_xact_lock(7301, ${pre.slot})`;
@@ -148,6 +149,8 @@ export async function approveRentRequest(sql: Sql, id: number, actorId: string):
         where slot = ${r.slot} and status = 'pending'`;
       return stallId;
     });
+    invalidateAllUsers(); // người đăng ký thành người bán, có sạp
+    return stallId;
   } catch (e) {
     if (e instanceof NotFoundError || e instanceof ConflictError) throw e;
     return mapStallConflict(e);

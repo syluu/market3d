@@ -52,6 +52,24 @@ describe("loadCatalog", () => {
   });
 });
 
+  it("acceptsOrders: chỉ true khi có người bán VÀ đã khai đủ tài khoản nhận tiền; không lộ tài khoản ra catalog", async () => {
+    const flags = async () => (await loadCatalog(db.sql, IMG)).stalls.map((s) => s.acceptsOrders);
+    // A có người bán nhưng chưa khai tài khoản; B chưa có người bán
+    expect(await flags()).toEqual([false, false]);
+    await db.sql`update stalls set pay_bank = '970436', pay_account = '0011001234567', pay_name = 'NGUYEN VAN BA' where id = ${stallA}`;
+    await db.sql`update stalls set pay_bank = '970436', pay_account = '99999999', pay_name = 'AI DO' where id = ${stallB}`;
+    try {
+      expect(await flags()).toEqual([true, false]); // B có tài khoản nhưng chưa có người bán → vẫn chưa nhận
+      const c = await loadCatalog(db.sql, IMG);
+      expect(JSON.stringify(c)).not.toMatch(/0011001234567|99999999|pay_|NGUYEN VAN BA|AI DO/);
+      expect((await loadStallDetail(db.sql, IMG, stallA))?.acceptsOrders).toBe(true);
+      await db.sql`update stalls set pay_name = null where id = ${stallA}`; // thiếu một trường → chưa nhận
+      expect(await flags()).toEqual([false, false]);
+    } finally {
+      await db.sql`update stalls set pay_bank = null, pay_account = null, pay_name = null`;
+    }
+  });
+
   it("imageBase rỗng (chạy local không có Supabase): bannerUrl là đường dẫn nguyên văn, như ảnh menu/sản phẩm", async () => {
     const [a, b] = (await loadCatalog(db.sql, "")).stalls;
     expect(a.bannerUrl).toBe("stalls/1/banner/b.webp");

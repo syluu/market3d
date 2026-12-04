@@ -28,7 +28,7 @@ export async function loadDonationBoard(): Promise<void> {
   try { setBoard(await api<DonationBoard>("/api/donations/board", { auth: false })); } catch (e) { console.warn("[donations] Không tải được bảng vinh danh:", e); }
 }
 
-/** "Lan · 200.000đ" (hoặc chỉ tên khi admin ẩn số tiền từng lượt). */
+/** "Lan · 200.000 đ" (hoặc chỉ tên khi admin ẩn số tiền từng lượt). */
 export const donorLabel = (name: string | null, amount: number | null) => boardName(name) + (amount !== null ? ` · ${formatVnd(amount)}` : "");
 
 /** Tin room: bảng mới; có lượt vừa xác nhận thì trả về câu cảm ơn (cho khung chat và chữ chạy). */
@@ -183,7 +183,7 @@ export function openDonationPopup(d: Donation, imageBase: string, ctx: DonateCtx
       const canvas = h("canvas", { class: "qr", "aria-label": "Mã VietQR ủng hộ" });
       box.append(canvas, h("div", { class: "pay-rows" },
         h("div", { class: "pay-row" }, h("span", {}, "Ngân hàng"), h("b", {}, bankName(payment.bank))),
-        h("div", { class: "pay-row" }, h("span", {}, "Số tài khoản"), h("b", {}, payment.account), copyBtn(payment.account)),
+        h("div", { class: "pay-row" }, h("span", {}, "Số tài khoản"), h("b", { class: "pay-acct" }, payment.account), copyBtn(payment.account)),
         h("div", { class: "pay-row" }, h("span", {}, "Chủ tài khoản"), h("b", {}, payment.name)),
         h("div", { class: "pay-row" }, h("span", {}, "Số tiền"), h("b", {}, amountText(dv.amount)), copyBtn(String(dv.amount))),
         h("div", { class: "pay-row" }, h("span", {}, "Nội dung"), h("b", {}, dv.code), copyBtn(dv.code))));

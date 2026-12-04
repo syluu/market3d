@@ -8,11 +8,13 @@ import type { Sql } from "./db/index.ts";
 import type { StallOwner } from "./world.ts";
 import { loadSettings } from "./settings.ts";
 import { publicSettings } from "../shared/settings.ts";
+import { acceptsOrders } from "../shared/orders.ts";
 
 interface StallRow {
   id: number; slot: number; name: string; awning_color: number; banner_path: string | null;
   version: number; seller_name: string | null; seller_look: unknown;
   seller_id: string | null;
+  pay_bank: string | null; pay_account: string | null; pay_name: string | null;
 }
 
 /** Như ảnh menu/sản phẩm: base rỗng (chạy local không có Supabase) thì trả nguyên đường dẫn trong DB. */
@@ -28,12 +30,14 @@ function toStall(r: StallRow, base: string, counter: CatalogStall["counter"]): C
     bannerUrl: url(base, r.banner_path),
     counter,
     version: r.version,
+    acceptsOrders: acceptsOrders({ sellerId: r.seller_id, payBank: r.pay_bank, payAccount: r.pay_account, payName: r.pay_name }),
   };
 }
 
 const stallColumns = (sql: Sql) => sql`
   s.id, s.slot, s.name, s.awning_color, s.banner_path, s.version, s.seller_id,
-  u.display_name as seller_name, u.look as seller_look`;
+  s.pay_bank, s.pay_account, s.pay_name,
+  u.display_name as seller_name, u.look as seller_look`; // pay_*: chỉ để tính acceptsOrders, không gửi ra ngoài
 
 export async function loadCatalogAndOwners(sql: Sql, imageBase: string): Promise<{ catalog: Catalog; owners: Map<number, StallOwner> }> {
   const rows = await sql<StallRow[]>`

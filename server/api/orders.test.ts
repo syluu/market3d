@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { invalidateAllUsers } from "../userCache.ts";
 import express from "express";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
@@ -28,7 +29,7 @@ beforeAll(async () => {
   catalog = new CatalogStore(() => loadCatalog(db.sql, ""));
   const app = express();
   adminApiRoutes(app, { auth, sql: db.sql, catalog, stats: async () => ({ online: 0, visibleAvg: 0 }) });
-  orderApiRoutes(app, { auth, sql: db.sql });
+  orderApiRoutes(app, { auth, sql: db.sql, onPaymentChanged: () => catalog.reload() });
   apiFallbacks(app);
   server = app.listen(0);
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -40,7 +41,7 @@ beforeAll(async () => {
   }
 });
 afterAll(async () => { server.close(); catalog.stop(); await db.drop(); });
-// seedMarket ghi thẳng DB (ngoài API) → xoá memo tồn kho để test không thấy số của test trước.
+// seedMarket ghi thẳng DB (ngoài API) → xóa memo tồn kho để test không thấy số của test trước.
 beforeEach(async () => { m = await seedMarket(db.sql); invalidateStockCache(); notices.length = 0; });
 
 const call = (method: string, path: string, who?: Who, body?: unknown) =>
@@ -69,9 +70,10 @@ describe("quyền", () => {
     expect((await call("GET", `/api/orders/${o.id}`, "seller2")).status).toBe(200);
   });
 
-  it("sạp bị xoá → người bán mất quyền /api/seller", async () => {
+  it("sạp bị xóa → người bán mất quyền /api/seller", async () => {
     expect((await call("GET", "/api/seller/orders", "seller")).status).toBe(200);
     await db.sql`update stalls set deleted_at = now() where id = ${m.stall1}`;
+    invalidateAllUsers(); // sửa thẳng DB thay cho deleteStall (tự xóa bộ đệm đăng nhập)
     expect((await call("GET", "/api/seller/orders", "seller")).status).toBe(403);
   });
 
@@ -83,13 +85,13 @@ describe("quyền", () => {
 });
 
 describe("memo tồn kho", () => {
-  it("đọc lại trong 2 giây trả số đã memo; ghi qua API thì xoá memo", async () => {
+  it("đọc lại trong 2 giây trả số đã memo; ghi qua API thì xóa memo", async () => {
     const stock = async () => (await json("GET", `/api/stalls/${m.stall1}/stock`)).stock[m.tea];
     expect(await stock()).toBe(5);
     await db.sql`update products set stock = 9 where id = ${m.tea}`; // ghi ngoài API
     expect(await stock()).toBe(5);
     expect(await stock()).toBe(5);
-    await buyTea(1); // đặt đơn → xoá memo, đọc lại từ DB: 9 - 1
+    await buyTea(1); // đặt đơn → xóa memo, đọc lại từ DB: 9 - 1
     expect(await stock()).toBe(8);
     await db.sql`update products set stock = 20 where id = ${m.tea}`;
     expect(await stock()).toBe(8);
@@ -132,14 +134,14 @@ describe("luồng mua hàng", () => {
     expect(new TextDecoder().decode(bytes)).toContain(o.code);
   });
 
-  it("người mua huỷ được đơn của mình; người khác thì 404", async () => {
+  it("người mua hủy được đơn của mình; người khác thì 404", async () => {
     const o = await buyTea();
     expect((await call("POST", `/api/orders/${o.id}/cancel`, "seller")).status).toBe(404);
     expect((await json("POST", `/api/orders/${o.id}/cancel`, "buyer")).status).toBe("cancelled");
     expect((await call("POST", `/api/orders/${o.id}/claim`, "buyer")).status).toBe(409);
   });
 
-  it("huỷ phía người bán cần lý do; huỷ trả kho", async () => {
+  it("hủy phía người bán cần lý do; hủy trả kho", async () => {
     const o = await buyTea(2);
     expect((await call("POST", `/api/seller/orders/${o.id}/reject`, "seller", {})).status).toBe(400);
     const r = await json("POST", `/api/seller/orders/${o.id}/reject`, "seller", { reason: "Không thấy tiền" });
@@ -156,6 +158,17 @@ describe("luồng mua hàng", () => {
     const p = await json("PUT", "/api/seller/payment", "seller2", { bank: "970422", account: "123456789", name: "trần thị hai" });
     expect(p.payment).toEqual({ bank: "970422", account: "123456789", name: "TRAN THI HAI" });
     expect((await call("POST", "/api/orders", "buyer", coffee)).status).toBe(201);
+  });
+
+  it("catalog công khai báo sạp nào nhận đặt hàng; người bán khai / xóa tài khoản → catalog nạp lại ngay", async () => {
+    await catalog.reload();
+    const flag = (id: number) => catalog.current.catalog.stalls.find((s) => s.id === id)?.acceptsOrders;
+    expect(flag(m.stall1)).toBe(true);
+    expect(flag(m.stall2)).toBe(false); // cùng luật với lúc đặt đơn (409 "Sạp này chưa nhận thanh toán")
+    await json("PUT", "/api/seller/payment", "seller2", { bank: "970422", account: "123456789", name: "tran thi hai" });
+    expect(flag(m.stall2)).toBe(true);
+    await json("PUT", "/api/seller/payment", "seller2", { bank: null });
+    expect(flag(m.stall2)).toBe(false);
   });
 
   it("người bán sửa tồn kho sản phẩm của mình; sạp khác → 404; số âm → 400", async () => {

@@ -36,7 +36,7 @@ export function openAuctionPayment(lotId: number) {
       const canvas = h("canvas", { class: "qr", "aria-label": "Mã VietQR chuyển khoản" });
       box.replaceChildren(canvas, h("div", { class: "pay-rows" },
         h("div", { class: "pay-row" }, h("span", {}, "Ngân hàng"), h("b", {}, bankName(p.bank))),
-        h("div", { class: "pay-row" }, h("span", {}, "Số tài khoản"), h("b", {}, p.account), copyBtn(p.account)),
+        h("div", { class: "pay-row" }, h("span", {}, "Số tài khoản"), h("b", { class: "pay-acct" }, p.account), copyBtn(p.account)),
         h("div", { class: "pay-row" }, h("span", {}, "Chủ tài khoản"), h("b", {}, p.name)),
         h("div", { class: "pay-row" }, h("span", {}, "Số tiền"), h("b", {}, vnd(amount)), copyBtn(String(amount))),
         h("div", { class: "pay-row" }, h("span", {}, "Nội dung"), h("b", {}, cur.payCode), copyBtn(cur.payCode))));

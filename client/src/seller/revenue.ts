@@ -40,7 +40,7 @@ export function SellerRevenueTab() {
       <div class="table-wrap"><table>
         <thead><tr><th>Sản phẩm</th><th>Đã bán</th><th>Doanh thu</th><th>Còn bán được</th></tr></thead>
         <tbody>${s.byProduct.map((p) => html`<tr key=${p.productId}>
-          <td>${p.name}${p.stock === null && html` <small class="muted">(đã xoá)</small>`}</td>
+          <td>${p.name}${p.stock === null && html` <small class="muted">(đã xóa)</small>`}</td>
           <td>${p.qty}</td>
           <td class="money">${formatVnd(p.revenue)}</td>
           <td>${p.stock === null ? "—" : html`
@@ -53,6 +53,6 @@ export function SellerRevenueTab() {
         </tr>`)}</tbody>
       </table></div>
       <p class="muted"><small>
-        "Còn bán được" đã trừ hàng đang giữ cho đơn chưa thanh toán. Đơn bị huỷ hoặc hết hạn sẽ tự cộng lại.
+        "Còn bán được" đã trừ hàng đang giữ cho đơn chưa thanh toán. Đơn bị hủy hoặc hết hạn sẽ tự cộng lại.
       </small></p>`}`;
 }

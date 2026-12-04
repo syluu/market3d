@@ -50,15 +50,15 @@ const goods = (...list: [CategoryId, string | null][]): CounterItem[] =>
 
 const BASE_STALLS: CatalogStall[] = [
     { id: 1, slot: 0, name: "SẠP CHỊ BA", awningColor: 0, seller: { name: "Chị Ba", look: LOOK_A }, bannerUrl: "/api/demo-img/banner-1.webp",
-      counter: goods(["phone", "phone-1"], ["headphones", "tai-nghe"], ["laptop", "laptop"], ["drink", "tra-sua"], ["food", "burger"]), version: 1 },
+      counter: goods(["phone", "phone-1"], ["headphones", "tai-nghe"], ["laptop", "laptop"], ["drink", "tra-sua"], ["food", "burger"]), version: 1, acceptsOrders: false },
     { id: 2, slot: 1, name: "SẠP BOT B", awningColor: 1, seller: { name: "Bot B", look: null }, bannerUrl: null,
-      counter: goods(["toy", "gau-bong"], ["clothing", null], ["other", "loi-404"], ["drink", "ca-phe"], ["phone", "phone-2"]), version: 1 },
+      counter: goods(["toy", "gau-bong"], ["clothing", null], ["other", "loi-404"], ["drink", "ca-phe"], ["phone", "phone-2"]), version: 1, acceptsOrders: false },
     { id: 3, slot: 4, name: "SẠP CHÚ TƯ", awningColor: 2, seller: { name: "Chú Tư", look: LOOK_C }, bannerUrl: null,
-      counter: goods(["clothing", "ao-thun"], ["toy", "robot"], ["other", "qua"], ["food", "banh-mi"]), version: 1 },
+      counter: goods(["clothing", "ao-thun"], ["toy", "robot"], ["other", "qua"], ["food", "banh-mi"]), version: 1, acceptsOrders: false },
     { id: 4, slot: 3, name: "CHƯA CÓ NGƯỜI BÁN", awningColor: 3, seller: null, bannerUrl: null,
-      counter: goods(["laptop", "laptop-2"], ["headphones", "loa"]), version: 1 },
+      counter: goods(["laptop", "laptop-2"], ["headphones", "loa"]), version: 1, acceptsOrders: false },
     { id: 5, slot: 5, name: "SẠP CÔ NĂM", awningColor: 5, seller: { name: "Cô Năm", look: LOOK_A }, bannerUrl: null,
-      counter: goods(["drink", "nuoc-cam"], ["food", "banh-bao"]), version: 1 },
+      counter: goods(["drink", "nuoc-cam"], ["food", "banh-bao"]), version: 1, acceptsOrders: false },
 ];
 
 const FILLER_NAMES = ["SẠP ĐỒ CHƠI", "TRÀ SỮA MÂY", "PHỤ KIỆN SỐ", "BÁNH NGỌT", "THỜI TRANG", "CÀ PHÊ SÁNG", "SÁCH CŨ", "LAPTOP XỊN"];
@@ -75,7 +75,7 @@ function demoStalls(n: number): CatalogStall[] {
     while (used.has(slot)) slot++;
     used.add(slot);
     list.push({ id: 1000 + slot, slot, name: FILLER_NAMES[i % FILLER_NAMES.length], awningColor: (slot * 5) % 6, seller: null, bannerUrl: null,
-      counter: goods(...FILLER_GOODS[i % FILLER_GOODS.length].map((c) => [c, null] as [CategoryId, null])), version: 1 });
+      counter: goods(...FILLER_GOODS[i % FILLER_GOODS.length].map((c) => [c, null] as [CategoryId, null])), version: 1, acceptsOrders: false });
   }
   return list.sort((a, b) => a.slot - b.slot);
 }

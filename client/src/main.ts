@@ -54,7 +54,7 @@ import { ORDERS_REFRESH, type OrderNoticeMsg } from "../../shared/notify.ts";
 import { staffApi } from "./orders/api.ts";
 import { SIT_RANGE, counterFrontMid, seatYawForX } from "../../shared/seat.ts";
 import { SellerSeats, seatPlan, sellerLabel } from "./sellerSeats.ts";
-import { cartCount, clearCart, onCartChange } from "./cart.ts";
+import { cartCount, clearCart, onCartChange, setOrderGate } from "./cart.ts";
 import { buyButton } from "./buyButton.ts";
 import { openCheckout } from "./checkout.ts";
 import { openMyOrders } from "./myOrders.ts";
@@ -155,8 +155,13 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.3, 140);
 const appConfig = await getConfig();
 let catalog = await loadCatalog();
-/** Phần catalog dựng chợ (sạp, số hàng) và phần cài đặt (cổng…) so riêng: đổi chủ đề cổng không dựng lại chợ. */
-const marketKey = (c: Catalog) => JSON.stringify({ rows: c.rows, stalls: c.stalls });
+/** Cờ "sạp nhận đặt hàng online" theo catalog hiện tại (cart.ts setOrderGate). */
+function acceptsOrdersOf(stallId: number): boolean | undefined {
+  return catalog.stalls.find((s) => s.id === stallId)?.acceptsOrders;
+}
+/** Phần catalog dựng chợ (sạp, số hàng) và phần cài đặt (cổng…) so riêng: đổi chủ đề cổng không dựng lại chợ.
+ *  Cờ acceptsOrders (người bán khai / xóa tài khoản nhận tiền) không đổi gì trong cảnh 3D → không tính vào. */
+const marketKey = (c: Catalog) => JSON.stringify({ rows: c.rows, stalls: c.stalls.map(({ acceptsOrders: _, ...s }) => s) });
 let catalogJson = marketKey(catalog);
 /** Cổng chỉ dựng lại khi chủ đề / chữ cổng đổi (bật nhạc, đổi slide không đụng tới cổng). */
 const gateKey = (s: PublicSettings) => JSON.stringify([s.gateTheme, s.gateTitle]);
@@ -396,7 +401,7 @@ async function reloadCatalog() {
   applyDonation(catalog.settings, catalog.rows);
   applyStreetBanners(catalog.settings, catalog.rows);
   const json = marketKey(next);
-  if (json === catalogJson) return;
+  if (json === catalogJson) { catalog = { ...catalog, stalls: next.stalls }; setOrderGate(acceptsOrdersOf); return; }
   const old = market;
   market = await buildMarket(scene, next);
   ambience.attach(market);
@@ -414,6 +419,7 @@ async function reloadCatalog() {
   disposeMarket(scene, old);
   catalog = next;
   catalogJson = json;
+  setOrderGate(acceptsOrdersOf);
   stallCache.prune(next.stalls); // sạp đổi version hoặc bị gỡ → lần bấm sau tải lại
   forgetHover();
   approach = null; // vật đang đi tới thuộc cảnh cũ
@@ -788,6 +794,8 @@ $("cartBtn").addEventListener("click", () => openCheckout());
 $("ordersBtn").addEventListener("click", () => { void openMyOrders(); });
 // Chân popup sản phẩm: "Còn N" + Thêm vào giỏ + Mua ngay (thay nút "Mua – Sắp có" của bước 4).
 setStockSource(stockOf);
+// Sạp chưa nhận đặt hàng online (cờ trong catalog hiện tại) → nút mua thành dòng báo, giỏ không cho đặt.
+setOrderGate(acceptsOrdersOf);
 setProductActions((stall, product) => buyButton({ id: stall.id, name: stall.name },
   { id: product.id, name: product.name, price: product.price }));
 
@@ -1773,6 +1781,16 @@ const camPos = new THREE.Vector3(0, 5, -10);
 const lookAt = new THREE.Vector3();
 let last = performance.now();
 let lastWhere = "";
+/** Điện thoại: chữ "Gần sạp…" tự thu lại sau vài giây không đổi chỗ (CSS .where.idle chỉ có tác dụng ở màn hẹp),
+ *  nút 🔎 Sạp / ? vẫn ở nguyên chỗ. Đổi chỗ thì hiện lại. */
+const WHERE_IDLE_MS = 4000;
+let whereIdleTimer = 0;
+function showWhere(): void {
+  const box = $("where").closest(".where");
+  box?.classList.remove("idle");
+  clearTimeout(whereIdleTimer);
+  whereIdleTimer = window.setTimeout(() => box?.classList.add("idle"), WHERE_IDLE_MS);
+}
 /** Tâm nhãn của người đang ngồi trong sạp ở khung hình này (key → y), để đặt bong bóng chat ngay trên. */
 const seatedY = new Map<string, number>();
 /** Độ cao mặt đất dưới chân mình (đã làm mượt): camera nâng theo khi lên sân khấu. */
@@ -1957,8 +1975,8 @@ function frame(now: number) {
   const st = nearestStall(market.slots, my.x, my.z);
   const where = stage && my.z > stage.layout.z0
     ? (groundAt(my.x, my.z) > 0 ? "Trên sân khấu" : "Trước sân khấu")
-    : `Gần ${st.name.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase())} (${st.code})`;
-  if (where !== lastWhere) { $("where").textContent = where; lastWhere = where; }
+    : `Gần ${st.name} (${st.code})`; // giữ đúng tên người bán nhập (không ép viết hoa chữ đầu)
+  if (where !== lastWhere) { $("where").textContent = where; lastWhere = where; showWhere(); }
 
   banners.update(my.x, my.z);
   cards.update(my.x, my.z);

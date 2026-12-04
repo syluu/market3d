@@ -114,7 +114,7 @@ const vnTime = (iso: string | null) => (iso ? new Date(iso).toLocaleString("sv-S
 /** CSV UTF-8 có BOM (để Excel đọc đúng tiếng Việt), xuống dòng CRLF. */
 export function ordersCsv(orders: OrderView[]): string {
   const head = ["Mã đơn", "Sạp", "Tên sạp", "Người mua", "Email", "Món", "Tổng (VND)", "Trạng thái",
-    "Đặt lúc", "Thanh toán lúc", "Ghi chú", "Lý do huỷ"];
+    "Đặt lúc", "Thanh toán lúc", "Ghi chú", "Lý do hủy"];
   const lines = orders.map((o) => [
     o.code, o.stall.code, o.stall.name, o.buyer.name, o.buyer.email,
     o.items.map((i) => `${i.name} x${i.qty}`).join("; "), o.total, ORDER_STATUS_LABEL[o.status],

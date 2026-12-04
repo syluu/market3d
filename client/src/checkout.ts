@@ -1,5 +1,5 @@
 import { errMsg, h, openModal } from "./modal.ts";
-import { clampToStock, clearCart, getCart, onCartChange, overStock, setQty } from "./cart.ts";
+import { clampToStock, clearCart, getCart, onCartChange, overStock, setQty, stallAcceptsOrders } from "./cart.ts";
 import { buyerApi, stallStock } from "./orders/api.ts";
 import { accessToken, signInWithGoogle } from "./auth.ts";
 import { openPayment } from "./payment.ts";
@@ -28,9 +28,12 @@ export function openCheckout() {
   const total = h("b");
   const err = h("p", { class: "err" });
   const stockNote = h("p", { class: "co-stock-note", role: "status" });
+  // Sạp của giỏ chưa nhận đặt hàng online (giỏ có từ trước, hoặc người bán vừa xóa tài khoản nhận tiền): báo, khóa nút đặt.
+  const closedNote = h("p", { class: "co-closed hidden", role: "status" }, "Sạp này chưa nhận đặt hàng online nên chưa đặt được các món trong giỏ. ",
+    h("button", { type: "button", class: "co-clear", onclick: () => clearCart() }, "Bỏ giỏ này"));
   const submit = h("button", { type: "button", class: "primary", disabled: true }, "…"); // chờ biết đã đăng nhập chưa
   const stallPart = h("div", { class: "co-stall" }, list, h("label", { class: "co-note" }, "Ghi chú", note),
-    h("div", { class: "co-total" }, "Tổng tạm tính: ", total), stockNote, err, h("div", { class: "pay-actions" }, submit));
+    h("div", { class: "co-total" }, "Tổng tạm tính: ", total), stockNote, closedNote, err, h("div", { class: "pay-actions" }, submit));
   m.body.append(won, stallPart);
 
   const renderWon = () => {
@@ -42,7 +45,8 @@ export function openCheckout() {
   let loggedIn: boolean | null = null;
   let busy = false;
   let over = false;
-  const syncSubmit = () => { submit.disabled = loggedIn === null || busy || (loggedIn && over); };
+  let closed = false;
+  const syncSubmit = () => { submit.disabled = loggedIn === null || busy || closed || (loggedIn && over); };
 
   const render = () => {
     renderWon();
@@ -64,6 +68,8 @@ export function openCheckout() {
     }));
     total.textContent = formatVnd(c.items.reduce((s, i) => s + i.price * i.qty, 0));
     over = overStock(c.items, stock);
+    closed = !stallAcceptsOrders(c.stallId);
+    closedNote.classList.toggle("hidden", !closed);
     if (over) stockNote.textContent = "Có món vượt số còn lại — bớt số lượng hoặc bỏ món hết hàng để đặt.";
     else if (stockNote.dataset.kind !== "clamped") stockNote.textContent = "";
     syncSubmit();
@@ -81,7 +87,7 @@ export function openCheckout() {
 
   const place = async () => {
     const c = getCart();
-    if (!c || over) return;
+    if (!c || over || !stallAcceptsOrders(c.stallId)) return;
     busy = true;
     syncSubmit();
     err.textContent = "";

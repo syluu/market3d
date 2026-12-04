@@ -1,5 +1,8 @@
 import { beforeEach, expect, it } from "vitest";
-import { addToCart, cartCount, clampToStock, clearCart, getCart, onCartChange, overStock, parseCart, qtyInCart, replaceCart, setQty } from "./cart.ts";
+import {
+  addToCart, cartCount, clampToStock, clearCart, getCart, onCartChange, overStock, parseCart, qtyInCart, replaceCart, setOrderGate,
+  setQty, stallAcceptsOrders,
+} from "./cart.ts";
 
 const A = { id: 1, name: "Sạp A" };
 const B = { id: 2, name: "Sạp B" };
@@ -22,7 +25,7 @@ it("món của sạp khác → other-stall; replaceCart đổi sang sạp mới"
   expect(getCart()).toMatchObject({ stallId: 2, items: [{ productId: 11, qty: 1 }] });
 });
 
-it("setQty 0 xoá món; hết món thì giỏ rỗng; báo thay đổi", () => {
+it("setQty 0 xóa món; hết món thì giỏ rỗng; báo thay đổi", () => {
   let n = 0;
   const off = onCartChange(() => n++);
   addToCart(A, tea);
@@ -85,4 +88,19 @@ it("clampToStock giảm dòng về số còn lại, giữ dòng hết hàng; ove
   expect(overStock(getCart()!.items, { 10: 2, 11: 0 })).toBe(false);
   expect(clampToStock({ 10: 2 })).toBe(false);
   expect(overStock(getCart()!.items, {})).toBe(false); // không biết tồn kho: để server kiểm tra
+});
+
+it("cờ nhận đặt hàng: chưa gắn / sạp lạ → coi như nhận; false → chặn; gắn lại thì báo giỏ cập nhật", () => {
+  setOrderGate(() => undefined);
+  expect(stallAcceptsOrders(1)).toBe(true);
+  let n = 0;
+  const off = onCartChange(() => n++);
+  const accepts = new Map([[1, true], [2, false]]);
+  setOrderGate((id) => accepts.get(id));
+  expect(n).toBe(1); // nút mua / giỏ đang mở vẽ lại theo cờ mới
+  expect(stallAcceptsOrders(1)).toBe(true);
+  expect(stallAcceptsOrders(2)).toBe(false);
+  expect(stallAcceptsOrders(3)).toBe(true); // không có trong catalog: server vẫn kiểm tra khi đặt
+  off();
+  setOrderGate(() => undefined);
 });

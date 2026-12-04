@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Sql } from "../db/index.ts";
-import { loadSettings, saveSettings } from "../settings.ts";
+import { loadSettings, saveSettings, settingVersions } from "../settings.ts";
 import { SETTING_FIELDS } from "../../shared/settings.ts";
 import {
   formatBytes, isStageAudioPath, sniffAudio, STAGE_AUDIO_DIR, STAGE_AUDIO_MAX_BYTES, STAGE_TRACK_DURATION_MAX,
@@ -8,7 +8,7 @@ import {
 } from "../../shared/stageAudio.ts";
 import { PUBLIC_BUCKET, type ImageStore } from "../imageStore.ts";
 import { ValidationError } from "../validate.ts";
-import { TooLargeError } from "./errors.ts";
+import { ConflictError, TooLargeError } from "./errors.ts";
 
 /**
  * Thư viện nhạc sân khấu (admin upload file MP3 / M4A / OGG / WAV từ máy, không chuyển mã):
@@ -81,15 +81,25 @@ export async function confirmStageAudioUpload(sql: Sql, store: ImageStore, body:
     const kind = sniffAudio(head);
     if (kind !== ext) return drop(new ValidationError(`File không phải file nhạc .${ext} hợp lệ`));
   }
-  const settings = await loadSettings(sql);
-  const existing = settings.stageTracks.find((t) => t.path === path);
-  if (existing) return { track: existing, tracks: settings.stageTracks };
-  if (settings.stageTracks.length >= STAGE_TRACKS_MAX) return drop(new ValidationError(`Thư viện nhạc đã đủ ${STAGE_TRACKS_MAX} bài`));
-  const track: StageTrack = { path, title: title ?? "Bài hát", size, ...(durationSec !== undefined ? { durationSec } : {}) };
-  const next = SETTING_FIELDS.stageTracks.parse([...settings.stageTracks, track]);
-  if (!next.ok) return drop(new ValidationError(next.error));
-  const saved = await saveSettings(sql, { stageTracks: next.value }, actor);
-  return { track, tracks: saved.stageTracks };
+  // Đọc thư viện rồi ghi kèm phiên bản đã đọc: hai bài xác nhận cùng lúc (hoặc admin khác vừa đổi tên / xóa bài) thì
+  // lần ghi sau bị ConflictError → đọc lại và thử lại, không bài nào bị mất.
+  for (let attempt = 0; ; attempt++) {
+    const expected = { stageTracks: (await settingVersions(sql)).stageTracks };
+    const settings = await loadSettings(sql);
+    const existing = settings.stageTracks.find((t) => t.path === path);
+    if (existing) return { track: existing, tracks: settings.stageTracks };
+    if (settings.stageTracks.length >= STAGE_TRACKS_MAX) return drop(new ValidationError(`Thư viện nhạc đã đủ ${STAGE_TRACKS_MAX} bài`));
+    const track: StageTrack = { path, title: title ?? "Bài hát", size, ...(durationSec !== undefined ? { durationSec } : {}) };
+    const next = SETTING_FIELDS.stageTracks.parse([...settings.stageTracks, track]);
+    if (!next.ok) return drop(new ValidationError(next.error));
+    try {
+      const saved = await saveSettings(sql, { stageTracks: next.value }, actor, expected);
+      return { track, tracks: saved.stageTracks };
+    } catch (e) {
+      if (!(e instanceof ConflictError)) throw e;
+      if (attempt >= 2) return drop(e);
+    }
+  }
 }
 
 /**

@@ -16,7 +16,7 @@ describe("thông báo cho người mua", () => {
     expect(noticeToast({ ...base, event: "void", payStatus: null, amount: null }).title).toMatch(/đã bị hủy/);
     const offer = noticeToast({ ...base, event: "offer", payStatus: "unpaid" });
     expect(offer.title).toBe('🎉 Bạn được mời mua "Loa"');
-    expect(offer.body).toContain("500.000đ");
+    expect(offer.body).toContain("500.000 đ");
   });
 
   it("nhắc món đấu giá chưa thanh toán khi vào chợ", () => {

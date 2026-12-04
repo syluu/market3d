@@ -47,7 +47,7 @@ export interface AuditEntry {
 export const AUDIT_ACTION_LABEL: Record<string, string> = {
   "stall.create": "Tạo sạp", "stall.update": "Sửa sạp", "stall.seller": "Đổi người bán", "stall.remove": "Gỡ sạp",
   "user.update": "Sửa người dùng", "settings.update": "Sửa cài đặt", "aoi.update": "Sửa AOI",
-  "order.confirm": "Xác nhận đơn đã trả tiền", "order.reject": "Huỷ đơn", "order.complete": "Đơn đã giao",
+  "order.confirm": "Xác nhận đơn đã trả tiền", "order.reject": "Hủy đơn", "order.complete": "Đơn đã giao",
   "donation.confirm": "Xác nhận ủng hộ", "donation.reject": "Từ chối ủng hộ",
   "banner.approve": "Duyệt banner", "banner.reject": "Từ chối banner",
   "rental.approve": "Duyệt thuê sạp", "rental.reject": "Từ chối thuê sạp",

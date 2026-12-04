@@ -69,7 +69,7 @@ export function sellerApiRoutes(app: Application, d: SellerDeps): Router {
     res.status(204).end();
   });
 
-  // CSV đơn của sạp mình, cùng bộ lọc với danh sách (trạng thái, ngày đặt, từ khoá); chỉ đơn từ lúc nhận sạp.
+  // CSV đơn của sạp mình, cùng bộ lọc với danh sách (trạng thái, ngày đặt, từ khóa); chỉ đơn từ lúc nhận sạp.
   r.get("/orders.csv", handle(async (req, res) => {
     const f = parseListQuery(req.query as Record<string, unknown>, false);
     const orders = await listOrders(d.sql, { ...f, stallId: stallOf(req), limit: 5000 });

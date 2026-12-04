@@ -2,6 +2,7 @@ import type { Sql } from "./db/index.ts";
 import type { AuthUser } from "./auth.ts";
 import type { MePatch } from "./validate.ts";
 import { ConflictError } from "./admin/errors.ts";
+import { invalidateUser } from "./userCache.ts";
 
 /** Báo lỗi khi đổi tên sau khi đã chốt (409). */
 export const NAME_LOCKED = "Tên hiển thị đã được chọn và không đổi được nữa";
@@ -28,6 +29,7 @@ export async function updateMe(sql: Sql, user: AuthUser, patch: MePatch): Promis
     nameConfirmed = true;
   }
   if (patch.look) await sql`update users set look = ${sql.json({ ...patch.look })} where id = ${user.id}`;
+  invalidateUser(user.id);
   return {
     user: { ...user, displayName, nameConfirmed, look: patch.look ?? user.look },
     nameChanged: displayName !== user.displayName,

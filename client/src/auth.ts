@@ -27,7 +27,7 @@ export async function initAuth(cfg: AppConfig): Promise<void> {
   if (failed) cleanAuthParams();
 }
 
-/** Xoá tham số OAuth (code/error…) khỏi URL, giữ các tham số khác. */
+/** Xóa tham số OAuth (code/error…) khỏi URL, giữ các tham số khác. */
 function cleanAuthParams(): void {
   try {
     const url = new URL(location.href);

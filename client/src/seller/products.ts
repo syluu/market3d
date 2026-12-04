@@ -23,6 +23,8 @@ export function ProductsTab(p: { data: SellerView; imageBase: string; reload: ()
   const [search, setSearch] = useState("");
   /** Số còn bán đang sửa trong bảng (chưa lưu), theo id sản phẩm */
   const [stockEdits, setStockEdits] = useState<Record<number, string>>({});
+  /** Ảnh chọn lúc thêm sản phẩm: upload trong form sửa của sản phẩm vừa tạo (ImageManager nhận một lần rồi xóa). */
+  const [queued, setQueued] = useState<{ id: number; files: File[] } | null>(null);
   const list = p.data.products;
   const term = fold(search.trim());
   const shown = term ? list.filter((x) => fold(x.name).includes(term)) : list;
@@ -78,8 +80,10 @@ export function ProductsTab(p: { data: SellerView; imageBase: string; reload: ()
     ${err && html`<p class="err">${err}</p>`}
     ${(editId === "new" || editing) && html`<${ProductForm} key=${String(editId)} product=${editing}
       imageBase=${p.imageBase} uploadsEnabled=${p.data.uploads} counterFull=${onCounter >= COUNTER_MAX}
-      onSaved=${async (x: SellerProduct) => { await p.reload(); setEditId(x.id); }}
+      onSaved=${async (x: SellerProduct, files: File[]) => { if (files.length) setQueued({ id: x.id, files }); await p.reload(); setEditId(x.id); }}
       onImagesChanged=${p.reload}
+      initialFiles=${queued && editing && queued.id === editing.id ? queued.files : undefined}
+      onInitialTaken=${() => setQueued(null)}
       onClose=${() => setEditId(null)} />`}
     ${list.length === 0
       ? html`<p class="muted">Chưa có sản phẩm nào. Bấm "+ Thêm sản phẩm".</p>`

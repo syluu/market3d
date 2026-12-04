@@ -61,7 +61,7 @@ export function normAccountName(v: string): string {
     .toUpperCase().replace(/\s+/g, " ").trim();
 }
 
-/** `{ bank: null }` = xoá thông tin nhận tiền. */
+/** `{ bank: null }` = xóa thông tin nhận tiền. */
 export function parsePaymentInput(body: unknown): PaymentInfo | null {
   const b = asObject(body);
   if (b.bank === null) return null;
@@ -107,7 +107,7 @@ export function parseListQuery(q: Record<string, unknown>, allowStall: boolean):
   if (!allowStall) f.currentSeller = true; // người bán: không thấy đơn của người bán trước
   if (allowStall && q.stallId !== undefined && q.stallId !== "") f.stallId = parseId(String(q.stallId));
   if ((q.from !== undefined && q.from !== "") || (q.to !== undefined && q.to !== "")) f.range = parseRange(q);
-  if (typeof q.q === "string" && q.q.includes("\u0000")) throw new ValidationError("Từ khoá không hợp lệ");
+  if (typeof q.q === "string" && q.q.includes("\u0000")) throw new ValidationError("Từ khóa không hợp lệ");
   const text = typeof q.q === "string" ? q.q.trim().slice(0, 100) : "";
   if (text) f.q = text;
   return f;

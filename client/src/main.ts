@@ -68,6 +68,7 @@ import { AuctionScreenContent } from "./auction/screenContent.ts";
 import type { AuctionMessage } from "../../shared/auction.ts";
 import { mountPhoto } from "./photo/photo.ts";
 import { RentButton } from "./rent.ts";
+import { avoidPeople } from "./crowd.ts";
 import { PICK_FAR, atStall, chooseViewSpot, faceStallYaw, preSpot, type XZ } from "./stallApproach.ts";
 import { StageOverlay } from "./stageOverlay.ts";
 import { isGifUrl } from "./stageOverlayMath.ts";
@@ -1606,6 +1607,20 @@ let approach: { pick: Pickable; slot: SlotView; z: number; target: XZ; final: bo
 let arrivedAt: XZ | null = null;
 /** Vị trí những người khác đang thấy (để không đứng trùng chỗ). */
 const othersXZ = (): XZ[] => [...remotes.values()].map((r) => ({ x: r.avatar.x, z: r.avatar.z }));
+/** Người khác mình có thể va vào: bỏ người đang ngồi trong sạp và người khác tầng (trên sân khấu / dưới đất). */
+function peopleNearMe(): XZ[] {
+  const out: XZ[] = [];
+  const h = groundAt(my.x, my.z);
+  for (const r of remotes.values()) {
+    if (r.state.pose === POSE_SIT) continue;
+    const a = r.avatar;
+    if (Math.abs(groundAt(a.x, a.z) - h) > 0.3) continue;
+    out.push({ x: a.x, z: a.z });
+  }
+  return out;
+}
+/** Giây liên tiếp bị người khác chắn khi đang đi tới moveTarget. */
+let blockedFor = 0;
 function arriveAndOpen(p: Pickable, slot: SlotView) {
   approach = null;
   arrivedAt = null;
@@ -1873,7 +1888,17 @@ function frame(now: number) {
       else if (d > 1e-4) { const sp = Math.min(WALK_SPEED, d / dt); vx = (dx / d) * sp; vz = (dz / d) * sp; }
     }
     if (vx || vz) {
-      const c = clampWalk(walk, my.x + vx * dt, my.z + vz * dt);
+      // Không đi xuyên người khác: trượt quanh họ (chỉ nhân vật của mình; server không chặn, xem crowd.ts).
+      const s = avoidPeople(my.x, my.z, vx * dt, vz * dt, peopleNearMe());
+      const c = clampWalk(walk, my.x + s.dx, my.z + s.dz);
+      // Bấm đi tới chỗ có người đứng chắn: đi gần như không nhích → thôi đi (tới gần đủ thì coi như đã tới).
+      const want = Math.hypot(vx, vz) * dt, got = Math.hypot(c.x - my.x, c.z - my.z);
+      blockedFor = moveTarget && got < want * 0.25 ? blockedFor + dt : 0;
+      if (moveTarget && blockedFor > 0.4) {
+        if (Math.hypot(moveTarget.x - my.x, moveTarget.z - my.z) < 1.5) arrivedAt = moveTarget;
+        moveTarget = null;
+        blockedFor = 0;
+      }
       my.x = c.x; my.z = c.z;
     }
     avatars.moveTo(me, my.x, my.z, dt);

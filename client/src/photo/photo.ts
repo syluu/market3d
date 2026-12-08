@@ -1,6 +1,6 @@
 import { errMsg, h, openModal } from "../modal.ts";
 import { playBeep, playShutter } from "../sfx.ts";
-import { photoFileName, stampDate } from "./shot.ts";
+import { photoFileName, photoHint, stampDate } from "./shot.ts";
 
 /**
  * Chụp ảnh trong chợ: nút 📷 cạnh ô chat mở thanh máy ảnh (chế độ Thường / Selfie, hẹn giờ 3 giây, nút chụp).
@@ -212,4 +212,7 @@ function preview(shot: HTMLCanvasElement, blob: Blob, when: Date) {
   actions.append(h("button", { type: "button", onclick: () => m.close() }, "📷 Chụp tiếp"));
 
   m.body.append(h("img", { class: "ph-img", src: url, alt: "Ảnh chụp trong chợ" }), actions, msg);
+  const hint = photoHint(navigator.userAgent, matchMedia("(pointer: coarse)").matches);
+  if (hint) m.body.append(h("p", { class: "ph-hint" }, hint));
 }
+

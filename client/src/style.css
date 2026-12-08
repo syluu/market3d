@@ -662,14 +662,17 @@ body.customizing .ph-bar, body.customizing .ph-tip { display: none; }
 .ph-flash.on { animation: ph-flash 0.5s ease-out; }
 @keyframes ph-flash { 0% { opacity: 0.85; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .ph-flash.on { animation-duration: 0.2s; } .ph-count.pop { animation: none; } }
-/* Popup xem trước ảnh */
+/* Popup xem trước ảnh: ảnh co theo chỗ trống của popup (không tính theo 100vh — trên điện thoại 100vh gồm cả phần thanh
+   địa chỉ che mất, ảnh cao quá sẽ đẩy hàng nút xuống dưới mép popup), hàng nút Tải về / Chia sẻ luôn hiện. */
 .modal.modal-photo { width: min(820px, 100%); }
-.ph-img { display: block; width: 100%; max-height: calc(100vh - 220px); object-fit: contain; border-radius: 10px; background: #000; }
-.ph-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.modal-photo .modal-body { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.ph-img { display: block; flex: 0 1 auto; min-height: 0; width: 100%; object-fit: contain; border-radius: 10px; background: #000; }
+.ph-actions { flex: none; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.ph-hint { flex: none; margin: 8px 0 0; color: var(--muted); font-size: 13px; }
 .ph-dl { display: inline-flex; align-items: center; padding: 8px 12px; border-radius: 9px; border: 1px solid var(--panel-line); background: rgba(255, 255, 255, 0.08);
   color: var(--text); text-decoration: none; }
 .ph-dl.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-.ph-msg { margin: 8px 0 0; color: var(--muted); min-height: 1em; }
+.ph-msg { flex: none; margin: 8px 0 0; color: var(--muted); min-height: 1em; }
 .ph-msg:empty { display: none; }
 
 /* Popup đọc thông báo (không có link): như một bài viết */

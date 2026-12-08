@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SHOT_MAX_PIXELS, photoFileName, selfieCamera, selfieZoomForAspect, shotPixelRatio, stampDate, turnToward } from "./shot.ts";
+import { SHOT_MAX_PIXELS, photoFileName, photoHint, selfieCamera, selfieZoomForAspect, shotPixelRatio, stampDate, turnToward } from "./shot.ts";
 
 describe("chụp ảnh", () => {
   it("độ phân giải: màn nhỏ được nâng lên ≈ 1920 px cạnh dài, màn lớn không quá giới hạn điểm ảnh", () => {
@@ -45,5 +45,15 @@ describe("chụp ảnh", () => {
     const d = new Date(2026, 10, 29, 14, 5, 3);
     expect(photoFileName(d)).toBe("cho3d-20261129-140503.jpg");
     expect(stampDate(d)).toBe("29/11/2026 · 14:05");
+  });
+
+  it("gợi ý lưu ảnh: điện thoại → nhấn giữ ảnh; Zalo / Messenger → nói rõ và mời mở bằng Safari / Chrome; máy tính → không", () => {
+    const safari = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
+    expect(photoHint(safari, true)).toMatch(/nhấn giữ ảnh/);
+    expect(photoHint("Mozilla/5.0 (X11; Linux x86_64) Chrome/130", false)).toBeNull();
+    const zaloIos = safari.replace("Safari/604.1", "Zalo iOS/525");
+    expect(photoHint(zaloIos, true)).toMatch(/Zalo.*Safari/);
+    const msgAndroid = "Mozilla/5.0 (Linux; Android 14; wv) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36 [FB_IAB/Orca-Android;FBAV/480]";
+    expect(photoHint(msgAndroid, true)).toMatch(/Messenger.*Chrome/);
   });
 });

@@ -1,3 +1,4 @@
+import { detectInAppBrowser } from "../inAppBrowser.ts";
 /**
  * Phần tính toán của tính năng chụp ảnh (không đụng DOM / WebGL, để test được):
  * độ phân giải khi chụp, vị trí camera selfie, tên file và dòng chữ đóng dấu trên ảnh.
@@ -58,4 +59,14 @@ export function photoFileName(d: Date, ext = "jpg"): string {
 /** Dòng ngày giờ đóng trên ảnh: "29/11/2026 · 14:05". */
 export function stampDate(d: Date): string {
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} · ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/**
+ * Gợi ý dưới hàng nút trên điện thoại: nhấn giữ ảnh để lưu. Trong Zalo / Messenger… nút Tải về thường không lưu được
+ * (trình duyệt nhúng bỏ qua link tải file) → nói rõ và mời mở bằng Chrome / Safari.
+ */
+export function photoHint(ua: string, touch: boolean): string | null {
+  const app = detectInAppBrowser(ua);
+  if (app) return `Đang mở trong ${app.app}: nếu bấm Tải về không lưu được ảnh, hãy nhấn giữ ảnh để lưu, hoặc mở chợ bằng ${app.ios ? "Safari" : "Chrome"} để tải và chia sẻ.`;
+  return touch ? "Mẹo: nhấn giữ ảnh để lưu vào máy." : null;
 }

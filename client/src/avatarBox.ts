@@ -227,7 +227,7 @@ export class BoxRenderer implements AvatarRenderer {
       const i = a.slot * 2 + k;
       // Chân: đùi xoay quanh hông; ống chân + giày gập thêm ở đầu gối.
       const leg = o.leg[k];
-      _local.makeTranslation(sgn * 0.12, HIP_Y, 0).multiply(_rot.makeRotationX(leg.x));
+      _local.makeTranslation(sgn * 0.12, HIP_Y, 0).multiply(_rot.makeRotationFromEuler(_euler.set(leg.x, 0, leg.z, "ZXY")));
       _m.multiplyMatrices(_root, _local);
       this.thighs.mesh.setMatrixAt(i, _m);
       if (leg.knee) {

@@ -3,7 +3,10 @@ import { POSE_BAR, POSE_DANCE, POSE_GROUND, POSE_HIPHOP, POSE_KNEEL, POSE_LIE, P
 import {
   DANCE_BAR_BEATS, EMOTES, EMOTE_BECKON, EMOTE_BOW, EMOTE_CLAP, EMOTE_DANCE, EMOTE_JUMP, EMOTE_LAUGH, EMOTE_NOPE, EMOTE_PRAY, EMOTE_RAISE,
 } from "../../shared/emotes.ts";
-import { GROUND_DROP, KNEEL_BOW_PERIOD, KNEEL_DROP, RAISE_OUT, bodyPose, envelope, hit, labelDrop, newBodyPose, type BodyPose } from "./emotePose.ts";
+import {
+  GROUND_DROP, HIPHOP_SECTIONS, KNEEL_BOW_PERIOD, KNEEL_DROP, RAISE_OUT, bodyPose, danceLoopBeats, envelope, hit, labelDrop, newBodyPose,
+  type BodyPose,
+} from "./emotePose.ts";
 
 const pose = (p: number, emote = 0, t = 0) => bodyPose(newBodyPose(), p, emote, t, 0, 0);
 
@@ -122,13 +125,16 @@ describe("emotePose", () => {
     /** Các khớp (trừ spin: xoay hết vòng 2π về 0 là cùng hướng). */
     const joints = (o: BodyPose) => [
       o.y, o.pitch, o.roll, o.head, o.headYaw, o.bend, o.squash,
-      ...o.arm.flatMap((a) => [a.x, a.y, a.z]), ...o.leg.flatMap((l) => [l.x, l.knee]),
+      ...o.arm.flatMap((a) => [a.x, a.y, a.z]), ...o.leg.flatMap((l) => [l.x, l.z, l.knee]),
     ];
 
-    it("theo nhịp chung: cùng phách thì cùng dáng, lặp lại sau mỗi bài 8 nhịp, ba điệu khác nhau", () => {
+    it("theo nhịp chung: cùng phách thì cùng dáng, lặp lại sau mỗi bài (hip hop 16 nhịp, bar 8 nhịp), ba điệu khác nhau", () => {
+      expect(danceLoopBeats(POSE_HIPHOP)).toBe(2 * HIPHOP_SECTIONS);
+      expect(danceLoopBeats(POSE_BAR)).toBe(DANCE_BAR_BEATS);
+      expect(danceLoopBeats(POSE_DANCE)).toBe(DANCE_BAR_BEATS);
       for (const style of [POSE_HIPHOP, POSE_BAR]) {
         expect(bodyPose(newBodyPose(), style, 0, 0, 0, 0, 123.4)).toEqual(bodyPose(newBodyPose(), style, 0, 5, 0, 0, 123.4));
-        const a = joints(at(style, 2.6)), b = joints(at(style, 2.6 + DANCE_BAR_BEATS * 7));
+        const a = joints(at(style, 2.6)), b = joints(at(style, 2.6 + danceLoopBeats(style) * 7));
         a.forEach((v, i) => expect(b[i]).toBeCloseTo(v, 6));
       }
       for (const beat of [0.5, 2.5, 4.5, 6.5]) {
@@ -141,7 +147,7 @@ describe("emotePose", () => {
       const STEP = 0.033; // phách mỗi khung hình
       for (const style of [POSE_DANCE, POSE_HIPHOP, POSE_BAR]) {
         let prev = joints(at(style, 0));
-        for (let beat = STEP; beat < 2 * DANCE_BAR_BEATS; beat += STEP) {
+        for (let beat = STEP; beat < 2 * danceLoopBeats(style); beat += STEP) {
           const cur = joints(at(style, beat));
           const jump = Math.max(...cur.map((v, i) => Math.abs(v - prev[i])));
           expect(jump, `điệu ${style}, nhịp ${beat.toFixed(3)}`).toBeLessThan(0.36);
@@ -160,18 +166,48 @@ describe("emotePose", () => {
       expect(hit(5, 2, 1)).toBe(1);
     });
 
-    it("hip hop: đấm tay ra trước so le (nhịp 2–3), dừng hình ngồi thấp chỉ tay lên trời (nhịp 6–7)", () => {
-      const p2 = at(POSE_HIPHOP, 2), p3 = at(POSE_HIPHOP, 3);
-      expect(p2.arm[0].x).toBeCloseTo(-1.6); // phách 2: tay trái duỗi ra trước
-      expect(p2.arm[1].x).toBeGreaterThan(-1.1);
-      expect(p3.arm[1].x).toBeCloseTo(-1.6); // phách 3: tay phải
-      expect(p2.headYaw).toBeGreaterThan(0);
-      expect(p3.headYaw).toBeLessThan(0);
-      const f = at(POSE_HIPHOP, 6.8);
-      expect(f.y).toBeLessThan(-0.08);
-      expect(f.leg[0].knee).toBeGreaterThan(1);
-      expect(f.arm[0].x).toBeLessThan(-2.5);
-      expect(f.arm[0].z).toBeLessThanOrEqual(-RAISE_OUT);
+    it("hip hop theo combo bước cơ bản: mỗi đoạn 2 phách đúng động tác", () => {
+      // Step bounce: phách 1 bước chân trái ra ngang, phách 2 chân phải
+      expect(at(POSE_HIPHOP, 0).leg[0].z).toBeGreaterThan(0.35);
+      expect(at(POSE_HIPHOP, 1).leg[1].z).toBeLessThan(-0.35);
+      // Monastery: đúng phách xuống tấn rộng, gối khuỵu sâu, xoay người sang trái rồi sang phải
+      const m = at(POSE_HIPHOP, 2);
+      expect(m.leg[0].z).toBeGreaterThan(0.45);
+      expect(m.leg[1].z).toBeLessThan(-0.45);
+      expect(m.leg[0].knee).toBeGreaterThan(1);
+      expect(m.spin).toBeGreaterThan(0.3);
+      expect(at(POSE_HIPHOP, 3).spin).toBeLessThan(-0.3);
+      // Bobby Brown: dang tay chữ T, rồi đổ người sang phải
+      expect(at(POSE_HIPHOP, 4.5).arm[0].z).toBeGreaterThan(1.4);
+      expect(at(POSE_HIPHOP, 4.5).arm[1].z).toBeLessThan(-1.4);
+      expect(at(POSE_HIPHOP, 5.5).roll).toBeGreaterThan(0.25);
+      // Sham Rock: nhấc gối cao so le
+      expect(at(POSE_HIPHOP, 6).leg[0].knee).toBeGreaterThan(1.4);
+      expect(at(POSE_HIPHOP, 6).leg[0].x).toBeLessThan(-1.2);
+      expect(at(POSE_HIPHOP, 7).leg[1].knee).toBeGreaterThan(1.4);
+      // Steve Martin: vặn người, đá chân thấp ra trước
+      expect(at(POSE_HIPHOP, 8).spin).toBeGreaterThan(0.45);
+      expect(at(POSE_HIPHOP, 8).leg[0].x).toBeLessThan(-0.75);
+      // James Brown: hất chân trái sang ngang, dang tay; rồi khép chân giơ tay ngang vai
+      expect(at(POSE_HIPHOP, 12.3).leg[0].z).toBeGreaterThan(0.9);
+      expect(at(POSE_HIPHOP, 12.3).arm[0].z).toBeGreaterThan(1.3);
+      expect(Math.abs(at(POSE_HIPHOP, 13.5).leg[0].z)).toBeLessThan(0.1);
+      // Criss cross: đúng phách dang chân, nửa phách sau bắt chéo
+      expect(at(POSE_HIPHOP, 14).leg[0].z).toBeGreaterThan(0.4);
+      const c = at(POSE_HIPHOP, 14.5);
+      expect(c.leg[0].z).toBeLessThan(-0.15);
+      expect(c.leg[1].z).toBeGreaterThan(0.15);
+    });
+
+    it("hip hop: bàn chân thấp nhất luôn sát mặt đất (không lún, chỉ bật lên chút ít khi nhảy)", () => {
+      const THIGH = 0.24, SHIN = 0.32;
+      for (let beat = 0; beat < danceLoopBeats(POSE_HIPHOP); beat += 0.05) {
+        const o = at(POSE_HIPHOP, beat);
+        const h = Math.max(...o.leg.map((l) => Math.cos(l.z) * (THIGH * Math.cos(l.x) + SHIN * Math.cos(l.x + l.knee))));
+        const foot = o.y + THIGH + SHIN - h;
+        expect(foot, `nhịp ${beat.toFixed(2)}`).toBeGreaterThan(-0.02);
+        expect(foot, `nhịp ${beat.toFixed(2)}`).toBeLessThan(0.06);
+      }
     });
 
     it("nhảy bar: tay phải đấm lên trời đúng phách, tay giơ cao luôn dang ra ngoài đầu, lắc đầu quẩy (nhịp 4–5)", () => {

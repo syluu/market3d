@@ -462,7 +462,7 @@ export class ChibiRenderer implements AvatarRenderer {
       arms[k].rotation.set(arm.x, arm.y, arm.z, "YZX");
       // Khuỷu: hơi cong tự nhiên, cong thêm khi giơ tay lên.
       elbows[k].rotation.x = -0.18 - 0.45 * Math.min(1, Math.max(0, -arm.x / 2.6)) - o.bend;
-      hips[k].rotation.x = o.leg[k].x;
+      hips[k].rotation.set(o.leg[k].x, 0, o.leg[k].z, "ZXY"); // dang / bắt chéo chân rồi mới đá trước / sau
       knees[k].rotation.x = o.leg[k].knee;
     }
     this.root.updateMatrixWorld(true);

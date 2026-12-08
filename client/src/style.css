@@ -119,6 +119,17 @@ body { background: transparent; }
 .emote-menu .react-row button { padding: 6px 0; font-size: 22px; line-height: 1.1; }
 .emote-menu .react-row button:active { transform: scale(1.2); }
 .emote-menu kbd { position: absolute; top: 3px; left: 5px; font: 600 10px "Be Vietnam Pro", system-ui, sans-serif; color: var(--muted); }
+/* Không cao quá màn hình (chừa thanh tiêu đề ở trên, ô chat ở dưới): thiếu chỗ thì cuộn trong bảng. dvh = phần thật sự
+   nhìn thấy trên điện thoại (100vh tính cả phần thanh địa chỉ che). */
+.emote-menu, .dance-pick { max-height: calc(100vh - 128px); max-height: calc(100dvh - 128px); overflow-y: auto; overscroll-behavior: contain; }
+/* Điện thoại xoay ngang (thấp): bảng rộng 6 cột, nút gọn để vừa màn hình không phải cuộn. */
+@media (max-height: 500px) {
+  .emote-menu { left: 0; right: auto; width: min(560px, calc(100vw - 16px)); grid-template-columns: repeat(6, 1fr); gap: 4px; padding: 6px; }
+  .emote-menu button { padding: 4px 2px 3px; }
+  .emote-menu .ico { font-size: 20px; }
+  .emote-menu .react-row { grid-template-columns: repeat(6, 1fr); padding-bottom: 4px; }
+  .emote-menu .react-row button { padding: 3px 0; font-size: 19px; }
+}
 .chatlog { position: fixed; left: 8px; bottom: 56px; width: min(360px, calc(100% - 16px)); display: flex; flex-direction: column; gap: 4px; z-index: 5; pointer-events: none; }
 .chatlog div { background: var(--panel); padding: 6px 10px; border-radius: 8px; font-size: 13px; animation: fade 8s forwards; }
 .chatlog b { color: var(--accent); }
@@ -583,6 +594,9 @@ body.customizing .qb { display: none; }
 .joystick.on { background: rgba(22, 24, 28, 0.45); border-color: rgba(255, 255, 255, 0.6); }
 .joystick.on .joystick-knob { background: #fff; }
 body.has-joystick .joystick { display: block; }
+/* Bảng Động tác / Nhảy cùng ai nằm trong .chat (cùng lớp z 5 với joystick, joystick vẽ sau) → đang mở thì đưa .chat lên trên
+   để các nút góc dưới trái (Chắp tay lạy, Nhảy bar…) không bị joystick che, chạm trúng nút chứ không trúng joystick. */
+.chat:has(> .emote-menu:not(.hidden), > .dance-pick:not(.hidden)) { z-index: 6; }
 body.has-joystick .chatlog { bottom: 198px; }
 body.customizing .joystick { display: none; }
 /* Màn hẹp: nút Ngồi và thanh trả giá (giữa dưới) nhích lên trên joystick để không đè nhau. */

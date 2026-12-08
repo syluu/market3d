@@ -137,19 +137,28 @@ uniform float uFade; varying float vLen; varying vec3 vN; varying vec3 vV; varyi
 void main() {
   float f = abs(dot(normalize(vN), normalize(vV)));
   float a = f * f * pow(1.0 - clamp(vLen, 0.0, 1.0), 1.3) * uFade;
+  // Mờ dần phần chùm sát mắt: khi chùm quét qua người xem, thành nón ở gần phủ kín màn hình và cộng sáng (+ bloom)
+  // làm cả màn hình chớp trắng. Cách < 2 m thì tắt hẳn, từ 9 m trở ra sáng đủ.
+  a *= smoothstep(2.0, 9.0, length(vV));
   gl_FragColor = vec4(vCol * a, 1.0);
 }`;
 const POOL_VS = /* glsl */`
-varying vec2 vUv; varying vec3 vCol;
-void main() { vUv = uv; vCol = instanceColor; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`;
+varying vec2 vUv; varying vec3 vCol; varying float vDist;
+void main() {
+  vUv = uv; vCol = instanceColor;
+  vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+  vDist = length(mv.xyz);
+  gl_Position = projectionMatrix * mv;
+}`;
 const POOL_FS = /* glsl */`
 uniform float uFade; varying vec2 vUv; varying vec3 vCol;
 void main() { float d = length(vUv - 0.5) * 2.0; float a = pow(max(0.0, 1.0 - d), 1.6) * uFade; gl_FragColor = vec4(vCol * a, 1.0); }`;
 const LASER_FS = /* glsl */`
-uniform float uFade; varying vec2 vUv; varying vec3 vCol;
+uniform float uFade; varying vec2 vUv; varying vec3 vCol; varying float vDist;
 void main() {
   float x = 1.0 - abs(vUv.x * 2.0 - 1.0);
   float a = (pow(x, 6.0) * 1.6 + pow(x, 2.0) * 0.35) * pow(1.0 - vUv.y, 0.6) * uFade;
+  a *= smoothstep(1.0, 5.0, vDist); // tia laze lướt sát mắt cũng không loá cả màn hình
   gl_FragColor = vec4(vCol * a, 1.0);
 }`;
 

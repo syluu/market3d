@@ -5,6 +5,7 @@ import { slotPosition, type Catalog, type CatalogStall, type CategoryId } from "
 import { STALL_D, STALL_W, counterPlacements, menuBoardPlacement, pickAnchor, skipLegacyItemRand } from "./counterLayout.ts";
 import { counterMaterial, counterModel } from "./counterModels.ts";
 import { plantsGeometry, type PlantPlacement } from "./plants.ts";
+import { buildScenery } from "./scenery.ts";
 import { menuBoardGeometry, menuBoardTexture } from "./menuBoard.ts";
 import { SEAT_TOP, seatPosition } from "../../shared/seat.ts";
 import { instanceBox, type StallPicks } from "./picking.ts";
@@ -355,6 +356,11 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
   }
   add(instanced(new THREE.CylinderGeometry(0.22, 0.3, 1, 6), lambert(0x7a5236), trunks), true);
   add(instanced(new THREE.IcosahedronGeometry(1, 0), lambert(0x58b56d), crowns), true);
+
+  // Cảnh nền ngoài vùng đi: thảm cỏ, rừng cây, khu lều cạnh sân khấu, nhà phố ở xa (scenery.ts, 3 draw call).
+  const scenery = buildScenery(catalog.rows);
+  root.add(scenery.lawn);
+  for (const m of scenery.decor) { root.add(m); decor.push(m); }
 
   // Cổng chào ở lối vào: client/src/gate.ts (dựng riêng theo catalog.settings, không nằm trong root).
   // Cuối chợ (sau marketEndZ) là sân khấu: client/src/stage.ts (dựng riêng theo số hàng, không nằm trong root).

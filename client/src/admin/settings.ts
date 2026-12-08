@@ -191,9 +191,59 @@ function MarketCard() {
     </form>`;
 }
 
+/** Các mục của tab Cài đặt: id (lưu trạng thái mở), tiêu đề, mô tả ngắn hiện cả khi thu gọn. */
+const SECTIONS = [
+  { id: "gate", title: "Cổng chào", hint: "Chủ đề trang trí, chữ trên cổng" },
+  { id: "look", title: "Nhân vật & không khí", hint: "Kiểu nhân vật, ánh sáng, hiệu ứng" },
+  { id: "donation", title: "Hòm công đức", hint: "Tài khoản quỹ, mã QR, thông báo Google Chat" },
+  { id: "orders", title: "Đơn hàng: thông báo qua Google Chat", hint: "Webhook riêng từng sạp hoặc chung" },
+  { id: "auction", title: "Đấu giá", hint: "Tài khoản nhận tiền, nối tiếp tự động, thông báo" },
+  { id: "aoi", title: "AOI – tầm nhìn", hint: "Số người và bán kính mỗi người thấy" },
+] as const;
+type SectionId = (typeof SECTIONS)[number]["id"];
+
+const OPEN_KEY = "dash.settingsOpen";
+function loadOpen(): Set<string> {
+  try { const v: unknown = JSON.parse(localStorage.getItem(OPEN_KEY) ?? "[]"); return new Set(Array.isArray(v) ? v.map(String) : []); }
+  catch { return new Set(); }
+}
+
+/**
+ * Tab Cài đặt: mỗi nhóm là một mục bấm để mở / thu gọn (mặc định thu gọn, nhớ theo máy). Mục thu gọn vẫn giữ
+ * nội dung đang sửa dở. Tiêu đề thẻ đầu tiên trong mục trùng tiêu đề mục nên được ẩn bằng CSS.
+ */
 export function SettingsTab({ imageBase }: { imageBase: string }) {
-  return html`<${MarketCard} /><${LookCard} /><${DonationCard} imageBase=${imageBase} />
-    <${OrderWebhookCard} /><${AuctionCard} /><${AuctionWebhookCard} /><${AoiCard} />`;
+  const [open, setOpen] = useState(loadOpen);
+  const update = (next: Set<string>) => {
+    setOpen(next);
+    try { localStorage.setItem(OPEN_KEY, JSON.stringify([...next])); } catch { /* chế độ riêng tư: chỉ nhớ trong phiên */ }
+  };
+  const toggle = (id: string, on: boolean) => {
+    if (open.has(id) === on) return;
+    const next = new Set(open);
+    if (on) next.add(id); else next.delete(id);
+    update(next);
+  };
+  const body: Record<SectionId, unknown> = {
+    gate: html`<${MarketCard} />`,
+    look: html`<${LookCard} />`,
+    donation: html`<${DonationCard} imageBase=${imageBase} />`,
+    orders: html`<${OrderWebhookCard} />`,
+    auction: html`<${AuctionCard} /><${AuctionWebhookCard} />`,
+    aoi: html`<${AoiCard} />`,
+  };
+  const allOpen = open.size >= SECTIONS.length;
+  return html`
+    <div class="bar fold-bar">
+      <button type="button" onClick=${() => update(allOpen ? new Set() : new Set(SECTIONS.map((s) => s.id)))}>
+        ${allOpen ? "Thu gọn tất cả" : "Mở tất cả"}</button>
+    </div>
+    ${SECTIONS.map((s) => html`
+      <details class="fold" key=${s.id} open=${open.has(s.id)}
+        onToggle=${(e: Event) => toggle(s.id, (e.currentTarget as HTMLDetailsElement).open)}>
+        <summary><span class="fold-title">${s.title}</span><small class="fold-hint">${s.hint}</small></summary>
+        <div class="fold-body">${body[s.id]}</div>
+      </details>`)}`;
 }
 
 /** Thẻ cài đặt một object (đọc từ /api/admin/settings, lưu riêng khóa của nó). */

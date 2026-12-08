@@ -164,6 +164,22 @@
 /* Nhật ký */
 .dash .audit-detail { font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dash details summary { cursor: pointer; }
+/* Tab Cài đặt: mỗi nhóm một mục mở / thu gọn (settings.ts). Thẻ bên trong bỏ viền, tiêu đề thẻ đầu trùng tiêu đề mục nên ẩn. */
+.dash details.fold { max-width: 560px; margin-bottom: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.dash details.fold > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 12px 16px 12px 36px; position: relative;
+  list-style: none; user-select: none; border-radius: 12px; }
+.dash details.fold > summary::-webkit-details-marker { display: none; }
+.dash details.fold > summary::before { content: "▸"; position: absolute; left: 14px; top: 11px; color: var(--muted); transition: transform .15s; }
+.dash details.fold[open] > summary::before { transform: rotate(90deg); }
+.dash details.fold > summary:hover { background: rgba(0, 0, 0, .03); }
+.dash details.fold[open] > summary { border-bottom: 1px solid var(--line); border-radius: 12px 12px 0 0; }
+.dash .fold-title { font-weight: 700; font-size: 16px; }
+.dash .fold-hint { color: var(--muted); }
+.dash .fold-body { padding: 0 16px 4px; }
+.dash .fold-body > .card { max-width: none; margin: 0; padding: 8px 0 12px; background: none; border: 0; border-radius: 0; }
+.dash .fold-body > .card + .card { border-top: 1px dashed var(--line); }
+.dash .fold-body > .card:first-child > h3:first-child { display: none; }
+.dash .fold-bar { max-width: 560px; justify-content: flex-end; }
 
 /* Tab Đấu giá */
 .dash .lot-thumb { display: block; width: 48px; height: 48px; border-radius: 6px; object-fit: cover; background: #eee; flex: none; }

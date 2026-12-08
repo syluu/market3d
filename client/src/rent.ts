@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { loginName } from "./auth.ts";
 import type { MeView } from "../../shared/catalog.ts";
 import { STALL_NAME_MAX } from "../../shared/admin.ts";
 import { RENT_NOTE_MAX, type MyRentRequest, type RentSlotInfo } from "../../shared/rent.ts";
@@ -42,7 +43,7 @@ export function rentButtonLabel(info: Pick<RentSlotInfo, "pending" | "mine"> | n
 
 export interface RentHost {
   me: () => MeView | null;
-  /** Mở đăng nhập Google (khi chưa đăng nhập). */
+  /** Mở đăng nhập (khi chưa đăng nhập). */
   login: () => void;
   /** Đang có popup / bảng chọn trang phục / chế độ chụp ảnh… → ẩn nút. */
   blocked: () => boolean;
@@ -120,8 +121,8 @@ export class RentButton {
       : "Chưa có ai đăng ký ô này.");
 
     if (!me) {
-      m.body.append(count, h("p", {}, "Đăng nhập Google để đăng ký thuê sạp."),
-        h("div", { class: "rent-actions" }, h("button", { type: "button", class: "primary", onclick: () => { m.close(); this.host.login(); } }, "Đăng nhập Google")));
+      m.body.append(count, h("p", {}, `Đăng nhập ${loginName()} để đăng ký thuê sạp.`),
+        h("div", { class: "rent-actions" }, h("button", { type: "button", class: "primary", onclick: () => { m.close(); this.host.login(); } }, `Đăng nhập ${loginName()}`)));
       return;
     }
     if (me.stallId !== null) {

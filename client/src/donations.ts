@@ -1,4 +1,5 @@
 import { api } from "./api.ts";
+import { loginName } from "./auth.ts";
 import { errMsg, h, openModal } from "./modal.ts";
 import { copyBtn, drawQr } from "./payment.ts";
 import { slideImageUrl } from "./stageScreen.ts";
@@ -126,7 +127,7 @@ export function openDonationPopup(d: Donation, imageBase: string, ctx: DonateCtx
   if (!ctx.myName()) {
     view.append(
       h("p", {}, "Đăng nhập để ủng hộ và có tên trên ", h("b", {}, "bảng vinh danh"), " (hoặc chọn ẩn danh)."),
-      h("div", { class: "pay-actions" }, h("button", { type: "button", class: "primary", onclick: () => { m.close(); ctx.signIn(); } }, "Đăng nhập Google")));
+      h("div", { class: "pay-actions" }, h("button", { type: "button", class: "primary", onclick: () => { m.close(); ctx.signIn(); } }, `Đăng nhập ${loginName()}`)));
     return;
   }
 

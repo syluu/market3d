@@ -52,7 +52,7 @@ export function CollabsTab() {
   return html`
     <div class="card">
       <h3>Cộng tác viên</h3>
-      <p class="muted"><small>Cộng tác viên đăng nhập Google bằng email trong danh sách này sẽ vào được trang quản trị (nút "Admin" trong chợ,
+      <p class="muted"><small>Cộng tác viên đăng nhập bằng email trong danh sách này sẽ vào được trang quản trị (nút "Admin" trong chợ,
         hoặc trang /admin/) và dùng mọi tab như admin, <b>trừ</b> tab Cài đặt, Nhật ký và Cộng tác viên. Cộng tác viên không gỡ sạp,
         không đổi người bán của sạp, không cho người khác làm admin được và không khóa được admin. Mọi thao tác của cộng tác viên
         đều ghi ở tab Nhật ký. Tối đa ${COLLABORATORS_MAX} email.</small></p>

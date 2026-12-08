@@ -12,7 +12,7 @@ export interface JoinIdentity {
 }
 
 export interface JoinAuthDeps {
-  /** null = chưa cấu hình Supabase → ai cũng vào được như khách. */
+  /** null = chưa cấu hình đăng nhập (Supabase / Keycloak) → ai cũng vào được như khách. */
   auth: Auth | null;
   /** ALLOW_GUESTS=1: cho khách không token vào (chỉ dùng khi chạy bot load test). */
   allowGuests: boolean;
@@ -23,7 +23,7 @@ export class JoinRejectedError extends Error {
   constructor(message: string, public retry = false) { super(message); }
 }
 
-export const MSG_LOGIN_REQUIRED = "Cần đăng nhập Google để vào chợ";
+export const MSG_LOGIN_REQUIRED = "Cần đăng nhập để vào chợ";
 export const MSG_DISABLED = "Tài khoản đã bị khóa";
 export const MSG_INVALID = "Phiên đăng nhập không hợp lệ, hãy đăng nhập lại";
 export const MSG_CONFLICT = "Email này đã gắn với một tài khoản khác. Liên hệ admin.";

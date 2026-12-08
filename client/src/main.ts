@@ -30,8 +30,8 @@ import { buildStreetBanners, type StreetBannerView } from "./streetBanners.ts";
 import { SlideshowContent, StageScreen } from "./stageScreen.ts";
 import { StageAudio } from "./stageMusic.ts";
 import { beatAt, newBeatState } from "./stageSync.ts";
-import { accessToken, authEnabled, inAppBrowser, initAuth, onAuthChange, signInWithGoogle, signOut } from "./auth.ts";
-import type { Catalog, MeView, StallDetail } from "../../shared/catalog.ts";
+import { accessToken, authEnabled, inAppBrowser, initAuth, loginName, onAuthChange, signIn, signOut } from "./auth.ts";
+import { loginConfigured, type Catalog, type MeView, type StallDetail } from "../../shared/catalog.ts";
 import { AvatarSystem, type Avatar } from "./avatars.ts";
 import { ChatBubbles, NameLabels, type LabelEntry } from "./labels.ts";
 import { loadLook, loadName, openCustomizer, saveLook, saveName } from "./customizer.ts";
@@ -227,7 +227,7 @@ applyPerfBox(catalog.settings);
 /** Box thông báo / quảng cáo góc trên phải (announce.ts), dưới bảng Độ mượt, trên bảng đấu giá. */
 const announce = mountAnnounce($("rightCol"), appConfig.imageBaseUrl);
 /** Ủng hộ quỹ (donations.ts): bảng vinh danh ở cột phải, popup hòm công đức; tải bảng khi hòm công đức bật. */
-const donateCtx = { myName: () => meInfo?.displayName ?? null, signIn: () => { void signInWithGoogle(); } };
+const donateCtx = { myName: () => meInfo?.displayName ?? null, signIn: () => { void signIn(); } };
 const openDonate = () => openDonationPopup(catalog.settings.donation, appConfig.imageBaseUrl, donateCtx);
 const donationHud = mountDonationBoard($("rightCol"), openDonate);
 /** Chữ chạy trên thanh trên cùng: lặp liên tục 10 lượt ủng hộ gần nhất (ẩn khi hòm công đức tắt / chưa có ai). */
@@ -619,6 +619,7 @@ async function loadMe() {
 
 function renderUserBox() {
   $("loginBtn").classList.toggle("hidden", !authEnabled() || meInfo !== null || meBlocked);
+  $("loginBtn").textContent = `Đăng nhập ${loginName()}`;
   $("userBox").classList.toggle("hidden", meInfo === null);
   $("logoutBtn").classList.toggle("hidden", meInfo === null);
   renderMenuHead();
@@ -736,8 +737,8 @@ $("chatLog").addEventListener("click", (e) => {
   note(`Đã ẩn tin của ${who}`);
 });
 
-$("loginBtn").addEventListener("click", () => { void signInWithGoogle(); });
-$("joinLoginBtn").addEventListener("click", () => { void signInWithGoogle(); });
+$("loginBtn").addEventListener("click", () => { void signIn(); });
+$("joinLoginBtn").addEventListener("click", () => { void signIn(); });
 // Đăng xuất: tải lại trang → về màn hình đăng nhập (cách đơn giản và chắc chắn đúng nhất).
 $("logoutBtn").addEventListener("click", async () => { clearCart(); await signOut(); location.reload(); });
 $("joinLogoutBtn").addEventListener("click", async () => { clearCart(); await signOut(); location.reload(); });
@@ -755,12 +756,12 @@ renderCartBtn();
 
 // ---------- Đấu giá ----------
 // Bảng góc phải (mọi nơi trong chợ), popup món, thanh trả nhanh + thông báo chat khi đứng gần sân khấu (auction/*).
-configureAuctionUi({ imageBase: appConfig.imageBaseUrl, meId: () => meInfo?.id ?? null, signIn: () => { void signInWithGoogle(); } });
+configureAuctionUi({ imageBase: appConfig.imageBaseUrl, meId: () => meInfo?.id ?? null, signIn: () => { void signIn(); } });
 
 // ---------- Thuê sạp: nút "Thuê sạp" dưới biển tên ô trống khi đứng gần (rent.ts) ----------
 const rentBtn = new RentButton({
   me: () => meInfo,
-  login: () => { void signInWithGoogle(); },
+  login: () => { void signIn(); },
   blocked: () => !me || customizing || uiLocked() || document.body.classList.contains("photo-mode"),
 });
 const vacantSlots = () => market.slots.filter((s) => !s.stall);
@@ -816,7 +817,7 @@ function showJoin(view: JoinView, err = "") {
   const status: Partial<Record<JoinView, string>> = {
     checking: "Đang kiểm tra đăng nhập…",
     // Webview Zalo / Facebook…: Google chặn đăng nhập ở đây → nút bên dưới mở hướng dẫn mở bằng Chrome / Safari (auth.ts).
-    login: inAppBrowser() ? `Google không cho đăng nhập trong ${inAppBrowser()!.app} — hãy mở chợ bằng Chrome / Safari.` : "Đăng nhập bằng Google để vào chợ",
+    login: inAppBrowser() ? `Google không cho đăng nhập trong ${inAppBrowser()!.app} — hãy mở chợ bằng Chrome / Safari.` : `Đăng nhập bằng ${loginName()} để vào chợ`,
     blocked: "Tài khoản này không vào được chợ",
     joining: "Đang vào chợ…",
     replaced: MSG_REPLACED,
@@ -831,7 +832,8 @@ function showJoin(view: JoinView, err = "") {
   $("joinBtn").textContent = view === "confirm" ? "Vào chợ" : view === "replaced" ? "Vào chợ ở tab này" : "Đi dạo";
   $("joinBtn").classList.toggle("hidden", !askName && view !== "replaced");
   $("joinLoginBtn").classList.toggle("hidden", view !== "login");
-  $("joinLoginBtn").textContent = inAppBrowser() ? "Mở bằng Chrome / Safari" : "Đăng nhập Google";
+  $("joinLoginBtn").textContent = inAppBrowser() ? "Mở bằng Chrome / Safari" : `Đăng nhập ${loginName()}`;
+  $("nameSource").textContent = loginName() === "SSO" ? "tài khoản công ty" : "Google";
   $("joinLogoutBtn").classList.toggle("hidden", view !== "blocked");
   $("joinErr").textContent = err;
   if (view === "guest") $("nameInput").focus();
@@ -870,7 +872,7 @@ function proceedLoggedIn() {
 
 /** Chờ khởi tạo đăng nhập (tối đa 8 giây, quá thì coi như chưa đăng nhập). */
 async function bootJoin() {
-  if (!appConfig.supabaseUrl || !appConfig.supabaseAnonKey) { bootGuest(); return; }
+  if (!loginConfigured(appConfig)) { bootGuest(); return; }
   showJoin("checking");
   const ready = initAuth(appConfig).catch((e) => console.warn("[auth] Khởi tạo đăng nhập lỗi:", e));
   const late = await Promise.race([ready.then(() => false), new Promise<boolean>((r) => setTimeout(() => r(true), 8000))]);
@@ -940,7 +942,7 @@ async function join() {
   // Người cũ gửi kèm trang phục đã lưu; người mới để server chọn ngẫu nhiên rồi mở bảng chọn.
   // Khi vào lại sau sự cố, gửi kèm vị trí cũ để không bị đưa về đầu dãy.
   const opts: Record<string, unknown> = { name };
-  // Token lấy mới mỗi lần vào (supabase-js tự làm mới token hết hạn).
+  // Token lấy mới mỗi lần vào (supabase-js / keycloak-js tự làm mới token sắp hết hạn).
   if (authEnabled()) {
     const token = await accessToken();
     if (token) opts.token = token;

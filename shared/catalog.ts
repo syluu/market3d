@@ -142,6 +142,21 @@ export interface AppConfig {
   imageBaseUrl: string;
   /** Gợi ý tên miền Google Workspace (tham số hd của Google OAuth) khi ALLOWED_EMAIL_DOMAINS có đúng một tên miền. */
   googleHd?: string;
+  /** Có = đăng nhập bằng SSO công ty (Keycloak, client public + PKCE) thay cho Supabase. */
+  keycloak?: KeycloakClientConfig;
+}
+
+/** Thông số công khai để trình duyệt đăng nhập Keycloak (không có bí mật nào). */
+export interface KeycloakClientConfig {
+  /** Gốc máy chủ, vd. https://sso.example.com */
+  url: string;
+  realm: string;
+  clientId: string;
+}
+
+/** Server đã cấu hình đăng nhập (Supabase hoặc Keycloak) chưa; chưa = ai cũng vào chợ như khách. */
+export function loginConfigured(c: AppConfig): boolean {
+  return !!c.keycloak || (!!c.supabaseUrl && !!c.supabaseAnonKey);
 }
 
 export const EMPTY_CATALOG: Catalog = { rows: MIN_ROWS, stalls: [], settings: DEFAULT_SETTINGS };

@@ -36,7 +36,7 @@ function StallForm(p: {
             onClick=${() => set({ awningColor: i })}></button>`)}
         </div>
       </div>
-      <label>Email Google của người bán <small class="muted">${p.lockSeller ? "(chỉ admin đổi được người bán)" : "(để trống nếu chưa có)"}</small>
+      <label>Email của người bán <small class="muted">${p.lockSeller ? "(chỉ admin đổi được người bán)" : "(để trống nếu chưa có)"}</small>
         <input type="email" value=${d.sellerEmail} disabled=${p.lockSeller} onInput=${(e: Event) => set({ sellerEmail: val(e) })} />
       </label>
       <div class="row">

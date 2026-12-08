@@ -10,7 +10,7 @@ import { ROOM_NAME, SERVER_PORT } from "../shared/config.ts";
 import { env, imageBaseUrl } from "./env.ts";
 import { connect, migrate } from "./db/index.ts";
 import { CatalogStore, loadCatalogAndOwners } from "./catalog.ts";
-import { Auth, remoteJwks } from "./auth.ts";
+import { Auth, keycloakJwks, remoteJwks } from "./auth.ts";
 import { publicRoutes, apiFallbacks } from "./api/public.ts";
 import { adminApiRoutes } from "./api/admin.ts";
 import { orderApiRoutes } from "./api/orders.ts";
@@ -69,18 +69,20 @@ catalog.onChange((c) => {
 // Không chặn việc listen: catalog nạp nền, trong lúc đó phục vụ catalog rỗng.
 void catalog.start();
 
-const auth = sql && env.supabaseUrl
-  ? new Auth({
-      sql, jwks: remoteJwks(env.supabaseUrl), issuer: `${env.supabaseUrl}/auth/v1`, adminEmails: env.adminEmails,
-      allowedDomains: env.allowedEmailDomains, onLinked: () => { void catalog.reload(); },
-    })
+// Đăng nhập: KC_ISSUER → SSO công ty (Keycloak); không thì SUPABASE_URL → Google qua Supabase Auth.
+const kc = env.keycloak;
+const authCommon = { adminEmails: env.adminEmails, allowedDomains: env.allowedEmailDomains, onLinked: () => { void catalog.reload(); } };
+const auth = !sql ? null
+  : kc ? new Auth({ ...authCommon, sql, kind: "keycloak", jwks: keycloakJwks(kc.issuer), issuer: kc.issuer, keycloak: { audience: kc.audience, clientId: kc.clientId } })
+  : env.supabaseUrl ? new Auth({ ...authCommon, sql, jwks: remoteJwks(env.supabaseUrl), issuer: `${env.supabaseUrl}/auth/v1` })
   : null;
-if (!auth) console.warn("[auth] Chưa đặt SUPABASE_URL/DATABASE_URL → tắt đăng nhập, ai cũng vào chợ như khách");
+if (!auth) console.warn("[auth] Chưa đặt DATABASE_URL và KC_ISSUER/SUPABASE_URL → tắt đăng nhập, ai cũng vào chợ như khách");
+else console.log(kc ? `[auth] Đăng nhập SSO Keycloak: ${kc.issuer} (client ${kc.clientId}, audience ${kc.audience})` : "[auth] Đăng nhập Google qua Supabase Auth");
 if (auth && env.allowedEmailDomains.size) console.log(`[auth] Chỉ cho đăng nhập email: ${[...env.allowedEmailDomains].join(", ")}`);
 if (auth && env.bidEmailDomains.size) console.log(`[auth] Chỉ cho trả giá / ủng hộ email: ${[...env.bidEmailDomains].join(", ")}`);
 // Đúng một tên miền được phép → gợi ý Google chỉ hiện tài khoản của tên miền đó (hd). Chỉ là gợi ý; server vẫn kiểm tra.
-const googleHd = env.allowedEmailDomains.size === 1 ? [...env.allowedEmailDomains][0] : undefined;
-// Room bắt buộc đăng nhập Google khi có auth; ALLOW_GUESTS=1 chỉ để chạy bot load test.
+const googleHd = !kc && env.allowedEmailDomains.size === 1 ? [...env.allowedEmailDomains][0] : undefined;
+// Room bắt buộc đăng nhập khi có auth; ALLOW_GUESTS=1 chỉ để chạy bot load test.
 world.auth = auth;
 world.allowGuests = env.allowGuests;
 if (auth && env.allowGuests) console.warn("[auth] ALLOW_GUESTS=1 → khách không đăng nhập vẫn vào được chợ (chỉ dùng cho load test)");
@@ -130,7 +132,11 @@ const server = defineServer({
     });
     publicRoutes(app, {
       auth, catalog, sql,
-      config: { supabaseUrl: env.supabaseUrl, supabaseAnonKey: env.supabaseAnonKey, imageBaseUrl: IMG_BASE, ...(googleHd ? { googleHd } : {}) },
+      config: {
+        supabaseUrl: env.supabaseUrl, supabaseAnonKey: env.supabaseAnonKey, imageBaseUrl: IMG_BASE,
+        ...(googleHd ? { googleHd } : {}),
+        ...(kc && auth ? { keycloak: { url: kc.url, realm: kc.realm, clientId: kc.clientId } } : {}),
+      },
       onRenamed: renamed,
     });
     if (auth && sql) {
@@ -148,7 +154,7 @@ const server = defineServer({
       app.get("/api/auctions", (_req, res) => { res.json(EMPTY_AUCTION); });
       app.get("/api/donations/board", (_req, res) => { res.json(EMPTY_BOARD); });
       app.use(["/api/admin", "/api/seller", "/api/uploads", "/api/orders", "/api/auctions", "/api/rent", "/api/donations"], (_req, res) => {
-        res.status(503).json({ error: "Cần DATABASE_URL và SUPABASE_URL" });
+        res.status(503).json({ error: "Cần DATABASE_URL và KC_ISSUER hoặc SUPABASE_URL" });
       });
     }
     // Phục vụ client đã build (npm run build) → client và WebSocket chung một domain.

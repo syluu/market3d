@@ -7,7 +7,7 @@ Trình duyệt ──HTTPS──▶ proxy của công ty (giữ SSL) ──HTTP�
                                                               ├─ /public-images/*, /pending/*  → MinIO (ảnh, nhạc sân khấu)
                                                               └─ còn lại (trang, API, WebSocket) → app (Node, cổng 2567)
                                                                                                    └─ Postgres 16
-Đăng nhập Google: vẫn qua Supabase Auth (project cũ).
+Đăng nhập: SSO công ty (Keycloak, đặt KC_*) hoặc Google qua Supabase Auth (project cũ).
 ```
 
 Tất cả nằm trong `deploy/docker-compose.yml` (project `cho3d`): `app`, `postgres`, `minio`, `nginx`, `backup`.
@@ -20,10 +20,22 @@ server chỉ dùng MinIO khi có đủ biến `S3_*`, không có thì dùng Supa
 - Tên miền (vd. `cho3d.smartosc.com`) có HTTPS, chuyển tiếp về `IP-máy:8080`.
 - **Bật WebSocket** cho tên miền đó: chuyển tiếp header `Upgrade` / `Connection`, read timeout ≥ 60 giây.
 - Cho phép tải lên tới 25 MB (file nhạc sân khấu tối đa 20 MB).
-- Máy được ra internet qua HTTPS tới `*.supabase.co`, Google, Google Chat webhook.
+- Máy được ra internet qua HTTPS tới máy chủ đăng nhập (Keycloak của công ty, hoặc `*.supabase.co`), Google Chat webhook.
 
-**Supabase** (Authentication → URL Configuration): thêm `https://cho3d.smartosc.com` (và `https://cho3d.smartosc.com/**`)
-vào **Redirect URLs**, nếu không đăng nhập Google xong sẽ bị đưa về trang Render.
+**Đăng nhập — chọn một:**
+
+- **SSO công ty (Keycloak)**, không cần Supabase. Nhờ đội SSO tạo 2 client:
+  - client **web**: public, PKCE S256, tắt Direct Access Grants; Redirect URI đúng từng ký tự
+    `https://cho3d.smartosc.com/`, `…/seller/`, `…/admin/`, `…/silent-check-sso.html`; Post logout redirect `https://cho3d.smartosc.com/`;
+    Web origin `https://cho3d.smartosc.com`; token có claim `email` (và `name`).
+  - client **api**: chỉ để làm audience; **audience mapper** trên client web thêm client api vào `aud`.
+
+  Rồi đặt trong `.env`: `KC_ISSUER=https://<máy chủ SSO>/realms/<realm>`, `KC_CLIENT_ID=<client web>`, `KC_AUDIENCE=<client api>`.
+  Trình duyệt giữ token trong bộ nhớ (không localStorage), tự làm mới; đã đăng nhập SSO (vd. qua proxy của công ty, cùng realm)
+  thì vào chợ không phải đăng nhập lại. Người dùng nhận theo **email**: tài khoản chuyển từ bản Supabase sang (mục 4) giữ nguyên sạp,
+  đơn, quyền. Kiểm tra: `curl https://<máy chủ SSO>/realms/<realm>/.well-known/openid-configuration` từ trong container app.
+- **Google qua Supabase Auth** (Authentication → URL Configuration): thêm `https://cho3d.smartosc.com` (và `https://cho3d.smartosc.com/**`)
+  vào **Redirect URLs**, nếu không đăng nhập Google xong sẽ bị đưa về trang Render. Đặt `KC_ISSUER` thì Supabase Auth bị bỏ qua.
 
 **Trên máy**: Docker 24+ có `docker compose`.
 
@@ -33,7 +45,7 @@ vào **Redirect URLs**, nếu không đăng nhập Google xong sẽ bị đưa v
 git clone <repo> cho3d && cd cho3d/deploy
 cp env.example .env
 # Sửa .env: PUBLIC_HOST, POSTGRES_PASSWORD, MINIO_ROOT_PASSWORD (openssl rand -hex 24),
-#           SUPABASE_URL, SUPABASE_ANON_KEY, ADMIN_EMAILS
+#           KC_ISSUER, KC_CLIENT_ID, KC_AUDIENCE (SSO) hoặc SUPABASE_URL, SUPABASE_ANON_KEY (Google); ADMIN_EMAILS
 #           (tùy chọn) ALLOWED_EMAIL_DOMAINS, BID_EMAIL_DOMAINS, BACKUP_* — xem mục 5 và "Ai được vào chợ"
 docker compose up -d --build
 ```

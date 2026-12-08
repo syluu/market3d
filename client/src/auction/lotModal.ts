@@ -1,4 +1,5 @@
 import { api, serverNow } from "../api.ts";
+import { loginName } from "../auth.ts";
 import { errMsg, h, openModal } from "../modal.ts";
 import { thumbPath } from "../../../shared/seller.ts";
 import { LOT_RESULT_LABEL, type BidView, type LotPublic } from "../../../shared/auction.ts";
@@ -131,7 +132,7 @@ export function openLot(lotId: number, opts: { back?: () => void } = {}) {
     actionsKey = key;
     if (!lot || lot.status !== "live") { actions.replaceChildren(); return; }
     if (!ctx.meId()) {
-      actions.replaceChildren(h("button", { type: "button", class: "primary", onclick: () => ctx.signIn() }, "Đăng nhập Google để trả giá"));
+      actions.replaceChildren(h("button", { type: "button", class: "primary", onclick: () => ctx.signIn() }, `Đăng nhập ${loginName()} để trả giá`));
       return;
     }
     const min = minBid(lot);

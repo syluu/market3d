@@ -1,7 +1,7 @@
 import { errMsg, h, openModal } from "./modal.ts";
 import { clampToStock, clearCart, getCart, onCartChange, overStock, setQty, stallAcceptsOrders } from "./cart.ts";
 import { buyerApi, stallStock } from "./orders/api.ts";
-import { accessToken, signInWithGoogle } from "./auth.ts";
+import { accessToken, loginName, signIn } from "./auth.ts";
 import { openPayment } from "./payment.ts";
 import { playCashRegister } from "./sfx.ts";
 import { invalidateStock } from "./stockCache.ts";
@@ -108,8 +108,8 @@ export function openCheckout() {
   };
 
   void accessToken().then((t) => {
-    submit.textContent = t ? "Đặt hàng & lấy mã QR" : "Đăng nhập Google để mua";
-    submit.onclick = t ? () => { void place(); } : () => { void signInWithGoogle(); };
+    submit.textContent = t ? "Đặt hàng & lấy mã QR" : `Đăng nhập ${loginName()} để mua`;
+    submit.onclick = t ? () => { void place(); } : () => { void signIn(); };
     loggedIn = !!t;
     syncSubmit();
   });

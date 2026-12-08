@@ -1,4 +1,5 @@
-import { createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey } from "jose";
+import { createHash } from "node:crypto";
+import { createRemoteJWKSet, errors, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from "jose";
 import type { NextFunction, Request, Response } from "express";
 import { sanitizeLook, type Look } from "../shared/config.ts";
 import type { MeView, Role, Staff } from "../shared/catalog.ts";
@@ -28,8 +29,14 @@ export interface AuthUser {
 export interface AuthDeps {
   sql: Sql;
   jwks: JWTVerifyGetKey;
-  /** `${SUPABASE_URL}/auth/v1` */
+  /** Supabase: `${SUPABASE_URL}/auth/v1`. Keycloak: KC_ISSUER (https://sso…/realms/<realm>). */
   issuer: string;
+  /**
+   * Ai cấp token. "supabase" (mặc định): đăng nhập Google qua Supabase Auth.
+   * "keycloak": SSO công ty; cần `keycloak` (audience + client). User nhận theo email (xem ensureUser).
+   */
+  kind?: "supabase" | "keycloak";
+  keycloak?: { audience: string; clientId: string };
   adminEmails: Set<string>;
   /** ALLOWED_EMAIL_DOMAINS: chỉ email thuộc các tên miền này đăng nhập được. Rỗng / không truyền = ai cũng được. */
   allowedDomains?: ReadonlySet<string>;
@@ -41,6 +48,30 @@ export interface AuthDeps {
 
 export function remoteJwks(supabaseUrl: string): JWTVerifyGetKey {
   return createRemoteJWKSet(new URL(`${supabaseUrl}/auth/v1/.well-known/jwks.json`));
+}
+
+/** JWKS của Keycloak (jose tự cache và tự tải lại khi Keycloak xoay khóa). */
+export function keycloakJwks(issuer: string): JWTVerifyGetKey {
+  return createRemoteJWKSet(new URL(`${issuer}/protocol/openid-connect/certs`));
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * users.id (uuid) cho người dùng Keycloak: sub đã là UUID (user thường của Keycloak) thì dùng luôn;
+ * không (vd. user LDAP không import, sub dạng "f:…") thì băm ra một UUID cố định.
+ */
+export function keycloakUserId(sub: string): string {
+  if (UUID_RE.test(sub)) return sub.toLowerCase();
+  const h = createHash("sha256").update(`keycloak:${sub}`).digest("hex");
+  const variant = ((parseInt(h[16], 16) & 0x3) | 0x8).toString(16);
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+/** Tên hiển thị từ claim: chuỗi đầu tiên khác rỗng, gộp khoảng trắng, tối đa 40 ký tự; không có thì phần trước @. */
+function displayName(candidates: unknown[], email: string): string {
+  const raw = candidates.find((v) => typeof v === "string" && v.trim()) as string | undefined;
+  return (raw ?? email.split("@")[0]).replace(/\s+/g, " ").trim().slice(0, 40);
 }
 
 interface Claims {
@@ -93,12 +124,13 @@ export class Auth {
   }
 
   async verify(token: string): Promise<Claims> {
-    let payload: Record<string, unknown>;
+    const kc = this.d.kind === "keycloak" ? this.d.keycloak : undefined;
+    if (this.d.kind === "keycloak" && !kc) throw new Error("Auth keycloak thiếu cấu hình audience / client");
+    let payload: JWTPayload;
     try {
-      ({ payload } = await jwtVerify(token, this.d.jwks, {
-        issuer: this.d.issuer, audience: "authenticated",
-        algorithms: ["ES256", "RS256"], requiredClaims: ["exp", "sub"],
-      }));
+      ({ payload } = await jwtVerify(token, this.d.jwks, kc
+        ? { issuer: this.d.issuer, audience: kc.audience, algorithms: ["RS256", "ES256", "PS256"], requiredClaims: ["exp", "sub"], clockTolerance: "5s" }
+        : { issuer: this.d.issuer, audience: "authenticated", algorithms: ["ES256", "RS256"], requiredClaims: ["exp", "sub"] }));
     } catch (e) {
       // Chỉ lỗi xác minh token mới là 401; JWKS timeout/lỗi mạng phải lan ra (→ 503), không được giống đăng xuất.
       if (e instanceof errors.JOSEError && !(e instanceof errors.JWKSTimeout)) {
@@ -110,17 +142,26 @@ export class Auth {
     if (typeof sub !== "string" || typeof email !== "string" || !email.includes("@")) {
       throw new AuthError("Token thiếu sub/email");
     }
-    const app = (payload.app_metadata ?? {}) as Record<string, unknown>;
-    if (app.provider !== "google" && !(Array.isArray(app.providers) && app.providers.includes("google"))) {
-      throw new AuthError("Chỉ hỗ trợ đăng nhập Google");
+    const lower = email.toLowerCase();
+    let claims: Claims;
+    if (kc) {
+      // Token phải do chính client của chợ xin (azp), không chỉ "có audience của chợ".
+      if (payload.azp !== kc.clientId) throw new AuthError("Token không cấp cho chợ");
+      claims = {
+        sub: keycloakUserId(sub), email: lower, googleId: null,
+        name: displayName([payload.name, [payload.given_name, payload.family_name].filter((v) => typeof v === "string").join(" "), payload.preferred_username], lower),
+      };
+    } else {
+      const app = (payload.app_metadata ?? {}) as Record<string, unknown>;
+      if (app.provider !== "google" && !(Array.isArray(app.providers) && app.providers.includes("google"))) {
+        throw new AuthError("Chỉ hỗ trợ đăng nhập Google");
+      }
+      const meta = (payload.user_metadata ?? {}) as Record<string, unknown>;
+      claims = { sub, email: lower, name: displayName([meta.full_name, meta.name], lower), googleId: googleIdOf(meta) };
     }
     const allowed = this.d.allowedDomains;
-    if (allowed && !emailDomainAllowed(email.toLowerCase(), allowed)) throw new EmailDomainError(domainMessage(allowed));
-    const meta = (payload.user_metadata ?? {}) as Record<string, unknown>;
-    const raw = [meta.full_name, meta.name].find((v) => typeof v === "string" && v.trim()) as string | undefined;
-    const lower = email.toLowerCase();
-    const name = (raw ?? lower.split("@")[0]).replace(/\s+/g, " ").trim().slice(0, 40);
-    return { sub, email: lower, name, googleId: googleIdOf(meta) };
+    if (allowed && !emailDomainAllowed(lower, allowed)) throw new EmailDomainError(domainMessage(allowed));
+    return claims;
   }
 
   /**
@@ -130,23 +171,39 @@ export class Auth {
   async userFromToken(token: string): Promise<AuthUser> {
     const c = await this.verify(token);
     const googleId = c.googleId ?? null;
-    const hit = this.cache?.get(c.sub, c.email, googleId);
+    const hit = this.cache?.get(this.idByEmail.get(c.email) ?? c.sub, c.email, googleId);
     if (hit) return { ...hit };
     const gen = userCacheGeneration();
     const user = await this.ensureUser(c);
-    this.cache?.set(c.sub, c.email, googleId, user, gen);
+    if (user.id !== c.sub) {
+      if (this.idByEmail.size >= 10_000) this.idByEmail.clear();
+      this.idByEmail.set(c.email, user.id);
+    }
+    this.cache?.set(user.id, c.email, googleId, user, gen);
     return { ...user };
   }
 
-  /** Tạo user lần đầu; nâng admin theo ADMIN_EMAILS; nối sạp đã gán trước theo email. */
+  /** Keycloak: email → users.id của tài khoản có từ trước (id khác sub, vd. chuyển từ Supabase sang) để tra bộ đệm. */
+  private idByEmail = new Map<string, string>();
+
+  /**
+   * Tạo user lần đầu; nâng admin theo ADMIN_EMAILS; nối sạp đã gán trước theo email.
+   * Keycloak: email là danh tính (SSO công ty quản lý) → email đã có tài khoản thì dùng tài khoản đó dù id khác sub
+   * (dữ liệu chuyển từ bản Supabase sang giữ nguyên sạp, đơn, quyền).
+   */
   async ensureUser(c: Claims): Promise<AuthUser> {
     const isAdmin = this.d.adminEmails.has(c.email);
     let result: { user: AuthUser; linked: number[] };
     try {
       result = await this.d.sql.begin(async (tx) => {
+        let id = c.sub;
+        if (this.d.kind === "keycloak") {
+          const [ex] = await tx<{ id: string }[]>`select id from users where lower(email) = ${c.email} limit 1`;
+          if (ex) id = ex.id;
+        }
         const [u] = await tx<{ id: string; email: string; display_name: string; role: Role; disabled: boolean; look: unknown; name_confirmed: boolean }[]>`
           insert into users (id, email, display_name, role, google_id)
-          values (${c.sub}, ${c.email}, ${c.name}, ${isAdmin ? "admin" : "user"}, ${c.googleId ?? null})
+          values (${id}, ${c.email}, ${c.name}, ${isAdmin ? "admin" : "user"}, ${c.googleId ?? null})
           on conflict (id) do update set email = excluded.email, google_id = coalesce(excluded.google_id, users.google_id)
           returning id, email, display_name, role, disabled, look, name_confirmed`;
         let role = u.role;

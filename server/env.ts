@@ -38,7 +38,35 @@ export const env = {
    * S3_ENDPOINT: server gọi kho (vd. http://minio:9000). S3_PUBLIC_URL: origin trình duyệt dùng (vd. https://cho3d.smartosc.com).
    */
   s3: s3Config(process.env),
+  /**
+   * SSO công ty (Keycloak): đặt KC_ISSUER (+ KC_CLIENT_ID, KC_AUDIENCE) thì đăng nhập bằng Keycloak thay cho Supabase Auth.
+   * Không đặt = đăng nhập Google qua Supabase như cũ.
+   */
+  keycloak: keycloakConfig(process.env),
 };
+
+export interface KeycloakConfig {
+  /** https://sso.example.com/realms/<realm> (không có / cuối) */
+  issuer: string;
+  /** Gốc máy chủ Keycloak cho keycloak-js, vd. https://sso.example.com */
+  url: string;
+  realm: string;
+  /** Client public mà trình duyệt dùng để đăng nhập (vd. marketonline-web-prod). Token phải có azp = client này. */
+  clientId: string;
+  /** Client của API (vd. marketonline-api-prod): phải có trong claim aud (audience mapper). */
+  audience: string;
+}
+
+/** Đọc KC_*: không đặt KC_ISSUER → null; đặt mà thiếu / sai dạng → báo lỗi ngay khi khởi động (cấu hình hỏng thì không chạy). */
+export function keycloakConfig(e: NodeJS.ProcessEnv): KeycloakConfig | null {
+  const issuer = e.KC_ISSUER?.trim().replace(/\/+$/, "");
+  if (!issuer) return null;
+  const m = /^(https?:\/\/[^/]+(?:\/[^/]+)*?)\/realms\/([^/?#]+)$/.exec(issuer);
+  if (!m) throw new Error(`KC_ISSUER phải có dạng https://<máy chủ>/realms/<realm>, đang là "${issuer}"`);
+  const clientId = e.KC_CLIENT_ID?.trim(), audience = e.KC_AUDIENCE?.trim();
+  if (!clientId || !audience) throw new Error("Đã đặt KC_ISSUER thì phải đặt cả KC_CLIENT_ID và KC_AUDIENCE");
+  return { issuer, url: m[1], realm: decodeURIComponent(m[2]), clientId, audience };
+}
 
 export function s3Config(e: NodeJS.ProcessEnv): S3Config | null {
   const endpoint = e.S3_ENDPOINT?.trim(), publicUrl = e.S3_PUBLIC_URL?.trim().replace(/\/+$/, "");

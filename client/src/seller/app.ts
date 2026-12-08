@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { html } from "../admin/html.ts";
 import { getMe } from "../api.ts";
-import { authEnabled, onAuthChange, signInWithGoogle, signOut } from "../auth.ts";
+import { authEnabled, loginName, onAuthChange, signIn, signOut } from "../auth.ts";
 import type { MeView } from "../../../shared/catalog.ts";
 import { SELLER_TABS, SellerTabView, useSellerData, type SellerTab } from "./panel.ts";
 import { staffTitle } from "../../../shared/admin.ts";
@@ -29,14 +29,14 @@ export function App(p: { imageBase: string }) {
   const logout = async () => { await signOut(); setMe(null); };
 
   if (!authEnabled()) {
-    return html`<main class="center"><h1>Quản lý sạp</h1><p>Server chưa cấu hình đăng nhập (SUPABASE_URL).</p><a href="/">Về chợ</a></main>`;
+    return html`<main class="center"><h1>Quản lý sạp</h1><p>Server chưa cấu hình đăng nhập (KC_ISSUER hoặc SUPABASE_URL).</p><a href="/">Về chợ</a></main>`;
   }
   if (me === undefined) return html`<main class="center"><p class="muted">Đang tải…</p></main>`;
   if (me === null) {
     return html`<main class="center">
       <h1>Quản lý sạp</h1>
-      <p>Đăng nhập bằng email Google mà admin đã gán cho sạp của bạn.</p>
-      <button class="primary" onClick=${() => { void signInWithGoogle(); }}>Đăng nhập Google</button>
+      <p>Đăng nhập bằng email mà admin đã gán cho sạp của bạn.</p>
+      <button class="primary" onClick=${() => { void signIn(); }}>Đăng nhập ${loginName()}</button>
       <a href="/">Về chợ</a>
     </main>`;
   }

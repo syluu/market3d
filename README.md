@@ -57,7 +57,7 @@ Nút **📷** cạnh ô chat (hoặc phím **P**) mở thanh máy ảnh, các b�
 
 ## Load test bằng bot
 
-Server phải đang chạy (`npm run server` hoặc `npm run dev`). Bot vào chợ như **khách** (không đăng nhập), nên nếu server đã cấu hình Supabase thì phải chạy server với `ALLOW_GUESTS=1` (ví dụ `ALLOW_GUESTS=1 npm run server`), nếu không bot sẽ bị từ chối "Cần đăng nhập Google để vào chợ". Sau đó:
+Server phải đang chạy (`npm run server` hoặc `npm run dev`). Bot vào chợ như **khách** (không đăng nhập), nên nếu server đã cấu hình Supabase thì phải chạy server với `ALLOW_GUESTS=1` (ví dụ `ALLOW_GUESTS=1 npm run server`), nếu không bot sẽ bị từ chối "Cần đăng nhập để vào chợ". Sau đó:
 
 ```bash
 npm run bots                                    # 100 bot, 60 giây
@@ -101,7 +101,7 @@ Bản cũ (15 Hz, không AOI) với 200 bot: 200/200 vào được, RTT p95 ~37 
 
 ## Deploy lên server riêng (Docker: Postgres + MinIO)
 
-Xem [`docs/deploy-docker.md`](docs/deploy-docker.md): `deploy/docker-compose.yml` chạy app, Postgres 16, MinIO (ảnh, nhạc), nginx (một cổng cho trang, WebSocket và kho file) và job sao lưu hằng ngày (DB đã kiểm tra + ảnh MinIO, tùy chọn chép ra ngoài máy và báo lỗi qua Google Chat). Đăng nhập Google vẫn qua Supabase Auth. Server chọn kho file theo biến môi trường: đủ `S3_ENDPOINT`, `S3_PUBLIC_URL`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` thì dùng S3/MinIO, không thì dùng Supabase Storage như trên Render.
+Xem [`docs/deploy-docker.md`](docs/deploy-docker.md): `deploy/docker-compose.yml` chạy app, Postgres 16, MinIO (ảnh, nhạc), nginx (một cổng cho trang, WebSocket và kho file) và job sao lưu hằng ngày (DB đã kiểm tra + ảnh MinIO, tùy chọn chép ra ngoài máy và báo lỗi qua Google Chat). Đăng nhập bằng SSO công ty (Keycloak: `KC_ISSUER`, `KC_CLIENT_ID`, `KC_AUDIENCE`) hoặc Google qua Supabase Auth. Server chọn kho file theo biến môi trường: đủ `S3_ENDPOINT`, `S3_PUBLIC_URL`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` thì dùng S3/MinIO, không thì dùng Supabase Storage như trên Render.
 
 ## Deploy lên Render (Free)
 
@@ -448,7 +448,7 @@ server/
   env.ts               biến môi trường (DATABASE_URL, SUPABASE_URL, ADMIN_EMAILS, ALLOWED_EMAIL_DOMAINS, BID_EMAIL_DOMAINS…)
   db/                  kết nối Postgres, migration SQL, seed sạp mẫu
   catalog.ts           đọc sạp/sản phẩm từ DB, cache trong RAM (ETag, tự thử lại)
-  auth.ts              kiểm tra JWT Supabase (chỉ Google), tạo user, vai trò, nối người bán
+  auth.ts              kiểm tra JWT (Supabase: chỉ Google; Keycloak: iss + aud + azp, nhận user theo email), tạo user, vai trò, nối người bán
   api/public.ts        /api/config, /api/me, /api/stalls, /api/stalls/:id
   world.ts             vùng đi theo số hàng sạp
   settings.ts          đọc/ghi bảng market_settings
@@ -507,7 +507,7 @@ client/
   src/sellerSeats.ts   người ngồi tĩnh ở sạp vắng, bảng "đang dạo"
   src/main.ts          kết nối, nội suy (Predict), điều khiển, camera, bảng đo, nút đăng nhập
   src/api.ts           gọi /api kèm token, tải catalog (dự phòng localStorage)
-  src/auth.ts          supabase-js: đăng nhập/đăng xuất Google
+  src/auth.ts          đăng nhập/đăng xuất: Google (supabase-js) hoặc SSO (src/keycloakAuth.ts, keycloak-js, PKCE, token trong bộ nhớ)
   src/ui/              nén ảnh và upload (dùng cho trang người bán)
 client/src/dashboard.ts  ngăn kéo quản trị / quản lý sạp trong chợ (nạp động src/dashboard/drawer.ts, dùng src/admin/panel.ts + src/seller/panel.ts)
 client/admin/ + src/admin/  trang /admin (Preact + htm; tab trong panel.ts, CSS gói trong .dash ở panel.css): tab Sạp, Đơn hàng, Doanh thu, Người dùng, Duyệt banner, Sân khấu (slide, nhạc, thư viện nhạc), Cài đặt (cổng chào, AOI)

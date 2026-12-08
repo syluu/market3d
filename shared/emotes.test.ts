@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { POSE_DANCE, POSE_GROUND, POSE_KNEEL, POSE_LIE, POSE_SIT, POSE_STAND } from "./config.ts";
+import { POSE_BAR, POSE_DANCE, POSE_GROUND, POSE_HIPHOP, POSE_KNEEL, POSE_LIE, POSE_SIT, POSE_STAND, isDancePose } from "./config.ts";
 import {
-  EMOTES, EMOTE_BECKON, EMOTE_GROUND, EMOTE_KEYS, EMOTE_KNEEL, EMOTE_LIE, EMOTE_PRAY, EMOTE_WAVE, REACTIONS, emoteById, emoteFromCommand, isRestPose, reactionById,
+  EMOTES, EMOTE_BAR, EMOTE_BECKON, EMOTE_GROUND, EMOTE_HIPHOP, EMOTE_KEYS, EMOTE_KNEEL, EMOTE_LIE, EMOTE_PRAY, EMOTE_WAVE, REACTIONS, emoteById, emoteFromCommand, isRestPose, reactionById,
 } from "./emotes.ts";
 
 describe("emotes", () => {
@@ -16,6 +16,18 @@ describe("emotes", () => {
     expect(emoteFromCommand("/quỳ gối")?.id).toBe(EMOTE_KNEEL);
     expect(emoteById(EMOTE_KNEEL)?.pose).toBe(POSE_KNEEL);
     expect(isRestPose(POSE_KNEEL)).toBe(true);
+  });
+
+  it("hip hop và nhảy bar: lệnh chat, là tư thế nhảy giữ; phím tắt cũ không đổi", () => {
+    expect(emoteFromCommand("/hiphop")?.id).toBe(EMOTE_HIPHOP);
+    expect(emoteFromCommand("/hip hop")?.id).toBe(EMOTE_HIPHOP);
+    expect(emoteFromCommand("/nhảy bar")?.id).toBe(EMOTE_BAR);
+    expect(emoteFromCommand("/quẩy")?.id).toBe(EMOTE_BAR);
+    expect(emoteById(EMOTE_HIPHOP)?.pose).toBe(POSE_HIPHOP);
+    expect(emoteById(EMOTE_BAR)?.pose).toBe(POSE_BAR);
+    expect([POSE_DANCE, POSE_HIPHOP, POSE_BAR].every((p) => isDancePose(p) && isRestPose(p))).toBe(true);
+    expect([POSE_STAND, POSE_SIT, POSE_GROUND, POSE_LIE, POSE_KNEEL].some(isDancePose)).toBe(false);
+    expect(EMOTES.slice(0, EMOTE_KEYS.length).some((e) => e.id === EMOTE_HIPHOP || e.id === EMOTE_BAR)).toBe(false);
   });
 
   it("chỉ mời khách làm được khi ngồi ghế; cảm xúc có id riêng", () => {

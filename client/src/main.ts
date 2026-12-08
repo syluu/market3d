@@ -2,12 +2,12 @@
 import { BootError, WEBGL_MSG, bootDone, watchContextLoss, webglAvailable } from "./bootGuard.ts";
 import * as THREE from "three";
 import {
-  INTERP_DELAY_MS, JOIN_AUTH_REJECTED, JOIN_REPLACED, LOOK_KEYS, MSG_REPLACED, NAME_MAX_LEN, NO_STALL, POSE_DANCE, POSE_SIT, POSE_STAND,
+  INTERP_DELAY_MS, JOIN_AUTH_REJECTED, JOIN_REPLACED, LOOK_KEYS, MSG_REPLACED, NAME_MAX_LEN, NO_STALL, POSE_SIT, POSE_STAND,
   POS_SCALE, PURCHASE_SOUND_RADIUS, ROOM_NAME, SEND_HZ, SERVER_PORT, WALK_SPEED,
-  boundsForRows, clamp, type ChatMsg, type CorrectMsg, type DanceMsg, type EmoteMsg, type Look, type PongMsg, type PurchaseMsg,
+  boundsForRows, clamp, isDancePose, type ChatMsg, type CorrectMsg, type DanceMsg, type EmoteMsg, type Look, type PongMsg, type PurchaseMsg,
 } from "../../shared/config.ts";
 import {
-  EMOTES, EMOTE_COOLDOWN_MS, EMOTE_DANCE, EMOTE_KEYS, EMOTE_LAUGH, REACTIONS, REACT_COOLDOWN_MS, emoteById, emoteFromCommand, isRestPose,
+  EMOTES, EMOTE_COOLDOWN_MS, EMOTE_KEYS, EMOTE_LAUGH, REACTIONS, REACT_COOLDOWN_MS, emoteById, emoteFromCommand, isRestPose, type Emote,
 } from "../../shared/emotes.ts";
 import { ReactionFloats } from "./reactions.ts";
 import { playCashRegister } from "./sfx.ts";
@@ -535,7 +535,7 @@ function seatTick(now: number) {
     // Ngồi bệt / nằm: client đổi ngay khi bấm, server xác nhận sau; lệch quá 1 s thì theo server.
     if (me && !sitting && st.pose !== POSE_SIT && now - lastLocalPoseT > 1000) {
       if (st.pose !== me.pose) avatars.setPose(me, st.pose);
-      if (st.pose === POSE_DANCE) me.danceAt = st.dance ?? me.danceAt; // mốc nhịp do server quyết định
+      if (isDancePose(st.pose)) me.danceAt = st.dance ?? me.danceAt; // mốc nhịp do server quyết định
     }
   }
   const seatedInView = new Set<number>();
@@ -1213,14 +1213,14 @@ function doEmote(id: number) {
   if (sitting && !e.seated) { note("Đang ngồi ghế chỉ mời khách được. Đứng dậy (E) để làm động tác khác"); return; }
   const now = performance.now();
   if (now - lastEmoteT < EMOTE_COOLDOWN_MS) return;
-  // Bắt đầu nhảy mà gần đó có người đang nhảy: hỏi nhảy một mình hay nhảy cùng ai.
-  if (id === EMOTE_DANCE && me.pose !== POSE_DANCE && !pickedSolo && openDancePick()) return;
+  // Bắt đầu nhảy mà gần đó có người đang nhảy cùng điệu: hỏi nhảy một mình hay nhảy cùng ai.
+  if (e.pose !== undefined && isDancePose(e.pose) && me.pose !== e.pose && !pickedSolo && openDancePick(e)) return;
   pickedSolo = false;
   lastEmoteT = lastLocalPoseT = now;
   if (e.pose !== undefined) {
     moveTarget = null;
     avatars.setPose(me, me.pose === e.pose ? POSE_STAND : e.pose);
-    if (me.pose === POSE_DANCE) me.danceAt = serverNow(); // nhảy một mình: nhịp riêng từ bây giờ
+    if (isDancePose(me.pose)) me.danceAt = serverNow(); // nhảy một mình: nhịp riêng từ bây giờ
   } else {
     if (!sitting && me.pose !== POSE_STAND) avatars.setPose(me, POSE_STAND);
     avatars.playEmote(me, id);
@@ -1240,13 +1240,13 @@ const closeDancePick = () => dancePick.classList.add("hidden");
 let pickedSolo = false;
 
 /**
- * Mở bảng chọn nếu gần đó có người đang nhảy; trả về false (không mở) nếu không có ai → nhảy một mình luôn.
+ * Mở bảng chọn nếu gần đó có người đang nhảy cùng điệu `e`; trả về false (không mở) nếu không có ai → nhảy một mình luôn.
  * Người cùng mốc nhịp gộp thành một nhóm: "Nhảy cùng An, Bình".
  */
-function openDancePick(): boolean {
+function openDancePick(e: Emote): boolean {
   const groups = new Map<number, { names: string[]; key: string; dist: number }>();
   for (const r of remotes.values()) {
-    if (r.state.pose !== POSE_DANCE || r.avatar.dist > DANCE_PICK_RADIUS) continue;
+    if (r.state.pose !== e.pose || r.avatar.dist > DANCE_PICK_RADIUS) continue;
     const g = groups.get(r.state.dance);
     if (g) { g.names.push(r.name); if (r.avatar.dist < g.dist) { g.dist = r.avatar.dist; g.key = r.key; } }
     else groups.set(r.state.dance, { names: [r.name], key: r.key, dist: r.avatar.dist });
@@ -1257,8 +1257,8 @@ function openDancePick(): boolean {
   title.textContent = "Nhảy cùng nhịp với ai?";
   const solo = document.createElement("button");
   solo.type = "button";
-  solo.textContent = "💃 Nhảy một mình";
-  solo.addEventListener("click", () => { closeDancePick(); pickedSolo = true; doEmote(EMOTE_DANCE); });
+  solo.textContent = `${e.icon} ${e.label} một mình`;
+  solo.addEventListener("click", () => { closeDancePick(); pickedSolo = true; doEmote(e.id); });
   const items = [...groups.values()].sort((a, b) => a.dist - b.dist).slice(0, 5).map((g) => {
     const b = document.createElement("button");
     b.type = "button";
@@ -1275,14 +1275,14 @@ function openDancePick(): boolean {
   return true;
 }
 
-/** Nhảy cùng người `key`: lấy ngay mốc nhịp của họ (server xác nhận bằng Player.dance). */
+/** Nhảy cùng người `key`: lấy ngay điệu và mốc nhịp của họ (server xác nhận bằng Player.pose / Player.dance). */
 function danceWith(key: string) {
   const r = remotes.get(key);
-  if (!me || !room || !r || r.state.pose !== POSE_DANCE) return;
+  if (!me || !room || !r || !isDancePose(r.state.pose)) return;
   const now = performance.now();
   lastEmoteT = lastLocalPoseT = now;
   moveTarget = null;
-  avatars.setPose(me, POSE_DANCE);
+  avatars.setPose(me, r.state.pose);
   me.danceAt = r.state.dance;
   room.send("dance", { with: key } satisfies DanceMsg);
   renderEmoteMenu();

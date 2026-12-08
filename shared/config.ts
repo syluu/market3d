@@ -285,6 +285,11 @@ export const POSE_LIE = 3;
 export const POSE_DANCE = 4;
 /** Quỳ gối chắp tay (như nhà sư), lâu lâu lạy một lạy; đi tiếp là đứng dậy. */
 export const POSE_KNEEL = 5;
+/** Nhảy hip hop / nhảy bar: như POSE_DANCE (nhịp từ Player.dance, nhảy cùng được), chỉ khác bài nhảy. */
+export const POSE_HIPHOP = 6;
+export const POSE_BAR = 7;
+/** Các tư thế đang nhảy: cùng cơ chế nhịp chung (Player.dance) và "nhảy cùng". */
+export const isDancePose = (pose: number) => pose === POSE_DANCE || pose === POSE_HIPHOP || pose === POSE_BAR;
 /**
  * Giá trị trong MarketState.presence (không có khóa = vắng): 1 = trong chợ, đang dạo; 2 = đang ngồi ở sạp;
  * 3 = không ở trong chợ nhưng đang mở trang quản lý /seller (online). Ở trong chợ luôn thắng 3.

@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "@colyseus/sdk";
-import { BOUNDS, JOIN_AUTH_REJECTED, JOIN_REPLACED, MIN_ROWS, NAME_MAX_LEN, boundsForRows, NO_STALL, POSE_DANCE, POSE_GROUND, POSE_KNEEL, POSE_LIE, POSE_SIT, POSE_STAND, POS_SCALE, PRESENCE_ONLINE, ROOM_NAME } from "../shared/config.ts";
+import { BOUNDS, JOIN_AUTH_REJECTED, JOIN_REPLACED, MIN_ROWS, NAME_MAX_LEN, boundsForRows, NO_STALL, POSE_BAR, POSE_DANCE, POSE_GROUND, POSE_HIPHOP, POSE_KNEEL, POSE_LIE, POSE_SIT, POSE_STAND, POS_SCALE, PRESENCE_ONLINE, ROOM_NAME } from "../shared/config.ts";
 import { seatPosition, standPosition } from "../shared/seat.ts";
-import { EMOTE_BECKON, EMOTE_COOLDOWN_MS, EMOTE_DANCE, EMOTE_GROUND, EMOTE_KNEEL, EMOTE_LIE, EMOTE_WAVE } from "../shared/emotes.ts";
+import { EMOTE_BAR, EMOTE_BECKON, EMOTE_COOLDOWN_MS, EMOTE_DANCE, EMOTE_HIPHOP, EMOTE_GROUND, EMOTE_KNEEL, EMOTE_LIE, EMOTE_WAVE } from "../shared/emotes.ts";
 import { SIT_NOT_OWNER, SIT_NO_STALL, SIT_TOO_FAR, SellerHeartbeats } from "./presence.ts";
 import { startRoomServer } from "./test/roomServer.ts";
 import { clampWalk, stageLayout, STAGE_RAIL_GAP, walkRects } from "../shared/stage.ts";
@@ -262,6 +262,29 @@ describe("MarketRoom: động tác", () => {
     c.room.send("dance", { with: a.room.sessionId });
     await until(() => c.me().pose === POSE_DANCE);
     expect(c.me().dance).toBe(a.me().dance);
+  });
+
+  it("hip hop / nhảy bar: tư thế nhảy có mốc nhịp; nhảy cùng thì chép cả điệu; đổi điệu lấy nhịp mới; đi tiếp là dừng", async () => {
+    const a = await join({ x: 0, z: 0 });
+    const b = await join({ x: 1, z: 0 });
+    await until(() => a.me() && b.me());
+    a.room.send("emote", EMOTE_HIPHOP);
+    await until(() => a.me().pose === POSE_HIPHOP && a.me().dance > 0);
+    const t0 = a.me().dance;
+
+    await until(() => b.room.state.players.get(a.room.sessionId)?.pose === POSE_HIPHOP);
+    b.room.send("dance", { with: a.room.sessionId });
+    await until(() => b.me().pose === POSE_HIPHOP);
+    expect(b.me().dance).toBe(t0);
+
+    await sleep(EMOTE_COOLDOWN_MS + 50);
+    a.room.send("emote", EMOTE_BAR); // đang hip hop bấm nhảy bar: đổi điệu, nhịp riêng mới
+    await until(() => a.me().pose === POSE_BAR);
+    expect(a.me().dance).toBeGreaterThan(t0);
+
+    await sleep(REST_GRACE_MS + 50);
+    a.room.send("move", { x: 0.8, z: 0 });
+    await until(() => a.me().pose === POSE_STAND);
   });
 
   it("nhảy cùng người không nhảy / không tồn tại: bỏ qua", async () => {

@@ -1,16 +1,16 @@
-import { POSE_DANCE, POSE_LIE } from "../../shared/config.ts";
+import { POSE_LIE, isDancePose } from "../../shared/config.ts";
 import { EMOTE_CHEER, EMOTE_LAUGH, EMOTE_WOW } from "../../shared/emotes.ts";
 
 /**
  * Nét mặt nhân vật chibi theo động tác: bình thường (mắt theo kiểu đã chọn, có chớp mắt), cười tít ^ ^ (cười, hoan hô),
- * ngạc nhiên (miệng chữ O), mắt sao (đang nhảy múa), ngủ (nằm: mắt nhắm ‿ ‿).
+ * ngạc nhiên (miệng chữ O), mắt sao (đang nhảy, điệu nào cũng vậy), ngủ (nằm: mắt nhắm ‿ ‿).
  */
 export type Face = "normal" | "happy" | "wow" | "star" | "sleep";
 
 export function faceFor(pose: number, emote: number): Face {
   if (emote === EMOTE_LAUGH || emote === EMOTE_CHEER) return "happy";
   if (emote === EMOTE_WOW) return "wow";
-  if (pose === POSE_DANCE) return "star";
+  if (isDancePose(pose)) return "star";
   if (pose === POSE_LIE) return "sleep";
   return "normal";
 }

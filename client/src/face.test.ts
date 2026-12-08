@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { POSE_DANCE, POSE_LIE, POSE_SIT, POSE_STAND } from "../../shared/config.ts";
+import { POSE_BAR, POSE_DANCE, POSE_HIPHOP, POSE_LIE, POSE_SIT, POSE_STAND } from "../../shared/config.ts";
 import { EMOTE_CHEER, EMOTE_LAUGH, EMOTE_WAVE, EMOTE_WOW } from "../../shared/emotes.ts";
 import { BLINK_CLOSED, blinkScale, faceFor } from "./face.ts";
 
@@ -11,6 +11,8 @@ describe("nét mặt chibi", () => {
     expect(faceFor(POSE_SIT, EMOTE_CHEER)).toBe("happy");
     expect(faceFor(POSE_STAND, EMOTE_WOW)).toBe("wow");
     expect(faceFor(POSE_DANCE, 0)).toBe("star");
+    expect(faceFor(POSE_HIPHOP, 0)).toBe("star");
+    expect(faceFor(POSE_BAR, 0)).toBe("star");
     expect(faceFor(POSE_LIE, 0)).toBe("sleep");
   });
 

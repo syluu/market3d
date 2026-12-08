@@ -1,10 +1,10 @@
-import { POSE_DANCE, POSE_GROUND, POSE_KNEEL, POSE_LIE } from "./config.ts";
+import { POSE_BAR, POSE_DANCE, POSE_GROUND, POSE_HIPHOP, POSE_KNEEL, POSE_LIE, isDancePose } from "./config.ts";
 
 /**
  * Động tác của nhân vật. Có hai loại:
  *  - Động tác ngắn (pose = undefined): diễn `dur` giây rồi tự về đứng. Server chỉ chuyển tiếp tin "emote"
  *    cho người đang nhìn thấy, không lưu lại.
- *  - Tư thế giữ (pose = POSE_GROUND / POSE_LIE / POSE_DANCE / POSE_KNEEL): lưu trong Player.pose để người đến sau vẫn thấy.
+ *  - Tư thế giữ (pose = POSE_GROUND / POSE_LIE / POSE_KNEEL / các điệu nhảy): lưu trong Player.pose để người đến sau vẫn thấy.
  *    Bấm lại lần nữa hoặc đi tiếp thì đứng dậy.
  * Phím tắt theo thứ tự trong danh sách (EMOTE_KEYS). `cmds`: lệnh chat, so sánh sau khi bỏ dấu và khoảng trắng.
  */
@@ -35,6 +35,8 @@ export const EMOTE_BECKON = 12;
 export const EMOTE_PRAY = 13;
 export const EMOTE_KNEEL = 14;
 export const EMOTE_WOW = 15;
+export const EMOTE_HIPHOP = 16;
+export const EMOTE_BAR = 17;
 
 export const EMOTES: readonly Emote[] = [
   { id: EMOTE_RAISE, icon: "🙋", label: "Giơ tay", cmds: ["giotay", "raise"], dur: 2.5 },
@@ -52,6 +54,9 @@ export const EMOTES: readonly Emote[] = [
   { id: EMOTE_PRAY, icon: "🙏", label: "Chắp tay lạy", cmds: ["lay", "chaptay", "pray"], dur: 3.8 },
   { id: EMOTE_KNEEL, icon: "🧎", label: "Quỳ gối", cmds: ["quy", "quygoi", "kneel"], dur: 0, pose: POSE_KNEEL },
   { id: EMOTE_WOW, icon: "😮", label: "Ngạc nhiên", cmds: ["ngacnhien", "wow", "oa"], dur: 2 },
+  // Hai điệu nhảy thêm sau: nằm sau phím tắt cuối (giữ nguyên phím của các động tác cũ), bấm trong bảng hoặc gõ lệnh.
+  { id: EMOTE_HIPHOP, icon: "🕺", label: "Hip hop", cmds: ["hiphop", "hip"], dur: 0, pose: POSE_HIPHOP },
+  { id: EMOTE_BAR, icon: "🤘", label: "Nhảy bar", cmds: ["nhaybar", "bar", "quay"], dur: 0, pose: POSE_BAR },
 ];
 
 /** Phím tắt theo thứ tự trong bảng: 1–9, 0, -, =. Động tác sau phím cuối chỉ có trong bảng và lệnh chat. */
@@ -79,13 +84,13 @@ export const EMOTE_COOLDOWN_MS = 700;
 export const emoteById = (id: unknown): Emote | undefined =>
   typeof id === "number" ? EMOTES.find((e) => e.id === id) : undefined;
 
-/** Tư thế giữ do động tác tạo ra (ngồi bệt, nằm, nhảy múa, quỳ gối): đi tiếp là đứng dậy. */
+/** Tư thế giữ do động tác tạo ra (ngồi bệt, nằm, quỳ gối, các điệu nhảy): đi tiếp là đứng dậy. */
 export const isRestPose = (pose: number) =>
-  pose === POSE_GROUND || pose === POSE_LIE || pose === POSE_DANCE || pose === POSE_KNEEL;
+  pose === POSE_GROUND || pose === POSE_LIE || pose === POSE_KNEEL || isDancePose(pose);
 
 /**
  * Nhịp nhảy: mỗi người nhảy tính từ mốc riêng (Player.dance, giờ server). Chọn "nhảy cùng" ai đó thì lấy
- * mốc của họ nên cùng phách, cùng đổi động tác. Bài nhảy dài DANCE_BAR_BEATS nhịp rồi lặp lại.
+ * mốc (và điệu) của họ nên cùng phách, cùng đổi động tác. Mỗi bài nhảy dài DANCE_BAR_BEATS nhịp rồi lặp lại.
  */
 export const DANCE_BPM = 120;
 export const DANCE_BAR_BEATS = 8;

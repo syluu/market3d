@@ -3,7 +3,7 @@ import { StateView } from "@colyseus/schema";
 import { Look, MarketState, Player } from "./schema.ts";
 import {
   AOI_HZ, CHAT_MAX_LEN, CHAT_RADIUS, JOIN_AUTH_REJECTED, JOIN_AUTH_UNAVAILABLE, JOIN_REPLACED, MAX_CLIENTS, MAX_SPEED,
-  NAME_MAX_LEN, NO_STALL, PURCHASE_SOUND_RADIUS, POSE_DANCE, POSE_SIT, POSE_STAND, POS_SCALE, RECONNECT_SECONDS, TICK_HZ, clamp, randomLook, randomSpawn,
+  NAME_MAX_LEN, NO_STALL, PURCHASE_SOUND_RADIUS, POSE_SIT, POSE_STAND, POS_SCALE, RECONNECT_SECONDS, TICK_HZ, clamp, isDancePose, randomLook, randomSpawn,
   sanitizeLook, type CorrectMsg, type DanceMsg, type EmoteMsg, type MoveMsg, type PongMsg, type PurchaseMsg,
 } from "../shared/config.ts";
 import { EMOTE_COOLDOWN_MS, REACT_COOLDOWN_MS, emoteById, isRestPose, reactionById } from "../shared/emotes.ts";
@@ -236,26 +236,26 @@ export class MarketRoom extends Room<{ state: MarketState }> {
       if (e.pose !== undefined) {
         p.pose = p.pose === e.pose ? POSE_STAND : e.pose;
         tr.poseAt = now;
-        if (p.pose === POSE_DANCE) p.dance = Date.now(); // nhảy một mình: nhịp riêng, bắt đầu từ bây giờ
+        if (isDancePose(p.pose)) p.dance = Date.now(); // nhảy một mình: nhịp riêng, bắt đầu từ bây giờ
         return;
       }
       if (p.pose !== POSE_SIT) p.pose = POSE_STAND;
       this.toWatchers(client.sessionId, "emote", { from: client.sessionId, id: e.id } satisfies EmoteMsg);
     });
 
-    // Nhảy cùng một người đang nhảy (mình phải đang nhìn thấy họ): chép mốc nhịp của họ → cùng phách cả nhóm.
+    // Nhảy cùng một người đang nhảy (mình phải đang nhìn thấy họ): chép điệu và mốc nhịp của họ → cùng phách cả nhóm.
     this.onMessage("dance", (client, msg: DanceMsg) => {
       roomStats.msgsIn++;
       const p = this.state.players.get(client.sessionId);
       const tr = this.tracks.get(client.sessionId);
       const sid = typeof msg?.with === "string" ? msg.with : "";
       const o = this.state.players.get(sid);
-      if (!p || !tr || p.pose === POSE_SIT || !o || o.pose !== POSE_DANCE) return;
+      if (!p || !tr || p.pose === POSE_SIT || !o || !isDancePose(o.pose)) return;
       if (!this.visible.get(client.sessionId)?.has(sid)) return;
       const now = performance.now();
       if (now - tr.emoteAt < EMOTE_COOLDOWN_MS) return;
       tr.emoteAt = now;
-      p.pose = POSE_DANCE;
+      p.pose = o.pose;
       p.dance = o.dance;
       tr.poseAt = now;
     });

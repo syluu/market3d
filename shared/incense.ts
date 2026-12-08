@@ -15,8 +15,11 @@ import { ALTAR_X, ALTAR_Z } from "./config.ts";
 export const INCENSE_RANGE = 5;
 /** Giữ chỗ quỳ cho người vừa bấm trong chừng này ms để kịp đi tới; quá hạn mà chưa tới thì chỗ đó trống lại. */
 export const INCENSE_RESERVE_MS = 12_000;
-/** Tới chỗ quỳ trong chừng này (m) thì server cho bắt đầu. */
-export const INCENSE_ARRIVE = 0.8;
+/**
+ * Tới gần chỗ quỳ trong chừng này (m) thì server cho bắt đầu và tự đặt vào đúng chỗ (client không gửi bước nhảy vị trí).
+ * Rộng hơn 1.5 m: đi tới mà có người đứng chắn thì client coi như đã tới khi còn cách < 1.5 m (crowd.ts / main.ts).
+ */
+export const INCENSE_ARRIVE = 1.6;
 
 /** Giữa chiếu đỏ trước bàn thờ (chỗ đứng chuẩn để tính khoảng cách hiện nút). */
 export const INCENSE_CENTER = { x: ALTAR_X + 1.95, z: ALTAR_Z };

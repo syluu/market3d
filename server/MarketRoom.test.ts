@@ -358,8 +358,8 @@ describe("MarketRoom: thắp hương", () => {
   }
 
   it("giữ chỗ quỳ theo hàng: người sau quỳ cạnh người trước; tới chỗ thì bắt đầu; đi tiếp thì thôi và chỗ trống lại", async () => {
-    const a = await join({ x: -6.5, z: -15 });
-    const b = await join({ x: -6.5, z: -14 });
+    const a = await join({ x: -5.5, z: -15 });
+    const b = await join({ x: -5.5, z: -14 });
     const far = await join({ x: 0, z: 10 });
     await until(() => a.me() && b.me() && far.me());
 
@@ -377,7 +377,7 @@ describe("MarketRoom: thắp hương", () => {
     await sleep(150);
     expect(a.me().pose).toBe(POSE_STAND);
     const s0 = INCENSE_SLOTS[0];
-    await walkTo(a, -6.5, -15, s0.x, s0.z);
+    await walkTo(a, -5.5, -15, s0.x, s0.z);
     const t0 = Date.now();
     a.room.send("incenseGo");
     await until(() => a.me().pose === POSE_INCENSE);

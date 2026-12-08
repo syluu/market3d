@@ -572,8 +572,8 @@ function updateIncense(now: number) {
     incensePending = null;
     arrivedAt = null;
     if (!room || !me || sitting) return;
+    // Server tự đặt vào đúng chỗ quỳ khi nhận "incenseGo": không gửi "move" (có thể bị chặn tốc độ nếu còn cách xa).
     my.x = p.target.x; my.z = p.target.z;
-    room.send("move", { x: my.x, z: my.z });
     lastSent = { x: my.x, z: my.z, t: now };
     room.send("incenseGo");
     avatars.setPose(me, POSE_INCENSE);

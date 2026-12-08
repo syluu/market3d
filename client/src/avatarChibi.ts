@@ -352,9 +352,14 @@ export class ChibiRenderer implements AvatarRenderer {
   private c = new THREE.Color();
   private m = new THREE.Matrix4();
   private s = new THREE.Vector3();
+  /** Giữa hai bàn tay + hướng lên của thân trên theo slot (handAt). */
+  private hands: Float32Array;
+  private hv = new THREE.Vector3();
+  private hv0 = new THREE.Vector3();
   private usedSlots = 0;
 
   constructor(private scene: THREE.Scene, private capacity: number) {
+    this.hands = new Float32Array(capacity * 6);
     const plain = new THREE.MeshLambertMaterial({ color: 0xffffff });
     const patterned = withPattern(new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }), "pattern-lambert-smooth");
     for (const d of partDefs()) {
@@ -466,6 +471,13 @@ export class ChibiRenderer implements AvatarRenderer {
       knees[k].rotation.x = o.leg[k].knee;
     }
     this.root.updateMatrixWorld(true);
+    // Bàn tay (khối cầu ở (0, −0.19, 0.01) của khuỷu): giữa hai tay, cho handAt.
+    const hv = this.hv.set(0, -0.19, 0.01).applyMatrix4(j.elbowL.matrixWorld);
+    hv.add(this.hv0.set(0, -0.19, 0.01).applyMatrix4(j.elbowR.matrixWorld)).multiplyScalar(0.5);
+    const h = this.hands, hi = a.slot * 6;
+    h[hi] = hv.x; h[hi + 1] = hv.y; h[hi + 2] = hv.z;
+    hv.setFromMatrixColumn(j.body.matrixWorld, 1).normalize();
+    h[hi + 3] = hv.x; h[hi + 4] = hv.y; h[hi + 5] = hv.z;
     this.ground.position.set(a.x, gy, a.z);
     this.ground.rotation.set(0, a.yaw, 0);
     this.ground.scale.copy(this.root.scale);
@@ -485,6 +497,12 @@ export class ChibiRenderer implements AvatarRenderer {
     // Bóng tròn dưới chân: nằm thì kéo dài theo thân, nhảy thì thu nhỏ.
     this.m.makeRotationY(a.yaw + o.spin).scale(this.s.set(o.shadow, 1, o.shadow * (o.lie ? 2.2 : 1))).setPosition(a.x, gy, a.z);
     this.shadow.setMatrixAt(a.slot, this.m);
+  }
+
+  handAt(slot: number, pos: THREE.Vector3, up: THREE.Vector3): THREE.Vector3 {
+    const h = this.hands, i = slot * 6;
+    up.set(h[i + 3], h[i + 4], h[i + 5]);
+    return pos.set(h[i], h[i + 1], h[i + 2]);
   }
 
   hide(a: Avatar) {

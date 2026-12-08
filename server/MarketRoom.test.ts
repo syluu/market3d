@@ -1,13 +1,14 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "@colyseus/sdk";
-import { BOUNDS, JOIN_AUTH_REJECTED, JOIN_REPLACED, MIN_ROWS, NAME_MAX_LEN, boundsForRows, NO_STALL, POSE_BAR, POSE_DANCE, POSE_GROUND, POSE_HIPHOP, POSE_KNEEL, POSE_LIE, POSE_SIT, POSE_STAND, POS_SCALE, PRESENCE_ONLINE, ROOM_NAME } from "../shared/config.ts";
+import { BOUNDS, JOIN_AUTH_REJECTED, JOIN_REPLACED, MIN_ROWS, NAME_MAX_LEN, boundsForRows, NO_STALL, POSE_BAR, POSE_DANCE, POSE_GROUND, POSE_HIPHOP, POSE_INCENSE, POSE_KNEEL, POSE_LIE, POSE_SIT, POSE_STAND, POS_SCALE, PRESENCE_ONLINE, ROOM_NAME } from "../shared/config.ts";
 import { seatPosition, standPosition } from "../shared/seat.ts";
 import { EMOTE_BAR, EMOTE_BECKON, EMOTE_COOLDOWN_MS, EMOTE_DANCE, EMOTE_HIPHOP, EMOTE_GROUND, EMOTE_KNEEL, EMOTE_LIE, EMOTE_WAVE } from "../shared/emotes.ts";
 import { SIT_NOT_OWNER, SIT_NO_STALL, SIT_TOO_FAR, SellerHeartbeats } from "./presence.ts";
 import { startRoomServer } from "./test/roomServer.ts";
 import { clampWalk, stageLayout, STAGE_RAIL_GAP, walkRects } from "../shared/stage.ts";
 import { catalogChanged, purchased, renamed, sellerPing, setRows, setStallOwners, setStallSlots, world, type StallOwner } from "./world.ts";
-import { CHAT_COOLDOWN_MS, MSG_CHAT_DUPLICATE, MSG_CHAT_TOO_FAST, REST_GRACE_MS, kickUser } from "./MarketRoom.ts";
+import { CHAT_COOLDOWN_MS, MSG_CHAT_DUPLICATE, MSG_CHAT_TOO_FAST, MSG_INCENSE_FULL, REST_GRACE_MS, kickUser } from "./MarketRoom.ts";
+import { INCENSE_SLOTS } from "../shared/incense.ts";
 
 const PORT = 25681;
 // Sạp 1 ở ô 1 (B01: x = 8.6, z = 0); sạp 2 ở ô 20 (A11, z = 65).
@@ -31,7 +32,7 @@ afterAll(async () => { await srv.stop(); });
 async function join(opts: Record<string, unknown> = {}) {
   const room: any = await new Client(srv.url).joinOrCreate(ROOM_NAME, { name: "T", ...opts });
   const msgs: { type: string; data: any }[] = [];
-  for (const type of ["correct", "sitDenied", "catalog", "pong", "chat", "chatDenied", "emote", "react", "purchase"]) room.onMessage(type, (data: any) => msgs.push({ type, data }));
+  for (const type of ["correct", "sitDenied", "catalog", "pong", "chat", "chatDenied", "emote", "react", "purchase", "incenseSlot", "incenseDenied"]) room.onMessage(type, (data: any) => msgs.push({ type, data }));
   let leftCode: number | null = null;
   room.onLeave((code: number) => { leftCode = code; });
   open.push(room);
@@ -346,6 +347,65 @@ describe("MarketRoom: động tác", () => {
     a.room.send("react", 1);
     await until(() => last(b.msgs, "react"));
     expect(b.msgs.filter((m) => m.type === "react").map((m) => m.data)).toEqual([{ from: a.room.sessionId, id: 1 }]);
+  });
+});
+
+describe("MarketRoom: thắp hương", () => {
+  /** Đi từng bước nhỏ (không bị chặn tốc độ) tới (x, z). */
+  async function walkTo(c: Awaited<ReturnType<typeof join>>, fx: number, fz: number, x: number, z: number) {
+    const n = Math.ceil(Math.hypot(x - fx, z - fz) / 0.3);
+    for (let i = 1; i <= n; i++) { c.room.send("move", { x: fx + ((x - fx) * i) / n, z: fz + ((z - fz) * i) / n }); await sleep(60); }
+  }
+
+  it("giữ chỗ quỳ theo hàng: người sau quỳ cạnh người trước; tới chỗ thì bắt đầu; đi tiếp thì thôi và chỗ trống lại", async () => {
+    const a = await join({ x: -6.5, z: -15 });
+    const b = await join({ x: -6.5, z: -14 });
+    const far = await join({ x: 0, z: 10 });
+    await until(() => a.me() && b.me() && far.me());
+
+    far.room.send("incense"); // ở xa bàn thờ: bỏ qua
+    a.room.send("incense");
+    await until(() => last(a.msgs, "incenseSlot") !== undefined);
+    expect(last(a.msgs, "incenseSlot")).toBe(0);
+    b.room.send("incense");
+    await until(() => last(b.msgs, "incenseSlot") !== undefined);
+    expect(last(b.msgs, "incenseSlot")).toBe(1); // a đang đi tới chỗ giữa → b ngồi cạnh
+    expect(last(far.msgs, "incenseSlot")).toBeUndefined();
+
+    // Chưa tới chỗ: không bắt đầu.
+    a.room.send("incenseGo");
+    await sleep(150);
+    expect(a.me().pose).toBe(POSE_STAND);
+    const s0 = INCENSE_SLOTS[0];
+    await walkTo(a, -6.5, -15, s0.x, s0.z);
+    const t0 = Date.now();
+    a.room.send("incenseGo");
+    await until(() => a.me().pose === POSE_INCENSE);
+    expect(a.me().dance).toBeGreaterThanOrEqual(t0 - 50);
+    expect([a.me().x, a.me().z]).toEqual([Math.round(s0.x * POS_SCALE), Math.round(s0.z * POS_SCALE)]);
+
+    // Đi tiếp giữa chừng → đứng dậy, chỗ giữa trống lại cho người khác.
+    await sleep(REST_GRACE_MS + 50);
+    a.room.send("move", { x: s0.x + 0.5, z: s0.z });
+    await until(() => a.me().pose === POSE_STAND);
+    await sleep(EMOTE_COOLDOWN_MS + 50);
+    b.msgs.length = 0;
+    b.room.send("incense");
+    await until(() => last(b.msgs, "incenseSlot") !== undefined);
+    expect(last(b.msgs, "incenseSlot")).toBe(0);
+  });
+
+  it("hết chỗ quỳ: báo lại người bấm", async () => {
+    const people: Awaited<ReturnType<typeof join>>[] = [];
+    for (let i = 0; i < INCENSE_SLOTS.length + 1; i++) people.push(await join({ x: -6.5, z: -15 + (i % 3) * 0.5 }));
+    await until(() => people.every((p) => p.me()));
+    for (const p of people.slice(0, -1)) p.room.send("incense");
+    await until(() => people.slice(0, -1).every((p) => last(p.msgs, "incenseSlot") !== undefined));
+    expect(new Set(people.slice(0, -1).map((p) => last(p.msgs, "incenseSlot"))).size).toBe(INCENSE_SLOTS.length);
+    const lastOne = people[people.length - 1];
+    lastOne.room.send("incense");
+    await until(() => last(lastOne.msgs, "incenseDenied"));
+    expect(last(lastOne.msgs, "incenseDenied")).toBe(MSG_INCENSE_FULL);
   });
 });
 

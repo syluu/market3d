@@ -84,3 +84,18 @@ export function playCashRegister(volume = 1, pan = 0) {
   for (let i = 0; i < 6; i++) bell(c, out, t + 0.3 + i * 0.045 + Math.random() * 0.03, 3800 + Math.random() * 2600, 0.12, 0.18);
   setTimeout(() => { out.disconnect(); p.disconnect(); }, 1800);
 }
+
+/**
+ * Tiếng thắp hương xong (Thần Tài hiện, tiền bay): chuỗi chuông ngũ cung đi lên êm, rồi đồng xu leng keng rải rác.
+ * @param volume 0..1 (người khác ở xa thì nhỏ hơn).
+ */
+export function playBlessing(volume = 1) {
+  if (!ctx || ctx.state !== "running" || volume <= 0.01) return;
+  const c = ctx, t = c.currentTime + 0.02;
+  const out = c.createGain();
+  out.gain.value = Math.min(1, volume) * 0.32;
+  out.connect(c.destination);
+  [1047, 1175, 1397, 1568, 1760, 2093].forEach((f, i) => bell(c, out, t + i * 0.11, f, 0.45, 1.6));
+  for (let i = 0; i < 10; i++) bell(c, out, t + 0.6 + i * 0.09 + Math.random() * 0.05, 3600 + Math.random() * 2800, 0.1, 0.16);
+  setTimeout(() => out.disconnect(), 3500);
+}

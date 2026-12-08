@@ -38,11 +38,12 @@ export const Player = schema({
   look: Look,
   /** Id sạp của người bán; NO_STALL (−1) = khách / không có sạp. Chỉ gửi khi vào tầm nhìn và khi đổi. */
   stall: t.int16().default(NO_STALL),
-  /** POSE_STAND (0), POSE_SIT (1, ghế người bán), POSE_GROUND (2, ngồi bệt), POSE_LIE (3, nằm), POSE_DANCE (4), POSE_KNEEL (5, quỳ gối), POSE_HIPHOP (6), POSE_BAR (7). */
+  /** POSE_STAND (0), POSE_SIT (1, ghế người bán), POSE_GROUND (2, ngồi bệt), POSE_LIE (3, nằm), POSE_DANCE (4), POSE_KNEEL (5, quỳ gối), POSE_HIPHOP (6), POSE_BAR (7), POSE_INCENSE (8, thắp hương). */
   pose: t.uint8().default(POSE_STAND),
   /**
    * Mốc nhịp nhảy (giờ server, ms) khi đang nhảy (isDancePose): bài nhảy tính từ mốc này. Nhảy một mình = lúc bấm;
    * "nhảy cùng" ai đó = chép điệu và mốc của họ → cùng phách với cả nhóm của họ.
+   * Đang thắp hương (POSE_INCENSE): mốc bắt đầu kịch bản thắp hương (shared/incense.ts).
    */
   dance: t.float64(),
 }, "Player");

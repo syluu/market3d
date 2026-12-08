@@ -3,10 +3,11 @@ import { StateView } from "@colyseus/schema";
 import { Look, MarketState, Player } from "./schema.ts";
 import {
   AOI_HZ, CHAT_MAX_LEN, CHAT_RADIUS, JOIN_AUTH_REJECTED, JOIN_AUTH_UNAVAILABLE, JOIN_REPLACED, MAX_CLIENTS, MAX_SPEED,
-  NAME_MAX_LEN, NO_STALL, PURCHASE_SOUND_RADIUS, POSE_SIT, POSE_STAND, POS_SCALE, RECONNECT_SECONDS, TICK_HZ, clamp, isDancePose, randomLook, randomSpawn,
+  NAME_MAX_LEN, NO_STALL, PURCHASE_SOUND_RADIUS, POSE_INCENSE, POSE_SIT, POSE_STAND, POS_SCALE, RECONNECT_SECONDS, TICK_HZ, clamp, isDancePose, randomLook, randomSpawn,
   sanitizeLook, type CorrectMsg, type DanceMsg, type EmoteMsg, type MoveMsg, type PongMsg, type PurchaseMsg,
 } from "../shared/config.ts";
 import { EMOTE_COOLDOWN_MS, REACT_COOLDOWN_MS, emoteById, isRestPose, reactionById } from "../shared/emotes.ts";
+import { INCENSE_ARRIVE, INCENSE_CENTER, INCENSE_DUR, INCENSE_RANGE, INCENSE_RESERVE_MS, INCENSE_SLOTS, pickIncenseSlot } from "../shared/incense.ts";
 import { counterFrontMid, standPosition } from "../shared/seat.ts";
 import { clampWalk, walkSegment } from "../shared/stage.ts";
 import { AOI_HYSTERESIS, aoiSettings } from "./aoiSettings.ts";
@@ -74,7 +75,13 @@ interface Track {
   chatText: string;
   /** Lần báo "chatDenied" gần nhất. */
   chatDeniedAt: number;
+  /** Chỗ quỳ trước bàn thờ đang giữ / đang dùng (INCENSE_SLOTS, −1 = không) và lúc bấm "Thắp hương" (performance.now). */
+  incenseSlot: number;
+  incenseAt: number;
 }
+
+/** Hết chỗ quỳ trước bàn thờ (message "incenseDenied"). */
+export const MSG_INCENSE_FULL = "Bàn thờ đang đông người thắp hương, bạn chờ một chút nhé";
 
 export class MarketRoom extends Room<{ state: MarketState }> {
   maxClients = MAX_CLIENTS;
@@ -272,6 +279,47 @@ export class MarketRoom extends Room<{ state: MarketState }> {
       this.toWatchers(client.sessionId, "react", { from: client.sessionId, id: r.id } satisfies EmoteMsg);
     });
 
+    // Thắp hương (shared/incense.ts): giữ một chỗ quỳ còn trống cho người đứng gần bàn thờ, client tự đi tới rồi gửi "incenseGo".
+    this.onMessage("incense", (client) => {
+      roomStats.msgsIn++;
+      const p = this.state.players.get(client.sessionId);
+      const tr = this.tracks.get(client.sessionId);
+      if (!p || !tr || p.pose === POSE_SIT || p.pose === POSE_INCENSE) return;
+      if (Math.hypot(tr.x - INCENSE_CENTER.x, tr.z - INCENSE_CENTER.z) > INCENSE_RANGE + 1) return;
+      const now = performance.now();
+      if (now - tr.emoteAt < EMOTE_COOLDOWN_MS) return;
+      tr.emoteAt = now;
+      tr.incenseSlot = -1; // bấm lại: bỏ chỗ cũ, chọn lại từ đầu hàng
+      const slot = pickIncenseSlot(this.incenseTaken(now));
+      if (slot < 0) { client.send("incenseDenied", MSG_INCENSE_FULL); return; }
+      tr.incenseSlot = slot;
+      tr.incenseAt = now;
+      client.send("incenseSlot", slot);
+    });
+
+    // Đã tới chỗ quỳ: bắt đầu kịch bản (mọi máy tự diễn theo Player.dance), hết INCENSE_DUR thì đứng lại.
+    this.onMessage("incenseGo", (client) => {
+      roomStats.msgsIn++;
+      const p = this.state.players.get(client.sessionId);
+      const tr = this.tracks.get(client.sessionId);
+      if (!p || !tr || p.pose === POSE_SIT || p.pose === POSE_INCENSE || tr.incenseSlot < 0) return;
+      const now = performance.now();
+      const at = INCENSE_SLOTS[tr.incenseSlot];
+      if (now - tr.incenseAt > INCENSE_RESERVE_MS) { tr.incenseSlot = -1; return; } // quá hạn giữ chỗ
+      if (Math.hypot(tr.x - at.x, tr.z - at.z) > INCENSE_ARRIVE) return; // chưa tới chỗ: vẫn giữ chỗ
+      tr.x = at.x; tr.z = at.z;
+      p.x = Math.round(at.x * POS_SCALE);
+      p.z = Math.round(at.z * POS_SCALE);
+      p.pose = POSE_INCENSE;
+      tr.incenseAt = -Infinity; // từ giờ chỗ quỳ chỉ còn giữ khi còn đang thắp hương (đi chỗ khác là trống)
+      const mark = Date.now();
+      p.dance = mark;
+      tr.poseAt = now;
+      this.clock.setTimeout(() => {
+        if (p.pose === POSE_INCENSE && p.dance === mark) p.pose = POSE_STAND;
+      }, INCENSE_DUR * 1000);
+    });
+
     // Đo RTT: client gửi timestamp, server trả lại nguyên vẹn.
     this.onMessage("ping", (client, t: number) => {
       roomStats.msgsIn++;
@@ -319,7 +367,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     p.stall = id?.stallId ?? NO_STALL;
     p.pose = POSE_STAND;
     this.tracks.set(client.sessionId, { x: spawn.x, z: spawn.z, t: performance.now(), userId: id?.userId ?? null, seatSlot: -1, emoteAt: -Infinity, poseAt: -Infinity, reactAt: -Infinity,
-      chatAt: -Infinity, chatText: "", chatDeniedAt: -Infinity });
+      chatAt: -Infinity, chatText: "", chatDeniedAt: -Infinity, incenseSlot: -1, incenseAt: -Infinity });
     // Cùng tài khoản vào lần nữa (tab/trình duyệt khác): ngắt các phiên cũ, mỗi tài khoản chỉ một nhân vật.
     // Khách (không đăng nhập) không có danh tính nên không gộp được.
     if (id) this.replaceOlderSessions(client.sessionId, id.userId);
@@ -412,6 +460,18 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     const pos = standPosition(Math.max(tr.seatSlot, 0), world.bounds);
     tr.seatSlot = -1;
     this.teleport(sessionId, p, tr, pos.x, pos.z, POSE_STAND);
+  }
+
+  /** Chỗ quỳ đang có người: đang thắp hương, hoặc vừa bấm và đang đi tới (chưa quá INCENSE_RESERVE_MS). */
+  private incenseTaken(now: number): Set<number> {
+    const taken = new Set<number>();
+    for (const [sid, tr] of this.tracks) {
+      if (tr.incenseSlot < 0) continue;
+      const p = this.state.players.get(sid);
+      if (p?.pose === POSE_INCENSE || now - tr.incenseAt <= INCENSE_RESERVE_MS) taken.add(tr.incenseSlot);
+      else tr.incenseSlot = -1;
+    }
+    return taken;
   }
 
   private refreshPresence() {

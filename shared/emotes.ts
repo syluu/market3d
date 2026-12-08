@@ -1,4 +1,4 @@
-import { POSE_BAR, POSE_DANCE, POSE_GROUND, POSE_HIPHOP, POSE_KNEEL, POSE_LIE, isDancePose } from "./config.ts";
+import { POSE_BAR, POSE_DANCE, POSE_GROUND, POSE_HIPHOP, POSE_INCENSE, POSE_KNEEL, POSE_LIE, isDancePose } from "./config.ts";
 
 /**
  * Động tác của nhân vật. Có hai loại:
@@ -84,9 +84,9 @@ export const EMOTE_COOLDOWN_MS = 700;
 export const emoteById = (id: unknown): Emote | undefined =>
   typeof id === "number" ? EMOTES.find((e) => e.id === id) : undefined;
 
-/** Tư thế giữ do động tác tạo ra (ngồi bệt, nằm, quỳ gối, các điệu nhảy): đi tiếp là đứng dậy. */
+/** Tư thế giữ do động tác tạo ra (ngồi bệt, nằm, quỳ gối, các điệu nhảy, thắp hương): đi tiếp là đứng dậy. */
 export const isRestPose = (pose: number) =>
-  pose === POSE_GROUND || pose === POSE_LIE || pose === POSE_KNEEL || isDancePose(pose);
+  pose === POSE_GROUND || pose === POSE_LIE || pose === POSE_KNEEL || pose === POSE_INCENSE || isDancePose(pose);
 
 /**
  * Nhịp nhảy: mỗi người nhảy tính từ mốc riêng (Player.dance, giờ server). Chọn "nhảy cùng" ai đó thì lấy

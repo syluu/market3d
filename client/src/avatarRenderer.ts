@@ -15,6 +15,11 @@ export interface AvatarRenderer {
   applyLook(a: Avatar): void;
   /** Ghi ma trận các bộ phận theo tư thế `o`; `gy` = độ cao mặt đất dưới chân. */
   write(a: Avatar, o: BodyPose, gy: number): void;
+  /**
+   * Giữa hai bàn tay (thế giới) và hướng "lên" của thân trên lúc write() gần nhất của slot này: cầm đồ trên tay
+   * (nén hương khi thắp hương, incenseFx.ts). Trả `pos`.
+   */
+  handAt(slot: number, pos: THREE.Vector3, up: THREE.Vector3): THREE.Vector3;
   /** Ẩn (quá xa) — vẫn giữ chỗ. */
   hide(a: Avatar): void;
   /** Người rời đi: ẩn và trả chỗ. */

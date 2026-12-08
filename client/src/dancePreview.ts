@@ -8,6 +8,7 @@
 import * as THREE from "three";
 import { POSE_BAR, POSE_DANCE, POSE_HIPHOP, randomLook, type Look } from "../../shared/config.ts";
 import { DANCE_BPM } from "../../shared/emotes.ts";
+import { incenseStep } from "../../shared/incense.ts";
 import { ChibiRenderer } from "./avatarChibi.ts";
 import type { Avatar } from "./avatars.ts";
 import { bodyPose, danceLoopBeats, newBodyPose } from "./emotePose.ts";
@@ -39,6 +40,7 @@ const chibi = new ChibiRenderer(scene, 4);
 const look: Look = { ...randomLook(), topType: 0, bag: 0, accessory: 0, hairStyle: 1, topColor: 0, bottomType: 1, bottomColor: 8 };
 const mk = (slot: number, x: number, yaw: number): Avatar => ({
   slot, x, z: 0, yaw, speed: 0, phase: 0, look, grow: 1, dist: 0, initialized: true, pose: style, emote: 0, emoteT: 0, danceAt: 0,
+  ax: x, az: 0, rite: incenseStep(0, x, 0),
 });
 const avatars = [mk(0, -0.75, 0), mk(1, 0.85, -0.95)];
 chibi.setUsed(avatars.length);

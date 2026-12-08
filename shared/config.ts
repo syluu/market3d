@@ -104,11 +104,12 @@ export const ENTRANCE_PATH: Bounds = { minX: -5.2, maxX: 5.2, minZ: GATE_Z - 8, 
 
 /**
  * Bàn thờ Thần Tài – Ông Địa (client/src/altar.ts): trong cổng, bên trái lối vào, quay mặt ra lối đi (hướng +x).
- * Mặt trước bệ ở x = ALTAR_X + 1; ALTAR_NOOK là chỗ đứng / quỳ lạy trước bàn thờ (nối với lối đi), thêm vào vùng đi.
+ * Mặt trước bệ ở x = ALTAR_X + 1; ALTAR_NOOK là chỗ đứng / quỳ lạy trước bàn thờ, kéo tới sát mép lối qua cổng để
+ * đi vào được; thêm vào vùng đi. Thắp hương: shared/incense.ts.
  */
 export const ALTAR_X = -9.7;
 export const ALTAR_Z = -15;
-export const ALTAR_NOOK: Bounds = { minX: ALTAR_X + 1.25, maxX: -6.2, minZ: ALTAR_Z - 1.6, maxZ: ALTAR_Z + 1.6 };
+export const ALTAR_NOOK: Bounds = { minX: ALTAR_X + 1.25, maxX: ENTRANCE_PATH.minX, minZ: ALTAR_Z - 1.6, maxZ: ALTAR_Z + 1.6 };
 
 /**
  * Hòm công đức đầu chợ (client/src/donationBox.ts, chỉ hiện khi admin bật): đối diện bàn thờ, bên phải lối vào, mặt
@@ -288,6 +289,8 @@ export const POSE_KNEEL = 5;
 /** Nhảy hip hop / nhảy bar: như POSE_DANCE (nhịp từ Player.dance, nhảy cùng được), chỉ khác bài nhảy. */
 export const POSE_HIPHOP = 6;
 export const POSE_BAR = 7;
+/** Đang thắp hương ở bàn thờ Thần Tài (shared/incense.ts): diễn theo kịch bản tính từ Player.dance; đi tiếp là thôi. */
+export const POSE_INCENSE = 8;
 /** Các tư thế đang nhảy: cùng cơ chế nhịp chung (Player.dance) và "nhảy cùng". */
 export const isDancePose = (pose: number) => pose === POSE_DANCE || pose === POSE_HIPHOP || pose === POSE_BAR;
 /**

@@ -44,6 +44,8 @@ const _knee = new THREE.Matrix4();
 const _euler = new THREE.Euler(0, 0, 0, "YZX");
 const _c = new THREE.Color();
 const _scale = new THREE.Vector3();
+const _hand = new THREE.Vector3();
+const _hand0 = new THREE.Vector3();
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
 function hairGeometries(): THREE.BufferGeometry[] {
@@ -73,6 +75,7 @@ export class BoxRenderer implements AvatarRenderer {
   private hairOf = new Map<number, number>();
 
   constructor(private scene: THREE.Scene, private capacity: number) {
+    this.hands = new Float32Array(capacity * 6);
     const flat = (color: number) => new THREE.MeshLambertMaterial({ color, flatShading: true });
     const pattern = (side: THREE.Side = THREE.FrontSide) =>
       withPattern(new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true, side }), "pattern-lambert-flat");
@@ -179,6 +182,15 @@ export class BoxRenderer implements AvatarRenderer {
     }
   }
 
+  /** Giữa hai bàn tay + hướng lên của thân trên theo slot (handAt). */
+  private hands: Float32Array;
+
+  handAt(slot: number, pos: THREE.Vector3, up: THREE.Vector3): THREE.Vector3 {
+    const h = this.hands, i = slot * 6;
+    up.set(h[i + 3], h[i + 4], h[i + 5]);
+    return pos.set(h[i], h[i + 1], h[i + 2]);
+  }
+
   write(a: Avatar, o: BodyPose, gy: number) {
     const top = a.look.topType;
 
@@ -243,7 +255,13 @@ export class BoxRenderer implements AvatarRenderer {
       _m.multiplyMatrices(_body, _local);
       this.sleeves.mesh.setMatrixAt(i, _m);
       this.forearms.mesh.setMatrixAt(i, _m);
+      _hand.set(0, -0.46, 0.02).applyMatrix4(_m);
+      if (k === 0) _hand0.copy(_hand); else _hand.add(_hand0).multiplyScalar(0.5);
     }
+    const h = this.hands, j = a.slot * 6;
+    h[j] = _hand.x; h[j + 1] = _hand.y; h[j + 2] = _hand.z;
+    _hand.setFromMatrixColumn(_body, 1).normalize();
+    h[j + 3] = _hand.x; h[j + 4] = _hand.y; h[j + 5] = _hand.z;
   }
 
   hide(a: Avatar) {

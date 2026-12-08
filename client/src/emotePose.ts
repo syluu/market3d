@@ -1,9 +1,10 @@
-import { POSE_BAR, POSE_GROUND, POSE_HIPHOP, POSE_KNEEL, POSE_LIE, POSE_SIT, isDancePose } from "../../shared/config.ts";
+import { POSE_BAR, POSE_GROUND, POSE_HIPHOP, POSE_KNEEL, POSE_LIE, POSE_SIT, POSE_STAND, isDancePose } from "../../shared/config.ts";
 import {
   DANCE_BAR_BEATS, EMOTE_BECKON, EMOTE_BOW, EMOTE_CHEER, EMOTE_CLAP, EMOTE_JUMP, EMOTE_LAUGH, EMOTE_NOPE, EMOTE_RAISE,
   EMOTE_PRAY, EMOTE_WAVE, EMOTE_WOW, emoteById,
 } from "../../shared/emotes.ts";
 import { SIT_DROP } from "../../shared/seat.ts";
+import type { IncenseStep } from "../../shared/incense.ts";
 
 /**
  * Tư thế của nhân vật dưới dạng góc khớp, tính thuần (không dùng three.js) để test được.
@@ -91,6 +92,32 @@ function joinHands(o: BodyPose, w: number) {
     o.arm[k].z = mix(o.arm[k].z, 0, w);
   }
   o.bend = 0.45 * w;
+}
+
+/**
+ * Thắp hương (shared/incense.ts incenseStep): đi / đứng như thường, rồi trộn dần sang quỳ (như POSE_KNEEL), chắp tay,
+ * với tay lên bàn thờ (lấy / cắm hương) và cúi vái theo các mức trong `s`.
+ */
+export function incensePose(o: BodyPose, s: IncenseStep, walk: number, phase: number): BodyPose {
+  bodyPose(o, POSE_STAND, 0, 0, walk, phase);
+  const k = s.kneel;
+  if (k > 0) {
+    o.y = mix(o.y, -KNEEL_DROP, k);
+    for (let i = 0; i < 2; i++) { o.leg[i].x = mix(o.leg[i].x, -0.15, k); o.leg[i].knee = (Math.PI / 2 + 0.35) * k; }
+  }
+  if (s.join > 0) joinHands(o, s.join);
+  if (s.reach > 0) {
+    // Hai tay đưa ra trước, chếch lên tới mặt bàn thờ.
+    for (let i = 0; i < 2; i++) {
+      o.arm[i].x = mix(o.arm[i].x, -1.75, s.reach);
+      o.arm[i].y = mix(o.arm[i].y, -SGN[i] * 0.3, s.reach);
+      o.arm[i].z = mix(o.arm[i].z, 0, s.reach);
+    }
+    o.bend *= 1 - s.reach;
+  }
+  o.pitch = (k > 0.5 ? 0.95 : 0.75) * s.bow;
+  o.head = 0.12 * Math.max(k, s.join) + 0.22 * s.bow - 0.15 * s.reach;
+  return o;
 }
 
 /** Một lạy: 0 → 1 (cúi sâu nhất) → 0 trong `len` giây, êm ở hai đầu. */

@@ -2,13 +2,15 @@
 import { BootError, WEBGL_MSG, bootDone, watchContextLoss, webglAvailable } from "./bootGuard.ts";
 import * as THREE from "three";
 import {
-  INTERP_DELAY_MS, JOIN_AUTH_REJECTED, JOIN_REPLACED, LOOK_KEYS, MSG_REPLACED, NAME_MAX_LEN, NO_STALL, POSE_SIT, POSE_STAND,
+  INTERP_DELAY_MS, JOIN_AUTH_REJECTED, JOIN_REPLACED, LOOK_KEYS, MSG_REPLACED, NAME_MAX_LEN, NO_STALL, POSE_INCENSE, POSE_SIT, POSE_STAND,
   POS_SCALE, PURCHASE_SOUND_RADIUS, ROOM_NAME, SEND_HZ, SERVER_PORT, WALK_SPEED,
   boundsForRows, clamp, isDancePose, type ChatMsg, type CorrectMsg, type DanceMsg, type EmoteMsg, type Look, type PongMsg, type PurchaseMsg,
 } from "../../shared/config.ts";
 import {
   EMOTES, EMOTE_COOLDOWN_MS, EMOTE_KEYS, EMOTE_LAUGH, REACTIONS, REACT_COOLDOWN_MS, emoteById, emoteFromCommand, isRestPose, type Emote,
 } from "../../shared/emotes.ts";
+import { INCENSE_CENTER, INCENSE_RANGE, INCENSE_SLOTS } from "../../shared/incense.ts";
+import { buildIncenseFx } from "./incenseFx.ts";
 import { ReactionFloats } from "./reactions.ts";
 import { playCashRegister } from "./sfx.ts";
 import { createJoystick } from "./joystick.ts";
@@ -188,6 +190,8 @@ scene.add(gate.group);
 /** Bàn thờ Thần Tài – Ông Địa gần cổng (altar.ts): dựng một lần, không phụ thuộc cài đặt hay số hàng. */
 const altar = buildAltar(detailOf(quality));
 scene.add(altar.group);
+/** Thắp hương: nén hương trên tay, hương cắm trong bát, Thần Tài hiện + tiền bay (incenseFx.ts). */
+const incenseFx = buildIncenseFx(scene);
 /** Sân khấu cuối chợ (stage.ts): dựng lại khi số hàng đổi (sân khấu lùi theo cuối chợ). */
 let stage: Stage | null = buildStage(catalog.rows, detailOf(quality));
 scene.add(stage.group);
@@ -526,6 +530,58 @@ function renderSeatBtn() {
 }
 $("seatBtn").addEventListener("click", () => requestSeat(sitting ? "stand" : "sit"));
 
+// ---------- Thắp hương ở bàn thờ Thần Tài (shared/incense.ts) ----------
+/** Server đã giữ chỗ quỳ, đang tự đi tới (target = moveTarget lúc bắt đầu đi; đổi đích đến là thôi). */
+let incensePending: { slot: number; target: XZ } | null = null;
+let lastIncenseReq = 0;
+/** Đứng gần bàn thờ, không ngồi, không đang thắp hương / đang đi tới chỗ quỳ. */
+function canIncense(): boolean {
+  return !!me && !!room && !sitting && !customizing && me.pose !== POSE_INCENSE && !incensePending &&
+    Math.hypot(my.x - INCENSE_CENTER.x, my.z - INCENSE_CENTER.z) <= INCENSE_RANGE;
+}
+let incenseBtnShown = false;
+function renderIncenseBtn() {
+  const v = canIncense();
+  if (v === incenseBtnShown) return;
+  incenseBtnShown = v;
+  $("incenseBtn").classList.toggle("hidden", !v);
+}
+function requestIncense() {
+  const now = performance.now();
+  if (!room || !canIncense() || now - lastIncenseReq < 800) return;
+  lastIncenseReq = now;
+  room.send("incense");
+}
+$("incenseBtn").addEventListener("click", requestIncense);
+/** Server giữ cho chỗ quỳ số `slot` (cạnh người đang quỳ, theo hàng): tự đi tới đó. */
+function onIncenseSlot(slot: number) {
+  const s = INCENSE_SLOTS[slot];
+  if (!s || !me || sitting) return;
+  approach = null;
+  arrivedAt = null;
+  moveTarget = { x: s.x, z: s.z };
+  incensePending = { slot, target: moveTarget };
+  renderIncenseBtn();
+}
+/** Mỗi khung hình sau khi di chuyển: tới chỗ quỳ thì bắt đầu thắp hương (server xác nhận bằng Player.pose / Player.dance). */
+function updateIncense(now: number) {
+  const p = incensePending;
+  if (!p) return;
+  if (arrivedAt === p.target) {
+    incensePending = null;
+    arrivedAt = null;
+    if (!room || !me || sitting) return;
+    my.x = p.target.x; my.z = p.target.z;
+    room.send("move", { x: my.x, z: my.z });
+    lastSent = { x: my.x, z: my.z, t: now };
+    room.send("incenseGo");
+    avatars.setPose(me, POSE_INCENSE);
+    me.danceAt = serverNow();
+    lastLocalPoseT = now;
+    camYaw = -Math.PI / 2; // camera ra sau lưng, nhìn vào bàn thờ
+  } else if (moveTarget !== p.target) incensePending = null;
+}
+
 /**
  * 4 lần/giây: theo dõi sạp của mình (admin có thể gán/gỡ lúc đang chơi), tự sửa tư thế nếu lỡ mất "correct",
  * cập nhật người ngồi tĩnh theo presence và theo người bán thật đang thấy, cập nhật nút Ngồi.
@@ -546,7 +602,8 @@ function seatTick(now: number) {
     // Ngồi bệt / nằm: client đổi ngay khi bấm, server xác nhận sau; lệch quá 1 s thì theo server.
     if (me && !sitting && st.pose !== POSE_SIT && now - lastLocalPoseT > 1000) {
       if (st.pose !== me.pose) avatars.setPose(me, st.pose);
-      if (isDancePose(st.pose)) me.danceAt = st.dance ?? me.danceAt; // mốc nhịp do server quyết định
+      // Mốc nhịp nhảy / mốc bắt đầu thắp hương do server quyết định.
+      if (isDancePose(st.pose) || st.pose === POSE_INCENSE) me.danceAt = st.dance ?? me.danceAt;
     }
   }
   const seatedInView = new Set<number>();
@@ -555,6 +612,7 @@ function seatTick(now: number) {
   const presence = room?.state?.presence;
   sellerSeats.sync(seatPlan({ stalls: catalog.stalls, presence: (id) => presence?.get(String(id)) ?? 0, seatedInView }));
   renderSeatBtn();
+  renderIncenseBtn();
 }
 
 // ---------- Trang phục ----------
@@ -1027,6 +1085,8 @@ async function join() {
     if (m.pose !== undefined) setSitting(m.pose === POSE_SIT); // ngồi/đứng: vị trí và tư thế đổi cùng lúc
   });
   room.onMessage("sitDenied", (reason: string) => note(reason));
+  room.onMessage("incenseSlot", (slot: number) => onIncenseSlot(slot));
+  room.onMessage("incenseDenied", (reason: string) => note(reason));
   room.onMessage("pong", onPong);
   room.onMessage("catalog", () => scheduleCatalogReload());
   // Đấu giá: server gửi trạng thái mỗi khi đổi; vào (lại) phòng thì tải lại một lần cho chắc (có thể đã lỡ tin lúc mất kết nối).
@@ -1170,7 +1230,7 @@ addEventListener("keydown", (e) => {
   if (isTyping() || customizing || uiLocked()) return; // popup đang mở: không đi, không mở chat
   if (e.key === "Enter") { e.preventDefault(); $("chatInput").focus(); return; }
   if (e.key.toLowerCase() === "e") {
-    if (!e.repeat) { if (sitting) requestSeat("stand"); else if (canSitHere()) requestSeat("sit"); }
+    if (!e.repeat) { if (sitting) requestSeat("stand"); else if (canSitHere()) requestSeat("sit"); else if (canIncense()) requestIncense(); }
     return;
   }
   if (e.key === "Escape" && (emoteMenuOpen() || dancePickOpen())) { toggleEmoteMenu(false); closeDancePick(); return; }
@@ -1737,6 +1797,8 @@ const perf = { fps: 0, frameP95: 0, drawCalls: 0, triangles: 0, ping: NaN, playe
   /** Người ngồi tĩnh / bảng đang dạo: { id sạp: "doll" | "doll-away" | "sign" } */
   get seats() { return sellerSeats.summary(); },
   get seatButton() { return seatBtnState; },
+  /** Thắp hương: tư thế của mình (client / server), còn đang đi tới chỗ quỳ không. */
+  get incense() { return { pose: me?.pose, server: room?.state.players?.get(myKey)?.pose, pending: !!incensePending, btn: incenseBtnShown }; },
   sit: () => requestSeat("sit"),
   stand: () => requestSeat("stand"),
   /** Sân khấu: số mesh / tam giác, màn hình (đã vẽ lại mấy lần, ảnh đang giữ), nhạc (đang phát, CORS, bị chặn). */
@@ -1956,6 +2018,7 @@ function frame(now: number) {
 
   updateSelfieLight(dt);
   avatars.update(dt, my.x, my.z, serverNow());
+  incenseFx.update(avatars, serverNow(), me);
 
   // 4) Nhãn tên & bong bóng chat chỉ cho người gần
   if (now - lastSeatTick > 250) { lastSeatTick = now; seatTick(now); }
@@ -2018,6 +2081,7 @@ function frame(now: number) {
   }
   updateStageOverlay();
   updateApproach();
+  updateIncense(now);
   updateHover();
   rentBtn.update(camera, vacantSlots(), my.x, my.z);
   ambience.update(dt, now / 1000, my.x, my.z);

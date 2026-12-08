@@ -1,8 +1,9 @@
 import type * as THREE from "three";
-import { POSE_SIT, POSE_STAND, WALK_SPEED, type Look } from "../../shared/config.ts";
+import { POSE_INCENSE, POSE_SIT, POSE_STAND, WALK_SPEED, type Look } from "../../shared/config.ts";
 import { DANCE_BPM, emoteById } from "../../shared/emotes.ts";
 import type { AvatarStyle } from "../../shared/settings.ts";
-import { bodyPose, newBodyPose } from "./emotePose.ts";
+import { incenseStep, type IncenseStep } from "../../shared/incense.ts";
+import { bodyPose, incensePose, newBodyPose } from "./emotePose.ts";
 import type { AvatarRenderer } from "./avatarRenderer.ts";
 import { BoxRenderer } from "./avatarBox.ts";
 import { ChibiRenderer } from "./avatarChibi.ts";
@@ -45,8 +46,15 @@ export interface Avatar {
   /** Động tác ngắn đang diễn (0 = không) và số giây đã diễn. */
   emote: number;
   emoteT: number;
-  /** Mốc nhịp nhảy (giờ server, ms) = Player.dance; cùng mốc thì nhảy cùng phách. */
+  /** Mốc nhịp nhảy (giờ server, ms) = Player.dance; cùng mốc thì nhảy cùng phách. Thắp hương: mốc bắt đầu kịch bản. */
   danceAt: number;
+  /**
+   * Thắp hương (POSE_INCENSE): chỗ quỳ (vị trí theo server); x/z/yaw khi đó do kịch bản (shared/incense.ts) quyết định
+   * và `rite` là bước hiện tại (cầm hương, quỳ, vái… — incenseFx.ts đọc để vẽ nén hương trên tay).
+   */
+  ax: number;
+  az: number;
+  rite: IncenseStep;
 }
 
 const _pose = newBodyPose();
@@ -94,6 +102,7 @@ export class AvatarSystem {
 
   /** Đổi tư thế; khi ngồi thì đứng yên và quay theo `yaw` (hướng ra lối đi). */
   setPose(a: Avatar, pose: number, yaw?: number) {
+    if (pose === POSE_INCENSE && a.pose !== POSE_INCENSE) { a.ax = a.x; a.az = a.z; }
     a.pose = pose;
     if (pose !== POSE_STAND) a.emote = 0; // ngồi ghế / ngồi bệt / nằm: dừng động tác đang diễn
     if (pose === POSE_SIT) { a.speed = 0; if (yaw !== undefined) a.yaw = yaw; }
@@ -111,13 +120,15 @@ export class AvatarSystem {
 
   /** Đặt thẳng vị trí (ngồi xuống, đứng dậy, người ngồi tĩnh): không nội suy, không tính tốc độ. */
   place(a: Avatar, x: number, z: number) {
+    if (a.pose === POSE_INCENSE) { a.ax = x; a.az = z; a.initialized = true; return; }
     a.x = x; a.z = z; a.speed = 0; a.initialized = true;
   }
 
   add(x: number, z: number, look: Look): Avatar {
     const slot = this.free.length ? this.free.pop()! : this.used++;
     if (slot >= CAPACITY) throw new Error("Vượt quá số nhân vật tối đa");
-    const a: Avatar = { slot, x, z, yaw: 0, speed: 0, phase: Math.random() * 6, look: { ...look }, grow: 0, dist: 0, initialized: false, pose: POSE_STAND, emote: 0, emoteT: 0, danceAt: 0 };
+    const a: Avatar = { slot, x, z, yaw: 0, speed: 0, phase: Math.random() * 6, look: { ...look }, grow: 0, dist: 0, initialized: false, pose: POSE_STAND, emote: 0, emoteT: 0, danceAt: 0,
+      ax: x, az: z, rite: incenseStep(0, x, z) };
     this.renderer.setUsed(this.used);
     this.renderer.applyLook(a);
     this.all.push(a);
@@ -143,7 +154,7 @@ export class AvatarSystem {
    * Cập nhật vị trí đích (đã nội suy) cho avatar; hàm tự suy ra hướng mặt và tốc độ.
    */
   moveTo(a: Avatar, x: number, z: number, dt: number) {
-    if (a.pose === POSE_SIT) { this.place(a, x, z); return; }
+    if (a.pose === POSE_SIT || a.pose === POSE_INCENSE) { this.place(a, x, z); return; }
     if (!a.initialized) { a.x = x; a.z = z; a.initialized = true; return; }
     const dx = x - a.x, dz = z - a.z;
     const d = Math.hypot(dx, dz);
@@ -163,6 +174,11 @@ export class AvatarSystem {
     this.serverNow = serverNow;
     this.frame++;
     for (const a of this.all) {
+      if (a.pose === POSE_INCENSE) {
+        // Thắp hương: vị trí, hướng, tốc độ bước theo kịch bản tính từ mốc (giờ server) → mọi máy diễn giống nhau.
+        const r = incenseStep((serverNow - a.danceAt) / 1000, a.ax, a.az, a.rite);
+        a.x = r.x; a.z = r.z; a.yaw = r.yaw; a.speed = r.speed;
+      }
       a.dist = Math.hypot(a.x - cx, a.z - cz);
       a.phase += a.speed * dt * 3.4;
       if (a.emote) {
@@ -179,12 +195,18 @@ export class AvatarSystem {
     this.renderer.markDirty();
   }
 
+  /** Giữa hai bàn tay và hướng lên của thân trên lúc vẽ gần nhất (cầm nén hương). */
+  handAt(a: Avatar, pos: THREE.Vector3, up: THREE.Vector3): THREE.Vector3 {
+    return this.renderer.handAt(a.slot, pos, up);
+  }
+
   // ---------- nội bộ ----------
 
   private writeAvatar(a: Avatar, far: boolean) {
     const walk = far ? 0 : Math.min(a.speed / WALK_SPEED, 1);
     const beat = (Math.max(0, this.serverNow - a.danceAt) / 60000) * DANCE_BPM;
-    const o = bodyPose(_pose, a.pose, a.emote, a.emoteT, walk, a.phase, beat, this.serverNow / 1000);
+    const o = a.pose === POSE_INCENSE ? incensePose(_pose, a.rite, walk, a.phase)
+      : bodyPose(_pose, a.pose, a.emote, a.emoteT, walk, a.phase, beat, this.serverNow / 1000);
     this.renderer.write(a, o, this.groundAt ? this.groundAt(a.x, a.z) : 0);
   }
 }

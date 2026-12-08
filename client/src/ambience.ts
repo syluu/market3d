@@ -10,11 +10,12 @@ import { SKY_DAY, type MarketScene } from "./scene.ts";
 import { periodAt, type DayPeriod } from "./timeOfDay.ts";
 import { FallingLeaves } from "./leaves.ts";
 import { glowBlend } from "./glowBlend.ts";
+import { effectsOn, type Quality } from "./quality.ts";
 
 /**
  * Không khí của chợ: ánh sáng theo giờ máy người xem (trưa / chiều / tối, timeOfDay.ts), trời gradient, bóng đổ mềm
  * quanh người chơi, đèn / lồng đèn sáng lên và glow, bụi nắng / đom đóm, lá rơi buổi chiều, viền tối.
- * Admin bật/tắt từng hiệu ứng (settings.effects); máy chất lượng "Thấp" tự bỏ bóng đổ và hậu kỳ (glow, viền tối).
+ * Admin bật/tắt từng hiệu ứng (settings.effects); máy chất lượng "Vừa" / "Thấp" tự bỏ bóng đổ và hậu kỳ (glow, viền tối).
  * Bật nhạc sân khấu không đổi ánh sáng môi trường (không làm tối trời).
  */
 
@@ -56,7 +57,7 @@ const SHADOW_HALF = 20;
 export class Ambience {
   private market: MarketScene | null = null;
   private effects: Effects = DEFAULT_EFFECTS;
-  private quality: "high" | "low" = "high";
+  private quality: Quality = "high";
   /** Khung giờ theo đồng hồ máy; `period` là khung đang hiển thị (admin có thể chốt cố định). */
   private clock: DayPeriod = periodAt(new Date());
   private period: DayPeriod = this.clock;
@@ -155,7 +156,7 @@ export class Ambience {
     this.effects = e;
     this.period = e.period === "auto" ? this.clock : e.period;
   }
-  setQuality(q: "high" | "low") { this.quality = q; }
+  setQuality(q: Quality) { this.quality = q; }
   /** Khung giờ đang hiển thị (null = admin tắt ánh sáng theo giờ). */
   get currentPeriod(): DayPeriod | null { return this.effects.dayCycle ? this.period : null; }
 
@@ -173,7 +174,7 @@ export class Ambience {
     this.period = this.effects.period === "auto" ? this.clock : this.effects.period;
     const e = this.effects;
     const cycle = e.dayCycle;
-    const high = this.quality === "high";
+    const high = effectsOn(this.quality); // bóng đổ, glow, viền tối: chỉ chất lượng Cao
     const { hemi, sun } = m.lights;
     const fog = this.scene.fog as THREE.Fog | null;
 
@@ -211,7 +212,7 @@ export class Ambience {
     }
     this.sky.position.copy(this.camera.position);
 
-    // Bóng đổ chỉ vùng quanh người chơi (rẻ, nét); máy chất lượng thấp bỏ.
+    // Bóng đổ chỉ vùng quanh người chơi (rẻ, nét); chất lượng Vừa / Thấp bỏ.
     sun.castShadow = cycle && e.shadows && high;
     this.snapToShadowTexel(x, z, sun.shadow.mapSize.x);
     sun.target.position.copy(this.focus);

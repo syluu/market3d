@@ -72,7 +72,10 @@ import { PICK_FAR, atStall, chooseViewSpot, faceStallYaw, preSpot, type XZ } fro
 import { StageOverlay } from "./stageOverlay.ts";
 import { isGifUrl } from "./stageOverlayMath.ts";
 import { selfieCamera, selfieZoomForAspect, shotPixelRatio, turnToward } from "./photo/shot.ts";
-import { SlowWatch, hintedThisSession, loadQuality, saveQuality, showLowQualityHint, type Quality } from "./quality.ts";
+import {
+  QUALITY_LABEL, SlowWatch, detailOf, gpuName, hintedThisSession, loadQuality, lowerQuality, nextQuality, pixelRatioCap, saveQuality,
+  showLowQualityHint, type Quality,
+} from "./quality.ts";
 import { openTutorial, tutorialDone } from "./tutorial.ts";
 import { openStallDirectory, stallByCode, stallEntries } from "./stallDirectory.ts";
 
@@ -123,30 +126,38 @@ const renderer = (() => {
   catch (e) { throw new BootError(WEBGL_MSG, e); }
 })();
 watchContextLoss(renderer.domElement);
-/** Chất lượng người dùng đã chọn lần trước (quality.ts), mặc định Cao. */
-let quality: Quality = loadQuality();
+/** Card đồ hoạ (tên trình duyệt cho đọc): chọn mức chất lượng mặc định, hiện trong bảng Độ mượt. */
+const gpu = gpuName(renderer.getContext());
+/** Chất lượng người dùng đã chọn lần trước (quality.ts); chưa chọn thì theo card đồ hoạ (card tích hợp → Vừa). */
+let { quality, auto: qualityAuto } = loadQuality(gpu);
 /**
- * Tỉ lệ điểm ảnh: Cao ≤ 1.5, Thấp 0.85 — nhưng không vẽ quá MAX_DRAW_PIXELS điểm ảnh. Màn hình rất lớn (2560 px trở lên)
+ * Tỉ lệ điểm ảnh: Cao ≤ 1.5, Vừa ≤ 1, Thấp 0.85 — nhưng không vẽ quá MAX_DRAW_PIXELS điểm ảnh. Màn hình rất lớn (2560 px trở lên)
  * ở 1.5× là ~7 triệu điểm ảnh, cộng các bộ đệm hậu kỳ (glow, viền tối) đủ làm GPU tích hợp của laptop nghẽn.
  */
 const MAX_DRAW_PIXELS = 2_400_000;
 const pixelRatioFor = (q: Quality) => {
-  const want = Math.min(devicePixelRatio, q === "high" ? 1.5 : 0.85);
+  const want = Math.min(devicePixelRatio, pixelRatioCap(q));
   return Math.min(want, Math.sqrt(MAX_DRAW_PIXELS / Math.max(1, innerWidth * innerHeight)));
 };
 const applyQuality = () => {
   renderer.setPixelRatio(pixelRatioFor(quality));
   ambience?.setSize(innerWidth, innerHeight);
-  for (const o of market.decor) o.visible = quality === "high";
-  gate?.setQuality(quality);
-  altar.setQuality(quality);
-  stage?.setQuality(quality);
-  // Máy chất lượng thấp: nhân vật hình hộp, bỏ bóng đổ và hậu kỳ.
+  const detail = detailOf(quality); // Vừa giữ nguyên mô hình / texture như Cao
+  for (const o of market.decor) o.visible = detail === "high";
+  gate?.setQuality(detail);
+  altar.setQuality(detail);
+  stage?.setQuality(detail);
+  // Thấp: nhân vật hình hộp. Vừa và Thấp: bỏ bóng đổ và hậu kỳ (ambience.ts).
   avatars?.setStyle(avatarStyleFor(catalog.settings));
   ambience?.setQuality(quality);
   if (streetBannersJson) applyStreetBanners(catalog.settings, catalog.rows); // độ nét texture theo chất lượng
-  $("qText").textContent = quality === "high" ? "Cao" : "Thấp";
+  $("qText").textContent = QUALITY_LABEL[quality];
   $("qBtn").classList.toggle("low", quality === "low");
+  // Bảng Độ mượt: mức đang dùng (tự chọn hay người dùng chọn), di chuột xem tên card đồ hoạ.
+  $("pQuality").textContent = QUALITY_LABEL[quality] + (qualityAuto ? " · tự chọn" : "");
+  $("pQuality").title = gpu ? `Card đồ hoạ: ${gpu}` : "Trình duyệt không cho đọc tên card đồ hoạ";
+  $("qBtn").title = "Chất lượng hình ảnh — Cao: đủ hiệu ứng ánh sáng · Vừa: bỏ glow và bóng đổ · Thấp: nhẹ nhất. Bấm để đổi."
+    + (qualityAuto && quality !== "high" ? `\nĐang tự chọn ${QUALITY_LABEL[quality]} theo card đồ hoạ của máy.` : "");
 };
 renderer.setSize(innerWidth, innerHeight);
 $("app").appendChild(renderer.domElement);
@@ -172,13 +183,13 @@ let slidesJson = slidesKey(catalog.settings);
 let walk = walkRects(catalog.rows);
 let market = await buildMarket(scene, catalog);
 /** Cổng chào ở lối vào (gate.ts): dựng lại riêng khi admin đổi chủ đề / tên cổng. buildMarket đã chờ font. */
-let gate: Gate | null = buildGate(catalog.settings, quality);
+let gate: Gate | null = buildGate(catalog.settings, detailOf(quality));
 scene.add(gate.group);
 /** Bàn thờ Thần Tài – Ông Địa gần cổng (altar.ts): dựng một lần, không phụ thuộc cài đặt hay số hàng. */
-const altar = buildAltar(quality);
+const altar = buildAltar(detailOf(quality));
 scene.add(altar.group);
 /** Sân khấu cuối chợ (stage.ts): dựng lại khi số hàng đổi (sân khấu lùi theo cuối chợ). */
-let stage: Stage | null = buildStage(catalog.rows, quality);
+let stage: Stage | null = buildStage(catalog.rows, detailOf(quality));
 scene.add(stage.group);
 /** Ánh sáng theo giờ + hiệu ứng không khí (ambience.ts); admin bật/tắt từng hiệu ứng trong Cài đặt. */
 const ambience = new Ambience(renderer, scene, camera);
@@ -208,13 +219,13 @@ let streetBannersJson = "";
 function applyStreetBanners(s: PublicSettings, rows: number) {
   // Băng rôn sân trước treo trên hàng cột cờ: bên nào có băng rôn thì ẩn cờ bên đó (sân khấu có thể vừa dựng lại).
   stage?.setPlazaFlags(!s.streetBanners.plazaLeft.enabled, !s.streetBanners.plazaRight.enabled);
-  const key = JSON.stringify([s.streetBanners, rows, quality]);
+  const key = JSON.stringify([s.streetBanners, rows, detailOf(quality)]);
   if (key === streetBannersJson) return;
   streetBannersJson = key;
   streetBanners?.dispose();
   streetBanners = null;
   if (!Object.values(s.streetBanners).some((b) => b.enabled)) return;
-  streetBanners = buildStreetBanners(s.streetBanners, rows, appConfig.imageBaseUrl, TRUSS_Y + 0.58, quality);
+  streetBanners = buildStreetBanners(s.streetBanners, rows, appConfig.imageBaseUrl, TRUSS_Y + 0.58, detailOf(quality));
   scene.add(streetBanners.group);
   ambience.shadowFlags(streetBanners.group);
 }
@@ -259,7 +270,7 @@ function applyBrand(s: PublicSettings) {
 applyBrand(catalog.settings);
 /** Kiểu nhân vật admin chọn; máy chất lượng "Thấp" luôn dùng hình hộp (nhẹ hơn). */
 function avatarStyleFor(s: PublicSettings): AvatarStyle {
-  return quality === "high" ? s.avatarStyle : "box";
+  return detailOf(quality) === "high" ? s.avatarStyle : "box";
 }
 /** Slide sân khấu: slide admin + slide "Cảm ơn các nhà hảo tâm" khi hòm công đức bật và đã có người ủng hộ. */
 function slideshowFor(s: PublicSettings) {
@@ -378,7 +389,7 @@ async function reloadCatalog() {
     // Đổi cài đặt: chỉ dựng lại phần liên quan (cổng / nội dung màn hình / nhạc); chợ giữ nguyên.
     if (gateKey(next.settings) !== gateJson) {
       gate?.dispose();
-      gate = buildGate(next.settings, quality);
+      gate = buildGate(next.settings, detailOf(quality));
       scene.add(gate.group);
       ambience.shadowFlags(gate.group);
       gateJson = gateKey(next.settings);
@@ -408,7 +419,7 @@ async function reloadCatalog() {
   if (!stage || stage.rows !== next.rows) {
     // Chợ dài ra / ngắn lại: sân khấu lùi theo cuối chợ.
     stage?.dispose();
-    stage = buildStage(next.rows, quality);
+    stage = buildStage(next.rows, detailOf(quality));
     scene.add(stage.group);
     ambience.shadowFlags(stage.group);
     stageScreen.setTarget((t) => stage?.setScreenTexture(t));
@@ -1638,7 +1649,8 @@ function setPerfCollapsed(c: boolean, save = false) {
 $("perfToggle").addEventListener("click", () => setPerfCollapsed(!$("perf").classList.contains("collapsed"), true));
 setPerfCollapsed((() => { try { return localStorage.getItem(PERF_KEY) !== "0"; } catch { return true; } })());
 // Chất lượng: nhớ lựa chọn (quality.ts). Không tự hạ theo FPS; máy giật kéo dài thì chỉ gợi ý (updateHud).
-$("qBtn").addEventListener("click", () => { quality = quality === "high" ? "low" : "high"; saveQuality(quality); applyQuality(); });
+const setQuality = (q: Quality) => { quality = q; qualityAuto = false; saveQuality(q); applyQuality(); };
+$("qBtn").addEventListener("click", () => setQuality(nextQuality(quality)));
 const slowWatch = new SlowWatch();
 
 // ---------- Hướng dẫn, danh bạ sạp, link ?sap= ----------
@@ -1763,9 +1775,10 @@ function updateHud(now: number) {
   $("pFps").textContent = fps.toFixed(0); grade($("pFps"), fps, 55, 30);
   $("pFrame").textContent = p95.toFixed(1) + " ms"; grade($("pFrame"), p95, 20, 34, false);
   $("perfMini").textContent = `${fps.toFixed(0)} FPS`; grade($("perfMini"), fps, 55, 30); $("perfMini").classList.add("perf-mini");
-  // Máy giật kéo dài (~10 giây liên tục p95 > 34 ms) khi đang ở chất lượng Cao: gợi ý chuyển Thấp, mỗi phiên một lần.
-  if (quality === "high" && me && !document.hidden && !hintedThisSession() && slowWatch.push(p95)) {
-    showLowQualityHint(() => { quality = "low"; saveQuality(quality); applyQuality(); });
+  // Máy giật kéo dài (~10 giây liên tục p95 > 34 ms): gợi ý hạ một mức (Cao → Vừa, Vừa → Thấp), mỗi phiên một lần.
+  const lower = lowerQuality(quality);
+  if (lower && me && !document.hidden && !hintedThisSession() && slowWatch.push(p95)) {
+    showLowQualityHint(lower, () => setQuality(lower));
   }
   $("pCalls").textContent = String(perf.drawCalls);
   $("pTris").textContent = (perf.triangles / 1000).toFixed(0) + "k";

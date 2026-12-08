@@ -19,7 +19,13 @@ Khi đã cấu hình Supabase (`SUPABASE_URL` + `DATABASE_URL`), **phải đăng
 
 - **WASD / phím mũi tên**: đi · **chạm/nhấp mặt đất**: đi tới đó · **kéo**: xoay camera · **cuộn chuột** (điện thoại: **chụm/mở hai ngón**): zoom gần/xa · **Enter**: chat với người đứng gần (≤ 14 m) · **bấm bảng MENU / món trên quầy**: xem hàng (≤ 8 m)
 - **Zoom camera:** từ sát sau vai (lùi ≈ 3.4 m, cao ≈ 2 m) tới nhìn rộng (lùi 13.5 m, cao ≈ 7.9 m); mặc định như trước (lùi 7.5 m, cao 4.4 m). Khoảng lùi và độ cao đổi cùng tỉ lệ nên góc nhìn xuống giữ nguyên; camera không bao giờ thấp hơn 1.6 m (đang ngồi trong sạp: 2.6 m). Zoom chạy mượt tới mức mới, dùng được cả khi đứng lẫn khi ngồi trong sạp, và được nhớ trong `localStorage` (`cho3d-cam-zoom`). Chỉ cuộn trên khung cảnh mới zoom: cuộn trong khung chat, popup, bảng chọn vẫn như thường; popup/modal đang mở hoặc đang chọn trang phục thì cuộn không đổi zoom. Nhãn tên vẫn chỉ cho người cách mình ≤ 22 m, nhân vật vẫn theo AOI của server (≤ 26 m), nên zoom xa không tốn thêm gì (người ở xa hơn hiện như trước, không có nhãn).
-- Bảng **Độ mượt** góc phải: FPS, frame time p95, draw calls, tam giác, ping, số người, băng thông vào. Nút **Chất lượng** trên thanh trên cùng đổi Cao/Thấp: mọi người bắt đầu ở **Cao**, chỉ chuyển Thấp khi tự bấm (không tự hạ theo FPS).
+- Bảng **Độ mượt** góc phải: FPS, frame time p95, draw calls, tam giác, ping, số người, băng thông vào. Nút **Chất lượng** trên thanh trên cùng xoay vòng **Cao → Vừa → Thấp** (`quality.ts`):
+  - **Cao:** đủ hiệu ứng (bóng đổ, glow, viền tối), tỉ lệ điểm ảnh ≤ 1.5.
+  - **Vừa:** giữ nguyên mô hình như Cao (nhân vật chibi, đồ trang trí, texture nét), chỉ bỏ bóng đổ / glow / viền tối, tỉ lệ điểm ảnh ≤ 1.
+  - **Thấp:** nhẹ nhất (nhân vật hình hộp, ẩn đồ trang trí, texture nhỏ, tỉ lệ điểm ảnh 0.85).
+  - **Mặc định khi chưa tự chọn** theo tên card đồ hoạ (WebGL `UNMASKED_RENDERER`): card tích hợp (Intel trừ Arc, AMD APU "Radeon Graphics" / "Radeon Vega", Mali / Adreno / PowerVR) → **Vừa**; vẽ bằng CPU (SwiftShader, llvmpipe, Microsoft Basic Render) → **Thấp**; còn lại → **Cao**. Mức tự chọn không lưu; bấm nút thì nhớ lựa chọn trong `localStorage` và lần sau giữ nguyên. Dòng **Chất lượng** trong bảng Độ mượt ghi "· tự chọn" khi đang theo card đồ hoạ, di chuột vào xem tên card.
+  - Đo trên Intel UHD Graphics 630, Full HD: Cao 33–50 FPS (p95 40–50 ms) → Vừa 58–70 FPS (p95 ~21 ms), ngang Thấp.
+  - Không tự hạ theo FPS; giật kéo dài (~10 giây p95 > 34 ms) thì gợi ý hạ một mức (Cao → Vừa, Vừa → Thấp), mỗi phiên một lần.
 - `window.__perf` chứa các số đo này cho test tự động; `window.__game` cho biết trang phục server đang thấy.
 
 ### Trang phục

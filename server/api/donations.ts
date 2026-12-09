@@ -70,7 +70,7 @@ export function donationApiRoutes(app: Application, d: DonationDeps) {
     if (changed) notifyChat(s.donationWebhook, donationText(view, userOf(req).email, publicOrigin(req)), d.fetch);
     res.json(view);
   }));
-  // Tự hủy mã chưa chuyển (nhả chỗ trong giới hạn 3 lượt đang mở). Mã chờ quá 48 giờ cũng tự hủy (khi đọc / tạo).
+  // Tự hủy mã chưa chuyển (nhả chỗ trong giới hạn DONATION_OPEN_MAX lượt đang mở). Mã chờ quá 48 giờ cũng tự hủy (khi đọc / tạo).
   r.post("/:id/cancel", handle(async (req, res) => {
     res.json(await cancelDonation(d.sql, userOf(req).id, idOf(req), (await loadSettings(d.sql)).donation.payment));
   }));

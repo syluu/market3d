@@ -7,8 +7,11 @@ import type { PaymentInfo } from "./orders.ts";
 
 export const DONATION_MIN = 1_000;
 export const DONATION_MAX = 100_000_000;
-/** Mỗi người giữ tối đa chừng này lượt chưa được xác nhận (chờ chuyển / đã báo chuyển). */
-export const DONATION_OPEN_MAX = 3;
+/**
+ * Mỗi người giữ tối đa chừng này lượt chưa được xác nhận (chờ chuyển / đã báo chuyển). Lượt đã báo chuyển không tự hết hạn,
+ * chờ ban tổ chức duyệt — 3 thì người ủng hộ nhiều lần bị chặn khi ban tổ chức chưa kịp duyệt, nên để 10.
+ */
+export const DONATION_OPEN_MAX = 10;
 /** Mã chờ chuyển khoản (chưa bấm "Tôi đã chuyển khoản") quá chừng này giờ thì tự hủy (nhả chỗ trong DONATION_OPEN_MAX). */
 export const DONATION_PENDING_TTL_HOURS = 48;
 /** Lý do ghi vào lượt bị hủy (người ủng hộ tự hủy / quá hạn). */

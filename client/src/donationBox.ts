@@ -100,6 +100,15 @@ export function boardQrPayload(d: Pick<Donation, "payment">): string | null {
   return vietQrPayload({ bin: d.payment.bank, account: d.payment.account, content: "UNG HO QUY" });
 }
 
+/**
+ * Tiêu đề trên bảng QR: tiêu đề admin đặt, bỏ chữ "Hòm công đức" (đó là tên cái hòm ở đầu chợ, bảng QR không phải hòm);
+ * còn trống thì "QUỸ THIỆN NGUYỆN".
+ */
+export function qrBoardTitle(title: string): string {
+  const t = title.replace(/h[òo]m\s+c[ôo]ng\s+đ[ứu]c/giu, "").replace(/^[\s\-–—:·|]+|[\s\-–—:·|]+$/g, "").trim();
+  return (t || "Quỹ thiện nguyện").toUpperCase();
+}
+
 /** Mặt bảng QR: tiêu đề, ô trắng chứa mã QR (vẽ sau khi tạo / tải xong), dòng hướng dẫn. */
 function qrBoardTexture(d: Donation, imageBase: string): { tex: THREE.CanvasTexture; cancel: () => void } {
   const W = 768, H = 960, Q = 540, qx = (W - Q) / 2, qy = 196;
@@ -109,7 +118,7 @@ function qrBoardTexture(d: Donation, imageBase: string): { tex: THREE.CanvasText
     g.strokeStyle = "#e8b13a"; g.lineWidth = 10; g.strokeRect(10, 10, W - 20, H - 20);
     g.lineWidth = 3; g.strokeRect(26, 26, W - 52, H - 52);
     g.textAlign = "center"; g.textBaseline = "middle";
-    g.fillStyle = "#ffd36b"; fitText(g, d.title.toUpperCase(), W / 2, 92, W - 100, 64);
+    g.fillStyle = "#ffd36b"; fitText(g, qrBoardTitle(d.title), W / 2, 92, W - 100, 64);
     g.fillStyle = "#ffe9b0"; fitText(g, "♥ QUÉT MÃ ĐỂ ỦNG HỘ ♥", W / 2, 158, W - 120, 34);
     g.fillStyle = "#fff"; g.fillRect(qx - 14, qy - 14, Q + 28, Q + 28);
     g.fillStyle = "#8e1016"; fitText(g, "Đang tải mã QR…", W / 2, qy + Q / 2, Q - 40, 30);

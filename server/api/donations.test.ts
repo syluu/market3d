@@ -12,7 +12,7 @@ import { createTestSigner, TEST_ISSUER } from "../test/jwt.ts";
 import { saveSettings } from "../settings.ts";
 import { RateLimiter } from "../rateLimit.ts";
 import { DEFAULT_DONATION } from "../../shared/settings.ts";
-import type { DonationMsg } from "../../shared/donations.ts";
+import { DONATION_OPEN_MAX, type DonationMsg } from "../../shared/donations.ts";
 
 type Who = "an" | "binh" | "admin" | "none";
 const PAY = { bank: "970436", account: "0011001234567", name: "QUY THIEN NGUYEN" };
@@ -62,21 +62,22 @@ describe("tạo mã ủng hộ", () => {
     expect((await call("an", "POST", "/api/donations", { amount: 50_000 })).status).toBe(400);
   });
 
-  it("tạo → mã UH<id>, tên đang dùng, tài khoản quỹ; 'của tôi' chỉ thấy lượt của mình; tối đa 3 lượt chưa xác nhận", async () => {
+  it("tạo → mã UH<id>, tên đang dùng, tài khoản quỹ; 'của tôi' chỉ thấy lượt của mình; tối đa DONATION_OPEN_MAX lượt chưa xác nhận", async () => {
     const d = await give("an", 200_000);
     expect(d).toMatchObject({ code: `UH${d.id}`, amount: 200_000, name: "Nguyễn An", anonymous: false, status: "pending", payment: PAY });
     expect((await json(await call("an", "GET", "/api/donations/mine"))).body.donations.map((x: { id: number }) => x.id)).toEqual([d.id]);
     expect((await json(await call("binh", "GET", "/api/donations/mine"))).body.donations).toEqual([]);
-    await give("an"); await give("an");
-    const fourth = await call("an", "POST", "/api/donations", { amount: 10_000 });
-    expect(fourth.status).toBe(409);
-    expect((await fourth.json()).error).toMatch(/chờ xác nhận/);
+    for (let i = 1; i < DONATION_OPEN_MAX; i++) await give("an");
+    const over = await call("an", "POST", "/api/donations", { amount: 10_000 });
+    expect(over.status).toBe(409);
+    expect((await over.json()).error).toMatch(new RegExp(`${DONATION_OPEN_MAX} lượt ủng hộ chờ xác nhận`));
   });
 });
 
 describe("hủy mã / hết hạn", () => {
-  it("người ủng hộ tự hủy mã chưa chuyển → nhả chỗ trong giới hạn 3 lượt; không hủy được mã đã báo chuyển / của người khác", async () => {
+  it("người ủng hộ tự hủy mã chưa chuyển → nhả chỗ trong giới hạn; không hủy được mã đã báo chuyển / của người khác", async () => {
     const a = await give("an"); const b = await give("an"); const c = await give("an");
+    for (let i = 3; i < DONATION_OPEN_MAX; i++) await give("an");
     expect((await call("an", "POST", "/api/donations", { amount: 10_000 })).status).toBe(409);
     expect((await call("binh", "POST", `/api/donations/${a.id}/cancel`)).status).toBe(404);
     const x = await json(await call("an", "POST", `/api/donations/${a.id}/cancel`));
@@ -97,7 +98,8 @@ describe("hủy mã / hết hạn", () => {
   });
 
   it("mã chờ chuyển quá 48 giờ tự hủy (khi đọc / tạo); mã đã báo chuyển thì không", async () => {
-    const old = await give("an"); const claimed = await give("an"); await give("an");
+    const old = await give("an"); const claimed = await give("an");
+    for (let i = 2; i < DONATION_OPEN_MAX; i++) await give("an");
     await call("an", "POST", `/api/donations/${claimed.id}/claim`);
     await db.sql`update donations set created_at = now() - interval '49 hours' where id in (${old.id}, ${claimed.id})`;
     expect((await call("an", "POST", "/api/donations", { amount: 10_000 })).status).toBe(201); // chỗ của mã quá hạn được nhả

@@ -104,12 +104,12 @@ create table order_items (
 
 Kèm các index: theo `(stall_id, id desc)`, theo `(buyer_id, id desc)`, đơn đang mở (`status in ('pending','claimed')`), và `paid_at` của đơn đã trả.
 
-**Giới hạn** (`shared/orders.ts`): đơn có 1–20 món, mỗi món 1–99 cái; tổng ≤ 50.000.000 đ; mỗi người mua có tối đa **3 đơn chưa xong** (`pending` + `claimed`) cùng lúc — tính cả `claimed` vì đơn đã báo chuyển khoản không tự hết hạn, nếu không người mua có thể bấm "Tôi đã chuyển" để giữ hàng mãi; `stock` 0–9999; ghi chú ≤ 200 ký tự; lý do huỷ ≤ 200 ký tự.
+**Giới hạn** (`shared/orders.ts`): đơn có 1–20 món, mỗi món 1–99 cái; tổng ≤ 50.000.000 đ; mỗi người mua có tối đa **10 đơn chưa xong** (ban đầu 3, nâng lên 10 ngày 2026-12-09 vì người mua nhiều sạp bị chặn khi người bán chưa kịp xác nhận) (`pending` + `claimed`) cùng lúc — tính cả `claimed` vì đơn đã báo chuyển khoản không tự hết hạn, nếu không người mua có thể bấm "Tôi đã chuyển" để giữ hàng mãi; `stock` 0–9999; ghi chú ≤ 200 ký tự; lý do huỷ ≤ 200 ký tự.
 
 **`stock` là số còn bán được ngay lúc này**, đã trừ hàng đang giữ. Người bán sửa `stock` là đặt lại con số này. Đơn đang giữ mà bị huỷ hoặc hết hạn sẽ cộng lại vào kho.
 
 ### Đặt hàng (một transaction)
-1. Khóa dòng `users` của người mua (`for update`), rồi đếm đơn `pending` + `claimed` (tối đa 3). Nhờ khóa này, hai request song song của cùng một người không vượt được giới hạn.
+1. Khóa dòng `users` của người mua (`for update`), rồi đếm đơn `pending` + `claimed` (tối đa 10). Nhờ khóa này, hai request song song của cùng một người không vượt được giới hạn.
 2. Đọc sạp. Từ chối nếu sạp không tồn tại (404), sạp chưa có người bán hoặc chưa khai tài khoản (409 "Sạp này chưa nhận thanh toán"), hoặc người mua chính là chủ sạp (400).
 3. `select … from products where id = any(…) and stall_id = … and deleted_at is null order by id for update`. Khóa theo thứ tự id nên hai đơn cùng món không bị deadlock.
 4. Kiểm tra `stock >= qty` cho từng món (409 "… chỉ còn N" hoặc "… đã hết hàng"). Tính tổng tiền.
@@ -201,7 +201,7 @@ Mọi API dưới đây đều cần đăng nhập (`Authorization: Bearer`), tr
 
 ## 9. Kiểm thử
 - **Unit:** CRC và payload VietQR (vector `123456789` → `29B1`, cùng một payload mẫu viết tay), các hàm kiểm tra đầu vào, CSV.
-- **DB (Postgres thật):** đặt hàng trừ kho; hết hàng; **hai người tranh món cuối cùng → đúng một người mua được**; giới hạn 3 đơn chờ; các chuyển trạng thái hợp lệ và không hợp lệ; trả kho khi huỷ hoặc hết hạn; đơn `claimed` không hết hạn; người bán sạp khác nhận 404; số liệu doanh thu theo ngày giờ Việt Nam.
+- **DB (Postgres thật):** đặt hàng trừ kho; hết hàng; **hai người tranh món cuối cùng → đúng một người mua được**; giới hạn 10 đơn chờ; các chuyển trạng thái hợp lệ và không hợp lệ; trả kho khi huỷ hoặc hết hạn; đơn `claimed` không hết hạn; người bán sạp khác nhận 404; số liệu doanh thu theo ngày giờ Việt Nam.
 - **API:** toàn bộ luồng đặt → báo đã chuyển → xác nhận → giao; phân quyền (khách 401, sạp khác 404, user thường gọi admin 403); CSV.
 - **Thủ công:** quét QR bằng ít nhất hai app ngân hàng khác nhau và kiểm tra số tiền, nội dung, tên chủ tài khoản hiện đúng (chuyển thử 1.000 đ).
 

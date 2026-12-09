@@ -4,6 +4,7 @@ import { BUYER, BUYER2, SELLER, seedMarket, type Market } from "../test/orders.t
 import { createOrder, expireOrders, getOrder, listBuyerOrders, transition } from "./orders.ts";
 import { ConflictError, NotFoundError } from "../admin/errors.ts";
 import { ValidationError } from "../validate.ts";
+import { MAX_OPEN_ORDERS } from "../../shared/orders.ts";
 
 let db: TestDb;
 let m: Market;
@@ -50,32 +51,36 @@ describe("createOrder", () => {
     expect(await stockOf(m.bread)).toBe(0);
   });
 
-  it("tối đa 3 đơn chờ thanh toán; hủy bớt thì đặt tiếp được", async () => {
+  /** Đủ hàng cho MAX_OPEN_ORDERS + 1 đơn một món (seed chỉ có 5). */
+  const plentyOfTea = () => db.sql`update products set stock = 50 where id = ${m.tea}`;
+
+  it("tối đa MAX_OPEN_ORDERS đơn chờ thanh toán; hủy bớt thì đặt tiếp được", async () => {
+    await plentyOfTea();
     const first = await order(BUYER, [[m.tea, 1]]);
-    await order(BUYER, [[m.tea, 1]]);
-    await order(BUYER, [[m.tea, 1]]);
+    for (let i = 1; i < MAX_OPEN_ORDERS; i++) await order(BUYER, [[m.tea, 1]]);
     await expect(order(BUYER, [[m.tea, 1]])).rejects.toBeInstanceOf(ConflictError);
     await transition(db.sql, { buyerId: BUYER }, first.id, "cancel", { actorId: BUYER, reason: "Người mua hủy" });
     await expect(order(BUYER, [[m.tea, 1]])).resolves.toMatchObject({ status: "pending" });
   });
 
-  it("đơn đã báo chuyển khoản (claimed) vẫn tính vào giới hạn 3 đơn", async () => {
-    for (let i = 0; i < 3; i++) {
+  it("đơn đã báo chuyển khoản (claimed) vẫn tính vào giới hạn", async () => {
+    await plentyOfTea();
+    for (let i = 0; i < MAX_OPEN_ORDERS; i++) {
       const o = await order(BUYER, [[m.tea, 1]]);
       await transition(db.sql, { buyerId: BUYER }, o.id, "claim", { actorId: BUYER });
     }
-    await expect(order(BUYER, [[m.tea, 1]])).rejects.toThrow(/3 đơn chưa xong/);
-    expect(await stockOf(m.tea)).toBe(2);
+    await expect(order(BUYER, [[m.tea, 1]])).rejects.toThrow(new RegExp(`${MAX_OPEN_ORDERS} đơn chưa xong`));
+    expect(await stockOf(m.tea)).toBe(50 - MAX_OPEN_ORDERS);
   });
 
-  it("hai đơn song song cùng người mua khi đã có 2 đơn chờ → đúng một đơn thành công", async () => {
-    await order(BUYER, [[m.tea, 1]]);
-    await order(BUYER, [[m.tea, 1]]);
+  it("hai đơn song song cùng người mua khi chỉ còn một chỗ → đúng một đơn thành công", async () => {
+    await plentyOfTea();
+    for (let i = 1; i < MAX_OPEN_ORDERS; i++) await order(BUYER, [[m.tea, 1]]);
     const r = await Promise.allSettled([order(BUYER, [[m.tea, 1]]), order(BUYER, [[m.tea, 1]])]);
     expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
     const lost = r.find((x) => x.status === "rejected") as PromiseRejectedResult;
     expect(lost.reason).toBeInstanceOf(ConflictError);
-    expect(await stockOf(m.tea)).toBe(2);
+    expect(await stockOf(m.tea)).toBe(50 - MAX_OPEN_ORDERS);
   });
 
   it("món của sạp khác → 404; sạp chưa có tài khoản → 409; chủ sạp tự mua → 400", async () => {

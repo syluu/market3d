@@ -7,7 +7,7 @@ import {
   ALTAR_NOOK, ALTAR_Z, ENTRANCE_PATH, GATE_Z, boundsForRows, clamp, isDancePose, type ChatMsg, type CorrectMsg, type DanceMsg, type EmoteMsg, type Look, type PongMsg, type PurchaseMsg,
 } from "../../shared/config.ts";
 import {
-  EMOTES, EMOTE_COOLDOWN_MS, EMOTE_KEYS, EMOTE_LAUGH, REACTIONS, REACT_COOLDOWN_MS, emoteById, emoteFromCommand, isRestPose, type Emote,
+  EMOTES, EMOTE_CHEER, EMOTE_COOLDOWN_MS, EMOTE_KEYS, EMOTE_LAUGH, REACTIONS, REACT_COOLDOWN_MS, emoteById, emoteFromCommand, isRestPose, type Emote,
 } from "../../shared/emotes.ts";
 import { INCENSE_CENTER, INCENSE_RANGE, INCENSE_SLOTS } from "../../shared/incense.ts";
 import { buildIncenseFx } from "./incenseFx.ts";
@@ -27,6 +27,8 @@ import type { DonationMsg } from "../../shared/donations.ts";
 import { api, ApiError, getConfig, loadCatalog } from "./api.ts";
 import { clampWalk, donationStageSpot, groundHeight, nextWaypoint, stageCameraClip, stageLayout, walkRects } from "../../shared/stage.ts";
 import { mountEvents } from "./events.ts";
+import { createRingToss } from "./ringToss.ts";
+import type { TossBoard, TossLaneMsg, TossResMsg } from "../../shared/ringToss.ts";
 import type { MarketEvent } from "../../shared/events.ts";
 import type { AvatarStyle, PublicSettings } from "../../shared/settings.ts";
 import { buildStage, TRUSS_Y, type Stage } from "./stage.ts";
@@ -1108,6 +1110,10 @@ async function join() {
   room.onMessage("sitDenied", (reason: string) => note(reason));
   room.onMessage("incenseSlot", (slot: number) => onIncenseSlot(slot));
   room.onMessage("incenseDenied", (reason: string) => note(reason));
+  room.onMessage("tossLane", (m: TossLaneMsg) => ringToss.onLane(m));
+  room.onMessage("tossDenied", (reason: string) => ringToss.onDenied(reason));
+  room.onMessage("tossRes", (m: TossResMsg) => ringToss.onResult(m));
+  room.onMessage("tossBoard", (b: TossBoard) => ringToss.setBoard(b));
   room.onMessage("pong", onPong);
   room.onMessage("catalog", () => scheduleCatalogReload());
   // Đấu giá: server gửi trạng thái mỗi khi đổi; vào (lại) phòng thì tải lại một lần cho chắc (có thể đã lỡ tin lúc mất kết nối).
@@ -1249,9 +1255,13 @@ const keys = new Set<string>();
 const isTyping = () => document.activeElement?.tagName === "INPUT";
 addEventListener("keydown", (e) => {
   if (isTyping() || customizing || uiLocked()) return; // popup đang mở: không đi, không mở chat
+  if (ringToss.keydown(e)) return;
   if (e.key === "Enter") { e.preventDefault(); $("chatInput").focus(); return; }
   if (e.key.toLowerCase() === "e") {
-    if (!e.repeat) { if (sitting) requestSeat("stand"); else if (canSitHere()) requestSeat("sit"); else if (canIncense()) requestIncense(); }
+    if (!e.repeat) {
+      if (sitting) requestSeat("stand"); else if (canSitHere()) requestSeat("sit"); else if (canIncense()) requestIncense();
+      else if (ringToss.near) ringToss.start();
+    }
     return;
   }
   if (e.key === "Escape" && (emoteMenuOpen() || dancePickOpen())) { toggleEmoteMenu(false); closeDancePick(); return; }
@@ -1529,6 +1539,22 @@ const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const deckPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const canvas = renderer.domElement;
 
+// ---------- Gian ném vòng ở lối vào (ringToss.ts): chơi một mình ở máy mình ----------
+const ringToss = createRingToss({
+  scene, camera, canvas,
+  pos: () => (me ? my : null),
+  canPlay: () => !!me && !!room && !sitting && !customizing && !selfie && !uiLocked() && me.pose !== POSE_INCENSE && !incensePending,
+  walkTo: (x, z) => { approach = null; arrivedAt = null; moveTarget = { x, z }; return moveTarget; },
+  arrived: () => arrivedAt,
+  target: () => moveTarget,
+  clearArrived: () => { arrivedAt = null; },
+  face: (yaw) => { if (me) me.yaw = yaw; },
+  setCamYaw: (yaw) => { camYaw = yaw; },
+  note: (t) => note(t),
+  cheer: () => doEmote(EMOTE_CHEER),
+  send: (type, data) => { if (!room?.connection.isOpen) return false; room.send(type, data); return true; },
+});
+
 /** Zoom đích (cuộn / chụm đặt) và zoom đang dùng (tiến dần tới đích mỗi khung hình). Nhớ qua các lần vào chợ. */
 let zoomTarget = (() => { try { return parseZoom(localStorage.getItem(ZOOM_STORAGE_KEY)); } catch { return parseZoom(null); } })();
 let zoom = zoomTarget;
@@ -1554,6 +1580,7 @@ const touches = new Map<number, { x: number; y: number }>();
 let pinch: { dist: number; zoom: number } | null = null;
 const touchDist = () => { const [a, b] = [...touches.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
 canvas.addEventListener("pointerdown", (e) => {
+  if (ringToss.active) return; // đang ném vòng: chuột / chạm dùng để ngắm và ném (ringToss.ts)
   touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
   canvas.setPointerCapture(e.pointerId);
   if (touches.size === 2 && !customizing) {
@@ -1572,6 +1599,7 @@ const endTouch = (e: PointerEvent) => {
 };
 canvas.addEventListener("pointercancel", (e) => { endTouch(e); if (touches.size === 0) drag = null; });
 canvas.addEventListener("pointermove", (e) => {
+  if (ringToss.active) return;
   if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pinch && touches.size >= 2) {
     if (!uiLocked()) setZoomTarget(pinchZoom(pinch.zoom, pinch.dist, touchDist()));
@@ -1593,6 +1621,7 @@ canvas.addEventListener("pointermove", (e) => {
   }
 });
 canvas.addEventListener("pointerup", (e) => {
+  if (ringToss.active) { endTouch(e); drag = null; return; }
   endTouch(e);
   if (touches.size > 0) return; // còn ngón khác đang nhấn (vừa chụm): chưa kết thúc
   // Ngăn kéo quản trị đang mở (uiLock, không có nền che): vẫn kéo xoay camera được, nhưng chạm không đi / không mở popup.
@@ -1601,6 +1630,7 @@ canvas.addEventListener("pointerup", (e) => {
     const pick = pickAt(e.clientX, e.clientY);
     if (pick) openOrApproach(pick);
     else if (donationAt(e.clientX, e.clientY)) openDonate();
+    else if (ringToss.boardAt(e.clientX, e.clientY)) ringToss.openBoard();
     else {
       const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
       raycaster.setFromCamera(ndc, camera);
@@ -1845,6 +1875,8 @@ const perf = { fps: 0, frameP95: 0, drawCalls: 0, triangles: 0, ping: NaN, playe
   },
   get popupOpen() { return stallPopupOpen(); },
   get myPos() { return { x: my.x, z: my.z }; },
+  /** Gian ném vòng (ringToss.ts). */
+  get ringToss() { return ringToss; },
   /** Số vật chọn được trong cảnh (bảng menu + món trên quầy). */
   get pickables() { return market.pickables.reduce((n, s) => n + s.items.length, 0); },
   stallIdAt: (code: string) => market.slots.find((s) => s.code === code)?.stall?.id ?? null,
@@ -2081,6 +2113,8 @@ function frame(now: number) {
       lookAt.set(my.x - fz * side, 1.0 + camLift, my.z + fx * side);
       camera.lookAt(lookAt);
     }
+  } else if (ringToss.active && me) {
+    ringToss.updateCamera(dt);
   } else if (selfie && me) {
     // Selfie: kéo ngang xoay quanh mình, kéo dọc nâng / hạ máy, cuộn / chụm để xa gần (shot.ts).
     zoom = zoomStep(zoom, zoomTarget, dt);
@@ -2111,7 +2145,8 @@ function frame(now: number) {
   // 4) Nhãn tên & bong bóng chat chỉ cho người gần
   if (now - lastSeatTick > 250) { lastSeatTick = now; seatTick(now); }
   const people: LabelEntry[] = [];
-  if (me && !customizing) {
+  // Đang ném vòng: camera ngay sau đầu mình, bỏ nhãn tên của mình kẻo che bàn chai.
+  if (me && !customizing && !ringToss.active) {
     people.push({ key: myKey, name: sellerLabel(myName, myStall >= 0, sitting), x: me.x, z: me.z, dist: 0, self: true, y: sitting ? SEATED_LABEL_Y : undefined, drop: labelDrop(me.pose), lift: groundAt(me.x, me.z) });
   }
   for (const r of remotes.values()) {
@@ -2170,6 +2205,7 @@ function frame(now: number) {
   updateStageOverlay();
   updateApproach();
   updateRoute();
+  ringToss.update(dt);
   updateIncense(now);
   updateHover();
   rentBtn.update(camera, vacantSlots(), my.x, my.z);

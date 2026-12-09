@@ -7,8 +7,10 @@ import { SIT_NOT_OWNER, SIT_NO_STALL, SIT_TOO_FAR, SellerHeartbeats } from "./pr
 import { startRoomServer } from "./test/roomServer.ts";
 import { clampWalk, stageLayout, STAGE_RAIL_GAP, walkRects } from "../shared/stage.ts";
 import { catalogChanged, purchased, renamed, sellerPing, setRows, setStallOwners, setStallSlots, world, type StallOwner } from "./world.ts";
-import { CHAT_COOLDOWN_MS, MSG_CHAT_DUPLICATE, MSG_CHAT_TOO_FAST, MSG_INCENSE_FULL, REST_GRACE_MS, kickUser } from "./MarketRoom.ts";
+import { CHAT_COOLDOWN_MS, MSG_CHAT_DUPLICATE, MSG_CHAT_TOO_FAST, MSG_INCENSE_FULL, MSG_TOSS_FULL, REST_GRACE_MS, kickUser } from "./MarketRoom.ts";
 import { INCENSE_SLOTS } from "../shared/incense.ts";
+import { BOTTLES, TOSS_LANES, TOSS_MIN_GAP_MS, laneSpot, powerFor, tossOutcome } from "../shared/ringToss.ts";
+import { resetRingTossForTest } from "./ringToss.ts";
 
 const PORT = 25681;
 // Sạp 1 ở ô 1 (B01: x = 8.6, z = 0); sạp 2 ở ô 20 (A11, z = 65).
@@ -32,7 +34,7 @@ afterAll(async () => { await srv.stop(); });
 async function join(opts: Record<string, unknown> = {}) {
   const room: any = await new Client(srv.url).joinOrCreate(ROOM_NAME, { name: "T", ...opts });
   const msgs: { type: string; data: any }[] = [];
-  for (const type of ["correct", "sitDenied", "catalog", "pong", "chat", "chatDenied", "emote", "react", "purchase", "incenseSlot", "incenseDenied"]) room.onMessage(type, (data: any) => msgs.push({ type, data }));
+  for (const type of ["correct", "sitDenied", "catalog", "pong", "chat", "chatDenied", "emote", "react", "purchase", "incenseSlot", "incenseDenied", "tossLane", "tossDenied", "tossRes", "tossBoard"]) room.onMessage(type, (data: any) => msgs.push({ type, data }));
   let leftCode: number | null = null;
   room.onLeave((code: number) => { leftCode = code; });
   open.push(room);
@@ -554,5 +556,86 @@ describe("MarketRoom: khóa tài khoản", () => {
     await until(() => g.room.state.online === 1);
     expect(g.left()).toBeNull();
     expect(kickUser("không-có-ai")).toBe(0);
+  });
+});
+
+describe("MarketRoom: ném vòng", () => {
+  afterEach(() => { resetRingTossForTest(); });
+
+  it("giữ làn trống gần nhất cho người đứng gần gian; hết làn thì báo; ở xa thì bỏ qua", async () => {
+    const people: Awaited<ReturnType<typeof join>>[] = [];
+    for (let i = 0; i < TOSS_LANES + 1; i++) people.push(await join({ x: 3.5, z: laneSpot(Math.min(i, TOSS_LANES - 1)).z }));
+    const far = await join({ x: 0, z: 10 });
+    await until(() => people.every((p) => p.me()) && far.me());
+    far.room.send("tossStart");
+    const lanes: number[] = [];
+    for (const p of people.slice(0, TOSS_LANES)) {
+      p.room.send("tossStart");
+      await until(() => last(p.msgs, "tossLane") !== undefined);
+      lanes.push(last(p.msgs, "tossLane").lane);
+    }
+    expect(lanes).toEqual([0, 1, 2]);
+    const late = people[TOSS_LANES];
+    late.room.send("tossStart");
+    await until(() => last(late.msgs, "tossDenied") !== undefined);
+    expect(last(late.msgs, "tossDenied")).toBe(MSG_TOSS_FULL);
+    expect(last(far.msgs, "tossLane")).toBeUndefined();
+
+    // Người làn 2 thôi chơi → người đến sau được làn đó.
+    people[2].room.send("tossStop");
+    await sleep(450);
+    late.room.send("tossStart");
+    await until(() => last(late.msgs, "tossLane") !== undefined);
+    expect(last(late.msgs, "tossLane").lane).toBe(2);
+  });
+
+  it("server tính điểm theo seed (khớp client), 5 vòng xong thì ghi bảng điểm và gửi cho mọi người", async () => {
+    const s = laneSpot(1);
+    const a = await join({ token: "tok3", x: s.x, z: s.z });
+    const watcher = await join({ x: 0, z: 20 });
+    await until(() => a.me() && watcher.me() && last(watcher.msgs, "tossBoard") !== undefined);
+    expect(last(watcher.msgs, "tossBoard")).toEqual({ top: null, recent: [] });
+
+    a.room.send("tossStart");
+    await until(() => last(a.msgs, "tossLane") !== undefined);
+    const { lane, seed } = last(a.msgs, "tossLane");
+    expect(lane).toBe(1);
+    // 4 vòng nhắm chai hàng xa (3 điểm), vòng cuối ném hụt hẳn.
+    const b = BOTTLES[7];
+    const shots = [0, 1, 2, 3].map(() => ({ power: powerFor(Math.hypot(b.d, b.lat)), aim: Math.atan2(b.lat, b.d) }));
+    shots.push({ power: 0, aim: 0 });
+    let expected = 0;
+    for (let i = 0; i < shots.length; i++) {
+      const o = tossOutcome(seed, i, shots[i].power, shots[i].aim);
+      if (o.j.kind === "hit") expected += o.j.points;
+      a.room.send("toss", shots[i]);
+      if (i === 0) { a.room.send("toss", shots[i]); } // gửi dồn: server bỏ cú thứ hai
+      await until(() => a.msgs.filter((m) => m.type === "tossRes").length === i + 1);
+      await sleep(TOSS_MIN_GAP_MS + 30);
+    }
+    const res = a.msgs.filter((m) => m.type === "tossRes").map((m) => m.data);
+    expect(res.map((r) => r.i)).toEqual([0, 1, 2, 3, 4]);
+    expect(res[4]).toMatchObject({ done: true, top: true, score: expected });
+    expect(expected).toBe(12);
+
+    await until(() => last(watcher.msgs, "tossBoard")?.top);
+    const board = last(watcher.msgs, "tossBoard");
+    expect(board.top).toMatchObject({ name: "Khách Ba", score: 12, hits: 4 });
+    expect(board.recent).toHaveLength(1);
+
+    // Lượt đã xong: ném thêm không được tính (phải bấm chơi lại).
+    a.room.send("toss", shots[0]);
+    await sleep(200);
+    expect(a.msgs.filter((m) => m.type === "tossRes")).toHaveLength(5);
+  });
+
+  it("không đứng ở làn của mình thì không nhận cú ném", async () => {
+    const a = await join({ x: 3.0, z: laneSpot(0).z });
+    await until(() => a.me());
+    a.room.send("tossStart");
+    await until(() => last(a.msgs, "tossLane") !== undefined);
+    a.room.send("toss", { power: 0.5, aim: 0 });
+    await sleep(200);
+    expect(last(a.msgs, "tossRes")).toBeUndefined();
   });
 });

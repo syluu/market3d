@@ -5,6 +5,7 @@ import express from "express";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { monitorEventLoopDelay } from "node:perf_hooks";
+import { initRingToss } from "./ringToss.ts";
 import { MarketRoom, roomStats } from "./MarketRoom.ts";
 import { ROOM_NAME, SERVER_PORT } from "../shared/config.ts";
 import { env, imageBaseUrl } from "./env.ts";
@@ -50,6 +51,8 @@ const loader = sql
         const applied = await migrate(sql);
         if (applied.length) console.log(`[db] Đã chạy migration: ${applied.join(", ")}`);
         migrated = true;
+        // Bảng điểm ném vòng: lỗi thì chợ vẫn chạy (bảng trống, lượt mới vẫn ghi).
+        await initRingToss(sql).catch((e: Error) => console.warn(`[ringToss] chưa nạp được bảng điểm: ${e.message}`));
       }
       const r = await loadCatalogAndOwners(sql, IMG_BASE);
       loadedOwners = r.owners;

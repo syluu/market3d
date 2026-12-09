@@ -99,3 +99,54 @@ export function playBlessing(volume = 1) {
   for (let i = 0; i < 10; i++) bell(c, out, t + 0.6 + i * 0.09 + Math.random() * 0.05, 3600 + Math.random() * 2800, 0.1, 0.16);
   setTimeout(() => out.disconnect(), 3500);
 }
+
+/** Ném vòng: tiếng "vút" nhẹ lúc vòng rời tay (nhiễu lọc, tần số quét xuống). */
+export function playWhoosh() {
+  if (!ctx || ctx.state !== "running") return;
+  const c = ctx, t = c.currentTime + 0.01;
+  const len = Math.floor(c.sampleRate * 0.3);
+  const buf = c.createBuffer(1, len, c.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
+  const src = c.createBufferSource(), f = c.createBiquadFilter(), a = c.createGain();
+  src.buffer = buf;
+  f.type = "bandpass"; f.Q.value = 2;
+  f.frequency.setValueAtTime(1800, t);
+  f.frequency.exponentialRampToValueAtTime(500, t + 0.3);
+  a.gain.value = 0.12;
+  src.connect(f).connect(a).connect(c.destination);
+  src.start(t);
+}
+
+/** Ném vòng trúng cổ chai: "keng" (thủy tinh) rồi chuông, hàng xa (nhiều điểm) chuông cao hơn. */
+export function playRingHit(points: number) {
+  if (!ctx || ctx.state !== "running") return;
+  const c = ctx, t = c.currentTime + 0.01;
+  bell(c, c.destination, t, 1900, 0.1, 0.35);
+  const base = [660, 784, 988][Math.max(0, Math.min(2, points - 1))];
+  bell(c, c.destination, t + 0.12, base, 0.12, 0.9);
+  bell(c, c.destination, t + 0.26, base * 1.5, 0.1, 1.1);
+}
+
+/** Ném vòng chạm miệng chai bật ra: "cạch" thủy tinh ngắn. */
+export function playRingRim() {
+  if (!ctx || ctx.state !== "running") return;
+  const c = ctx, t = c.currentTime + 0.01;
+  click(c, c.destination, t, 0.35);
+  bell(c, c.destination, t, 2400, 0.05, 0.15);
+}
+
+/** Vòng rơi xuống bàn / đất: "lộc cộc" gỗ trầm. */
+export function playRingDrop() {
+  if (!ctx || ctx.state !== "running") return;
+  const c = ctx, t = c.currentTime + 0.01;
+  const o = c.createOscillator(), a = c.createGain();
+  o.type = "triangle";
+  o.frequency.setValueAtTime(320, t);
+  o.frequency.exponentialRampToValueAtTime(140, t + 0.08);
+  a.gain.setValueAtTime(0.14, t);
+  a.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+  o.connect(a).connect(c.destination);
+  o.start(t);
+  o.stop(t + 0.15);
+}

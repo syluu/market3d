@@ -8,6 +8,11 @@ import {
 } from "../shared/config.ts";
 import { EMOTE_COOLDOWN_MS, REACT_COOLDOWN_MS, emoteById, isRestPose, reactionById } from "../shared/emotes.ts";
 import { INCENSE_ARRIVE, INCENSE_CENTER, INCENSE_DUR, INCENSE_RANGE, INCENSE_RESERVE_MS, INCENSE_SLOTS, pickIncenseSlot } from "../shared/incense.ts";
+import {
+  TOSS_ARRIVE, TOSS_LANES, TOSS_MIN_GAP_MS, TOSS_NEAR, TOSS_RESERVE_MS, laneSpot, pickLane, tossOutcome, validToss,
+  type TossLaneMsg, type TossResMsg,
+} from "../shared/ringToss.ts";
+import { onTossBoard, recordToss, tossBoard } from "./ringToss.ts";
 import { counterFrontMid, standPosition } from "../shared/seat.ts";
 import { clampWalk, walkSegment } from "../shared/stage.ts";
 import { AOI_HYSTERESIS, aoiSettings } from "./aoiSettings.ts";
@@ -78,10 +83,16 @@ interface Track {
   /** Chỗ quỳ trước bàn thờ đang giữ / đang dùng (INCENSE_SLOTS, −1 = không) và lúc bấm "Thắp hương" (performance.now). */
   incenseSlot: number;
   incenseAt: number;
+  /** Làn ném vòng đang giữ / đang dùng (−1 = không), lúc giữ (performance.now) và lượt đang chơi (null = chưa bắt đầu / đã xong). */
+  tossLane: number;
+  tossAt: number;
+  toss: { seed: number; n: number; score: number; hits: number; lastAt: number } | null;
 }
 
 /** Hết chỗ quỳ trước bàn thờ (message "incenseDenied"). */
 export const MSG_INCENSE_FULL = "Bàn thờ đang đông người thắp hương, bạn chờ một chút nhé";
+/** Hết làn ném vòng (message "tossDenied"). */
+export const MSG_TOSS_FULL = "Gian ném vòng đang kín chỗ, bạn chờ một chút nhé";
 
 export class MarketRoom extends Room<{ state: MarketState }> {
   maxClients = MAX_CLIENTS;
@@ -102,6 +113,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
   private offDonations: (() => void) | null = null;
   private offRenamed: (() => void) | null = null;
   private offUserNotice: (() => void) | null = null;
+  private offToss: (() => void) | null = null;
   /** Phiên bị thay bởi tab mới của cùng tài khoản: không giữ chỗ kết nối lại. */
   private replaced = new Set<string>();
   /** Phiên đang chờ kết nối lại (để hủy khi bị tab mới thay). */
@@ -130,6 +142,8 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     this.offRenamed = onRenamed((userId, name) => this.rename(userId, name));
     // Tin riêng cho một tài khoản (đơn của người mua đổi trạng thái, thanh toán đấu giá): gửi cho các phiên của họ.
     this.offUserNotice = onUserNotice((userId, m) => { for (const c of this.clients) if (this.tracks.get(c.sessionId)?.userId === userId) c.send("notice", m); });
+    // Bảng điểm ném vòng: ~1 KB, chỉ gửi khi có người chơi xong một lượt.
+    this.offToss = onTossBoard((b) => this.broadcast("tossBoard", b));
     this.clock.setInterval(() => this.refreshPresence(), 1000);
 
     this.onMessage("move", (client, msg: MoveMsg) => {
@@ -320,6 +334,62 @@ export class MarketRoom extends Room<{ state: MarketState }> {
       }, INCENSE_DUR * 1000);
     });
 
+    // Ném vòng (shared/ringToss.ts): giữ một làn trống cho người đứng gần gian, client tự đi tới rồi ném. Bấm lại (chơi lại)
+    // khi đang giữ làn: giữ nguyên làn, lượt mới.
+    this.onMessage("tossStart", (client) => {
+      roomStats.msgsIn++;
+      const p = this.state.players.get(client.sessionId);
+      const tr = this.tracks.get(client.sessionId);
+      if (!p || !tr || p.pose === POSE_SIT || p.pose === POSE_INCENSE) return;
+      let nearest = Infinity;
+      for (let i = 0; i < TOSS_LANES; i++) { const s = laneSpot(i); nearest = Math.min(nearest, Math.hypot(tr.x - s.x, tr.z - s.z)); }
+      if (nearest > TOSS_NEAR + 1) return;
+      const now = performance.now();
+      if (now - tr.tossAt < 400) return; // bấm dồn
+      const taken = this.tossTaken(now, client.sessionId);
+      let lane = tr.tossLane >= 0 && !taken.has(tr.tossLane) ? tr.tossLane : -1;
+      if (lane < 0) lane = pickLane(taken, tr.z);
+      if (lane < 0) { tr.tossLane = -1; tr.toss = null; client.send("tossDenied", MSG_TOSS_FULL); return; }
+      const seed = (Math.random() * 0x100000000) >>> 0;
+      tr.tossLane = lane;
+      tr.tossAt = now;
+      tr.toss = { seed, n: 0, score: 0, hits: 0, lastAt: -Infinity };
+      client.send("tossLane", { lane, seed } satisfies TossLaneMsg);
+    });
+
+    // Một cú ném: client gửi lực + góc, server tính điểm bằng seed của lượt (client đã tự vẽ cùng kết quả).
+    this.onMessage("toss", (client, msg: { power?: unknown; aim?: unknown }) => {
+      roomStats.msgsIn++;
+      const p = this.state.players.get(client.sessionId);
+      const tr = this.tracks.get(client.sessionId);
+      const g = tr?.toss;
+      if (!p || !tr || !g || tr.tossLane < 0 || !msg || !validToss(msg.power, msg.aim)) return;
+      const now = performance.now();
+      const at = laneSpot(tr.tossLane);
+      if (Math.hypot(tr.x - at.x, tr.z - at.z) > TOSS_ARRIVE || now - g.lastAt < TOSS_MIN_GAP_MS) return;
+      const r = tossOutcome(g.seed, g.n, msg.power as number, msg.aim as number);
+      const points = r.j.kind === "hit" ? r.j.points : 0;
+      g.score += points;
+      if (points) g.hits++;
+      g.n++;
+      g.lastAt = now;
+      tr.tossAt = now;
+      const done = g.n >= 5;
+      let top = false;
+      if (done) {
+        tr.toss = null; // chơi lại thì gửi tossStart (lượt mới, seed mới)
+        top = recordToss(tr.userId, p.name, g.score, g.hits);
+      }
+      client.send("tossRes", { i: g.n - 1, kind: r.j.kind, points, score: g.score, done, top } satisfies TossResMsg);
+    });
+
+    // Thôi chơi: nhả làn.
+    this.onMessage("tossStop", (client) => {
+      roomStats.msgsIn++;
+      const tr = this.tracks.get(client.sessionId);
+      if (tr) { tr.tossLane = -1; tr.toss = null; }
+    });
+
     // Đo RTT: client gửi timestamp, server trả lại nguyên vẹn.
     this.onMessage("ping", (client, t: number) => {
       roomStats.msgsIn++;
@@ -367,13 +437,14 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     p.stall = id?.stallId ?? NO_STALL;
     p.pose = POSE_STAND;
     this.tracks.set(client.sessionId, { x: spawn.x, z: spawn.z, t: performance.now(), userId: id?.userId ?? null, seatSlot: -1, emoteAt: -Infinity, poseAt: -Infinity, reactAt: -Infinity,
-      chatAt: -Infinity, chatText: "", chatDeniedAt: -Infinity, incenseSlot: -1, incenseAt: -Infinity });
+      chatAt: -Infinity, chatText: "", chatDeniedAt: -Infinity, incenseSlot: -1, incenseAt: -Infinity, tossLane: -1, tossAt: -Infinity, toss: null });
     // Cùng tài khoản vào lần nữa (tab/trình duyệt khác): ngắt các phiên cũ, mỗi tài khoản chỉ một nhân vật.
     // Khách (không đăng nhập) không có danh tính nên không gộp được.
     if (id) this.replaceOlderSessions(client.sessionId, id.userId);
     this.state.online = this.state.players.size;
     this.refreshPresence();
     this.initView(client);
+    client.send("tossBoard", tossBoard());
   }
 
   /** Rớt mạng (không chủ động thoát): giữ nhân vật thêm RECONNECT_SECONDS giây để client vào lại. */
@@ -409,6 +480,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     this.offDonations?.();
     this.offRenamed?.();
     this.offUserNotice?.();
+    this.offToss?.();
   }
 
   /**
@@ -460,6 +532,21 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     const pos = standPosition(Math.max(tr.seatSlot, 0), world.bounds);
     tr.seatSlot = -1;
     this.teleport(sessionId, p, tr, pos.x, pos.z, POSE_STAND);
+  }
+
+  /**
+   * Làn ném vòng đang có người (trừ `except`): vừa bấm và đang đi tới (chưa quá TOSS_RESERVE_MS), hoặc đang đứng ở làn.
+   * Người đã đi chỗ khác thì nhả làn của họ.
+   */
+  private tossTaken(now: number, except: string): Set<number> {
+    const taken = new Set<number>();
+    for (const [sid, tr] of this.tracks) {
+      if (tr.tossLane < 0 || sid === except) continue;
+      const s = laneSpot(tr.tossLane);
+      if (now - tr.tossAt <= TOSS_RESERVE_MS || Math.hypot(tr.x - s.x, tr.z - s.z) <= TOSS_ARRIVE) taken.add(tr.tossLane);
+      else { tr.tossLane = -1; tr.toss = null; }
+    }
+    return taken;
   }
 
   /** Chỗ quỳ đang có người: đang thắp hương, hoặc vừa bấm và đang đi tới (chưa quá INCENSE_RESERVE_MS). */

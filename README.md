@@ -233,6 +233,19 @@ Admin / cộng tác viên lên lịch các hoạt động của chợ (đấu gi
   - **Đi tới** đi bộ qua các điểm giữa lối (ra khỏi chỗ trước bàn thờ / hai bên sân trước, đầu chợ) để không vướng góc giữa các vùng đi; tới sạp thì như bấm bảng MENU của sạp (tới nơi mở menu). Tự đi bằng phím / joystick / chạm thì bỏ lộ trình.
 - **Code:** `shared/events.ts` (kiểm tra dữ liệu, tính các lần diễn ra theo giờ Việt Nam UTC+7, nhắc, nhãn — hàm thuần, có test), `client/src/events.ts` (ô, popup, nhắc, dòng trên thẻ vào chợ), `client/src/ticker.ts` (`alert()`), `goToEvent` trong `main.ts`, tab `client/src/admin/events.ts`.
 
+### Trò chơi: ném vòng cổ chai
+
+Gian ném vòng ở lối vào, bên phải lối đi (cạnh hòm công đức, giữa cổng và đầu chợ), có **3 làn** cho 3 người ném cùng lúc. Đứng gần gian sẽ hiện hai nút: **🎯 Ném vòng (E)** và **🏆 Bảng điểm**.
+
+- **Vào chơi:** bấm "Ném vòng" thì server giữ một làn trống gần bạn nhất và nhân vật tự đi vào vạch. Hết làn thì báo "Gian đang kín chỗ". Làn được nhả khi bấm Thôi, đi khỏi vạch, hoặc giữ chỗ quá 15 giây mà không tới.
+- **Cách chơi:** chỉ chuột (hoặc chạm) vào miệng chai muốn ném, **giữ** cho thanh lực chạy lên xuống, **thả** đúng vạch của hàng đó để ném. Mỗi lượt có 5 vòng. Vòng lọt cổ chai được 1 / 2 / 3 điểm (hàng gần / giữa / xa, tối đa 15), chạm miệng chai thì bật ra. Bàn phím: ← → hoặc A / D để ngắm, Space giữ / thả để ném, Esc để thôi, Enter để chơi lại.
+- **Điểm do server tính:** mỗi lượt server cấp một seed. Client gửi lực + góc ngắm của từng cú ném, server cộng độ rung tay lấy từ seed và tính điểm. Client tính cùng hàm (`shared/ringToss.ts`) nên vòng bay ngay, không phải chờ server. Server không nhận điểm do client tự báo.
+- **Bảng điểm:** treo trên mái gian (chạm vào hoặc bấm "🏆 Bảng điểm" để xem to). **Kỷ lục** (điểm cao nhất từ trước tới nay; bằng điểm thì người đạt trước giữ) được ghim trên đầu, bên dưới là **10 lượt gần nhất**. Mỗi lượt đủ 5 vòng được ghi vào bảng `ring_toss_games` (migration 016). Bảng mới gửi cho mọi người trong chợ ngay khi có người chơi xong. Trúng từ 3 vòng trở lên thì nhân vật tự hoan hô.
+- **Người khác thấy gì:** thấy bạn đứng ở làn và bảng điểm đổi. Vòng bay chỉ hiện ở máy người ném.
+- **Hiệu năng:** thêm 3 draw call (gian + 27 chai gộp một geometry, bảng điểm, 5 vòng InstancedMesh), khoảng 12 nghìn tam giác. Camera ở xa hơn 65 m thì ẩn cả gian. Không có vật lý: đường bay tính một lần lúc ném. Mạng: 1 tin mỗi cú ném, bảng điểm (~1 KB) chỉ gửi khi có người chơi xong. Đo trên Chrome desktop ở mức Vừa, giả lập CPU chậm 4×: 60 FPS và frame p95 16,8 ms, như lúc chưa có gian.
+
+Code: `client/src/ringToss.ts` (gian, nhập liệu, HUD, bảng điểm), `shared/ringToss.ts` (lực, điểm rơi, trúng / trượt, làn, seed; có test), `server/ringToss.ts` (bảng điểm), các message `tossStart` / `toss` / `tossStop` trong `server/MarketRoom.ts`.
+
 ### Sân khấu cuối chợ
 
 Sân khấu lớn trong `stageZone`, quay mặt về phía cổng (`client/src/stage.ts`, bố cục `shared/stage.ts`):

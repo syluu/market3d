@@ -1,0 +1,93 @@
+/* Lều Tarot (tarotReading.ts): bảng xem bài một bên màn hình, lá bài vẽ bằng CSS. */
+.tarot-root {
+  position: fixed; right: 16px; top: 64px; z-index: 9; width: min(430px, calc(100vw - 24px)); max-height: calc(100dvh - 84px);
+  display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 12px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+  border-radius: 18px; color: #f6efff; font-family: "Be Vietnam Pro", system-ui, sans-serif;
+  background: radial-gradient(120% 70% at 50% 0%, rgba(120, 70, 190, 0.96), rgba(38, 20, 68, 0.97) 70%);
+  border: 1px solid rgba(242, 193, 78, 0.45); box-shadow: 0 16px 44px rgba(10, 0, 30, 0.45);
+  animation: tr-in 0.22s ease-out;
+}
+@keyframes tr-in { from { opacity: 0; transform: translateY(10px); } }
+.tr-head { display: flex; align-items: center; justify-content: space-between; }
+.tr-head h2 { margin: 0; font-size: 18px; color: #ffd98a; letter-spacing: 0.02em; }
+.tr-x { border: 0; background: rgba(255, 255, 255, 0.1); color: #fff; width: 32px; height: 32px; border-radius: 50%; font-size: 20px; line-height: 1; cursor: pointer; }
+.tr-x:hover { background: rgba(255, 255, 255, 0.2); }
+.tr-teller { display: flex; gap: 10px; align-items: flex-start; }
+.tr-face { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-size: 22px; background: rgba(255, 217, 138, 0.16); border: 1px solid rgba(255, 217, 138, 0.4); }
+.tr-say { margin: 0; padding: 9px 12px; border-radius: 4px 14px 14px 14px; background: rgba(255, 255, 255, 0.1); font-size: 14px; line-height: 1.45; }
+.tr-topics { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tr-chip, .tr-btn {
+  border: 1px solid rgba(255, 217, 138, 0.45); background: rgba(255, 255, 255, 0.08); color: #fff; padding: 11px 10px; border-radius: 12px;
+  font: 600 14px "Be Vietnam Pro", system-ui, sans-serif; cursor: pointer; transition: background 0.15s, transform 0.15s;
+}
+.tr-chip:hover, .tr-btn:hover, .tr-chip:focus-visible { background: rgba(255, 217, 138, 0.18); transform: translateY(-1px); outline: none; }
+.tr-btn.primary { background: linear-gradient(#f2c14e, #d99a1f); color: #3a1f00; border-color: transparent; }
+.tr-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tr-foot { margin: 0; text-align: center; font-size: 12px; color: rgba(246, 239, 255, 0.6); }
+
+/* Lá bài: mặt sau tím hoạ tiết sao, mặt trước màu theo lá; .up = đã lật. */
+.tc { --w: 64px; width: var(--w); aspect-ratio: 5 / 8; perspective: 600px; flex: none; }
+.tc-in { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform 0.6s cubic-bezier(.3, .7, .3, 1); }
+.tc.up .tc-in { transform: rotateY(180deg); }
+.tc-back, .tc-front { position: absolute; inset: 0; border-radius: 7px; backface-visibility: hidden; -webkit-backface-visibility: hidden; border: 2px solid #f2c14e; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35); }
+.tc-back {
+  background:
+    radial-gradient(circle at 50% 50%, #f2c14e 0 9%, transparent 10%),
+    radial-gradient(circle at 50% 50%, transparent 0 22%, rgba(242, 193, 78, 0.6) 23% 25%, transparent 26%),
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.07) 0 4px, transparent 4px 9px),
+    linear-gradient(160deg, #5b2a86, #2a1050);
+}
+.tc-front {
+  transform: rotateY(180deg); display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 6% 4%;
+  background: radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.55), transparent 55%), linear-gradient(170deg, var(--c1, #fff), var(--c2, #ccc));
+  color: #2a1640; text-align: center; overflow: hidden;
+}
+.tc-num { font: 700 calc(var(--w) * 0.15) Georgia, "Times New Roman", serif; letter-spacing: 0.05em; }
+.tc-glyph { font-size: calc(var(--w) * 0.46); line-height: 1; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.25)); }
+.tc-name { font-weight: 700; font-size: calc(var(--w) * 0.135); line-height: 1.15; }
+
+/* Xào bài: ba lá chồng lên nhau, lắc qua lại. */
+.tr-stack { position: relative; height: 112px; display: flex; justify-content: center; }
+.tr-stack .tc { --w: 64px; position: absolute; top: 4px; }
+.tr-stack.go .tc:nth-child(1) { animation: tr-sh 0.42s ease-in-out 3 alternate; }
+.tr-stack.go .tc:nth-child(2) { animation: tr-sh 0.42s ease-in-out 0.14s 3 alternate-reverse; }
+.tr-stack.go .tc:nth-child(3) { animation: tr-sh 0.42s ease-in-out 0.07s 3 alternate; }
+@keyframes tr-sh { 0% { transform: translateX(-38px) rotate(-8deg); } 100% { transform: translateX(38px) rotate(8deg); } }
+
+/* Ba ô Quá khứ / Hiện tại / Tương lai. */
+.tr-slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.tr-slot { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 4px; border-radius: 12px; border: 1px dashed rgba(255, 217, 138, 0.4); min-height: 150px; }
+.tr-slot .tc { --w: 76px; animation: tr-drop 0.3s ease-out; }
+@keyframes tr-drop { from { transform: translateY(-14px) scale(0.9); opacity: 0; } }
+.tr-slot-label { font-size: 12px; font-weight: 700; color: #ffd98a; text-transform: uppercase; letter-spacing: 0.06em; }
+
+/* Quạt bài úp để chọn. */
+.tr-fan { display: flex; justify-content: center; padding: 16px 0 22px; min-height: 104px; }
+.tr-fan .tc.pick {
+  --w: 54px; margin: 0 -14px; cursor: pointer; transform-origin: 50% 160%;
+  transform: rotate(calc(var(--i) * 4deg)) translateY(calc(var(--i) * var(--i) * 0.6px)); transition: transform 0.15s, opacity 0.2s;
+}
+.tr-fan .tc.pick:hover, .tr-fan .tc.pick:focus-visible { transform: rotate(calc(var(--i) * 4deg)) translateY(-12px); outline: none; z-index: 1; }
+.tr-fan .tc.pick.taken { opacity: 0; pointer-events: none; }
+
+.tr-lines { display: flex; flex-direction: column; gap: 8px; }
+.tr-line { padding: 9px 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.08); animation: tr-in 0.3s ease-out; }
+.tr-line b { color: #ffd98a; font-size: 14px; }
+.tr-key { display: block; font-size: 12px; color: rgba(246, 239, 255, 0.65); margin-top: 1px; }
+.tr-line p { margin: 4px 0 0; font-size: 14px; line-height: 1.45; }
+.tr-advice { margin: 0; text-align: center; font-size: 15px; font-style: italic; color: #ffe7a8; animation: tr-in 0.3s ease-out; }
+
+/* Nút "Xem bói Tarot (E)" cùng chỗ nút Ngồi / Thắp hương. */
+.tarot-btn { background: linear-gradient(#8b55d6, #5b2a86); }
+body.tarot-on .seat-btn, body.tarot-on .joystick, body.tarot-on .qb, body.tarot-on .hint, body.tarot-on .right-col { display: none !important; }
+
+@media (max-width: 640px), (max-height: 520px) {
+  .tarot-root { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 64dvh; border-radius: 16px; padding: 12px; }
+  .tr-slot { min-height: 128px; }
+  .tr-slot .tc { --w: 64px; }
+  .tr-fan .tc.pick { --w: 44px; margin: 0 -13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tc-in, .tarot-root, .tr-line, .tr-slot .tc { transition: none; animation: none; }
+  .tr-stack.go .tc { animation: none !important; }
+}

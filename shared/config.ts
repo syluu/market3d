@@ -121,6 +121,15 @@ export const DONATION_NOOK: Bounds = { minX: ENTRANCE_PATH.maxX, maxX: 6.45, min
 /** Vùng đi mặc định (MIN_ROWS hàng). Server/client dùng boundsForRows(catalog.rows) khi đã có catalog. */
 export const BOUNDS: Bounds = boundsForRows(MIN_ROWS);
 
+/**
+ * Lều xem bói Tarot (client/src/tarotTent.ts): bên phải đầu chợ, giữa gian ném vòng (z ≈ −9) và sạp hàng 1 (z = 0),
+ * cửa lều quay ra lối đi (−x). TAROT_SPOT: chỗ khách đứng trước bàn (hướng +x, nhìn vào lều); TAROT_NOOK: phần trước
+ * cửa lều nối với lối đi chợ (x ≤ BOUNDS.maxX) để bước vào được.
+ */
+export const TAROT_TENT = { x: 9.0, z: -5.0 };
+export const TAROT_SPOT = { x: 7.0, z: TAROT_TENT.z, yaw: Math.PI / 2 };
+export const TAROT_NOOK: Bounds = { minX: BOUNDS.maxX, maxX: 7.3, minZ: TAROT_TENT.z - 0.9, maxZ: TAROT_TENT.z + 0.9 };
+
 // ---- Trang phục / ngoại hình ----
 // Mọi lựa chọn là CHỈ SỐ vào bảng dưới đây → mỗi trường chỉ 1 byte trên mạng,
 // và server chỉ cần kiểm tra chỉ số có nằm trong khoảng hay không.

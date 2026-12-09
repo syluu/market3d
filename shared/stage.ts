@@ -1,4 +1,4 @@
-import { ALTAR_NOOK, DONATION_NOOK, ENTRANCE_PATH, boundsForRows, clamp, marketEndZ, type Bounds } from "./config.ts";
+import { ALTAR_NOOK, DONATION_NOOK, ENTRANCE_PATH, TAROT_NOOK, boundsForRows, clamp, marketEndZ, type Bounds } from "./config.ts";
 
 /**
  * Sân khấu lớn ở cuối chợ (trong stageZone, quay mặt về phía cổng = z âm). Hàm thuần dùng chung cho server
@@ -59,7 +59,7 @@ export function donationStageSpot(rows: number): { x: number; z: number; yaw: nu
   return { x: STAGE_PLAZA_HALF_W + 0.95, z: L.frontZ - 1.6, yaw: Math.atan2(-1, -0.55) };
 }
 
-/** Các hình chữ nhật đi được, theo thứ tự: lối đi chợ, sân trước, dải trái, dải phải, bậc, sàn, lối qua cổng, chỗ trước bàn thờ, chỗ trước hòm công đức. */
+/** Các hình chữ nhật đi được, theo thứ tự: lối đi chợ, sân trước, dải trái, dải phải, bậc, sàn, lối qua cổng, chỗ trước bàn thờ, chỗ trước hòm công đức, trước lều Tarot. */
 export function walkRects(rows: number): Bounds[] {
   const L = stageLayout(rows);
   const P = STAGE_PLAZA_HALF_W, S = STAGE_STEPS_HALF_W, G = STAGE_RAIL_GAP;
@@ -70,10 +70,11 @@ export function walkRects(rows: number): Bounds[] {
     { minX: S + G, maxX: P, minZ: L.stepsZ, maxZ: L.frontZ - G },
     { minX: -S, maxX: S, minZ: L.stepsZ, maxZ: L.frontZ },
     { minX: -STAGE_DECK_HALF_W + DECK_MARGIN, maxX: STAGE_DECK_HALF_W - DECK_MARGIN, minZ: L.frontZ, maxZ: L.screenZ - DECK_MARGIN },
-    // Đầu chợ: lối qua cổng ra ngoài, chỗ đứng / quỳ trước bàn thờ Thần Tài, chỗ đứng trước hòm công đức.
+    // Đầu chợ: lối qua cổng ra ngoài, chỗ đứng / quỳ trước bàn thờ Thần Tài, chỗ đứng trước hòm công đức, trước lều Tarot.
     ENTRANCE_PATH,
     ALTAR_NOOK,
     DONATION_NOOK,
+    TAROT_NOOK,
   ];
 }
 

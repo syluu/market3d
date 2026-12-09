@@ -60,6 +60,7 @@ import { ORDERS_REFRESH, type OrderNoticeMsg } from "../../shared/notify.ts";
 import { staffApi } from "./orders/api.ts";
 import { SIT_RANGE, counterFrontMid, seatYawForX } from "../../shared/seat.ts";
 import { SellerSeats, seatPlan, sellerLabel } from "./sellerSeats.ts";
+import { createTarotTent } from "./tarotTent.ts";
 import { cartCount, clearCart, onCartChange, setOrderGate } from "./cart.ts";
 import { buyButton } from "./buyButton.ts";
 import { openCheckout } from "./checkout.ts";
@@ -358,6 +359,18 @@ const reactions = new ReactionFloats(scene);
 /** 😂 bay lên cùng động tác "Cười". */
 const LAUGH_REACTION = 2;
 const sellerSeats = new SellerSeats(avatars);
+/** Lều xem bói Tarot ở đầu chợ (tarotTent.ts): thầy Tarot ngồi trong lều, đứng trước bàn thì mở bảng xem bài. */
+const tarot = createTarotTent({
+  scene, camera, avatars,
+  pos: () => (me ? my : null),
+  canPlay: () => !!me && !!room && !sitting && !customizing && !selfie && !uiLocked() && me.pose !== POSE_INCENSE && !incensePending,
+  walkTo: (x, z) => { approach = null; arrivedAt = null; moveTarget = { x, z }; return moveTarget; },
+  arrived: () => arrivedAt,
+  target: () => moveTarget,
+  clearArrived: () => { arrivedAt = null; },
+  face: (yaw) => { if (me) me.yaw = yaw; },
+  setCamYaw: (yaw) => { camYaw = yaw; },
+});
 applyQuality();
 /** Chi tiết sạp cho popup: tải khi bấm lần đầu, giữ theo version của sạp trong catalog. */
 const stallCache = new StallDetailCache((id) => api<StallDetail>(`/api/stalls/${id}`, { auth: false }));
@@ -1906,6 +1919,8 @@ const perf = { fps: 0, frameP95: 0, drawCalls: 0, triangles: 0, ping: NaN, playe
   get presence() { return room ? Object.fromEntries(room.state.presence.entries()) : {}; },
   /** Người ngồi tĩnh / bảng đang dạo: { id sạp: "doll" | "doll-away" | "sign" } */
   get seats() { return sellerSeats.summary(); },
+  /** Lều xem bói Tarot (tarotTent.ts). */
+  get tarot() { return tarot; },
   get seatButton() { return seatBtnState; },
   /** Thắp hương: tư thế của mình (client / server), còn đang đi tới chỗ quỳ không. */
   get incense() { return { pose: me?.pose, server: room?.state.players?.get(myKey)?.pose, pending: !!incensePending, btn: incenseBtnShown }; },
@@ -2156,6 +2171,9 @@ function frame(now: number) {
     });
   }
   people.push(...sellerSeats.labelEntries(my.x, my.z));
+  tarot.update(dt);
+  const tarotLabel = tarot.label();
+  if (tarotLabel) people.push(tarotLabel);
   // Nhãn trong sạp (người ngồi, bảng "đang dạo") vẽ đè lên mọi thứ và luôn hiện: hạ xuống dưới biển tên,
   // hoặc nâng lên trên biển, để không che tên sạp (seatedLabelY).
   seatedY.clear();

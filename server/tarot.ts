@@ -7,15 +7,14 @@ import { handle } from "./api/handle.ts";
 import type { FetchFn } from "./notify/chat.ts";
 import { ValidationError } from "./validate.ts";
 import {
-  TAROT_AI_DAILY, TAROT_AI_DAILY_ALL, TAROT_MODEL_RE, parseTarotReply, parseTarotRequest, tarotPrompt,
-  type TarotAiReply, type TarotAiRequest,
+  TAROT_MODEL_RE, parseTarotReply, parseTarotRequest, tarotPrompt,
+  type TarotAiLimit, type TarotAiReply, type TarotAiRequest, type TarotQuotaView,
 } from "../shared/tarotAi.ts";
-import { vnDayStart } from "../shared/events.ts";
 
 /**
  * Thầy Tarot AI (shared/tarotAi.ts): POST /api/tarot/reading → gọi OpenRouter, trả lời giải 3 lá theo câu hỏi của khách.
  * Khóa OPENROUTER_API_KEY chỉ nằm ở server. Tắt trong Cài đặt / chưa có khóa / hết lượt / model lỗi → lỗi, client dùng
- * lời giải cố định. Đếm lượt trong RAM theo ngày giờ Việt Nam (server khởi động lại thì đếm lại).
+ * lời giải cố định. Lượt mỗi người / cả chợ một ngày (giờ Việt Nam) theo Cài đặt (tarotAiLimit), đếm trong bảng tarot_ai_usage.
  */
 
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
@@ -72,35 +71,44 @@ export async function aiReading(req: TarotAiRequest, o: { apiKey: string; model:
   return reply;
 }
 
-/** Đếm lượt AI mỗi người / cả chợ trong ngày (giờ Việt Nam). */
-export class TarotQuota {
-  private day = 0;
-  private perUser = new Map<string, number>();
-  private all = 0;
+/** Ngày theo giờ Việt Nam, dạng "YYYY-MM-DD" (cột date của tarot_ai_usage). */
+export function vnDay(t: number): string {
+  return new Date(t + 7 * 3_600_000).toISOString().slice(0, 10);
+}
 
-  constructor(private perUserMax = TAROT_AI_DAILY, private allMax = TAROT_AI_DAILY_ALL, private now: () => number = Date.now) {}
+export type TurnResult = { ok: true; day: string; left: number } | { ok: false; error: string };
 
-  private roll() {
-    const d = vnDayStart(this.now());
-    if (d !== this.day) { this.day = d; this.perUser.clear(); this.all = 0; }
-  }
-  /** Giữ một lượt; null = được, chuỗi = lý do hết lượt. */
-  take(user: string): string | null {
-    this.roll();
-    if (this.all >= this.allMax) return "Hôm nay thầy AI đã xem cho quá nhiều người, mai bạn quay lại nhé";
-    const n = this.perUser.get(user) ?? 0;
-    if (n >= this.perUserMax) return `Mỗi ngày thầy AI xem cho mỗi người ${this.perUserMax} lượt, mai bạn quay lại nhé`;
-    this.perUser.set(user, n + 1);
-    this.all++;
-    return null;
-  }
-  /** Trả lại lượt khi gọi model lỗi (khách không mất lượt). */
-  refund(user: string) {
-    this.roll();
-    const n = this.perUser.get(user) ?? 0;
-    if (n > 0) { this.perUser.set(user, n - 1); this.all--; }
-  }
-  get usedToday() { this.roll(); return this.all; }
+/**
+ * Giữ một lượt AI cho khách (bảng tarot_ai_usage): còn lượt của mình và cả chợ chưa chạm trần thì n + 1.
+ * Khóa chung trong transaction để hai người bấm cùng lúc không vượt trần cả chợ.
+ */
+export async function takeTarotTurn(sql: Sql, uid: string, limit: TarotAiLimit, now = Date.now()): Promise<TurnResult> {
+  const day = vnDay(now);
+  return sql.begin(async (tx) => {
+    await tx`select pg_advisory_xact_lock(hashtext('tarot_ai_usage'))`;
+    const [{ total }] = await tx<{ total: number }[]>`select coalesce(sum(n), 0)::int as total from tarot_ai_usage where day = ${day}`;
+    if (total >= limit.perDay) return { ok: false, error: "Hôm nay thầy AI đã xem cho quá nhiều người, mai bạn quay lại nhé" } as const;
+    const rows = await tx<{ n: number }[]>`
+      insert into tarot_ai_usage (day, user_id, n) values (${day}, ${uid}, 1)
+      on conflict (day, user_id) do update set n = tarot_ai_usage.n + 1 where tarot_ai_usage.n < ${limit.perUser}
+      returning n`;
+    if (!rows.length) return { ok: false, error: `Hôm nay bạn đã dùng hết ${limit.perUser} lượt hỏi thầy AI, mai quay lại nhé` } as const;
+    return { ok: true, day, left: Math.max(0, limit.perUser - rows[0].n) } as const;
+  });
+}
+
+/** Trả lại lượt khi gọi model lỗi (khách không mất lượt). */
+export async function refundTarotTurn(sql: Sql, uid: string, day: string): Promise<void> {
+  await sql`update tarot_ai_usage set n = n - 1 where day = ${day} and user_id = ${uid} and n > 0`;
+}
+
+/** Hôm nay: cả chợ đã dùng bao nhiêu lượt, người này đã dùng bao nhiêu. */
+export async function tarotUsage(sql: Sql, uid: string | null, now = Date.now()): Promise<{ total: number; mine: number }> {
+  const day = vnDay(now);
+  const [r] = await sql<{ total: number; mine: number }[]>`
+    select coalesce(sum(n), 0)::int as total, coalesce(sum(n) filter (where user_id = ${uid}), 0)::int as mine
+    from tarot_ai_usage where day = ${day}`;
+  return r;
 }
 
 export interface TarotDeps {
@@ -109,7 +117,8 @@ export interface TarotDeps {
   /** OPENROUTER_API_KEY ("" = chưa cài → AI tắt). */
   apiKey: string;
   fetch?: FetchFn;
-  quota?: TarotQuota;
+  /** Giờ hiện tại (test đổi ngày). */
+  now?: () => number;
   /** Mặc định 4 lượt / phút mỗi người. */
   perMinute?: RateLimiter;
 }
@@ -117,7 +126,7 @@ export interface TarotDeps {
 const userOf = (req: Request) => (req as AuthedRequest).user;
 
 export function tarotApiRoutes(app: Application, d: TarotDeps) {
-  const quota = d.quota ?? new TarotQuota();
+  const now = d.now ?? Date.now;
   const json = express.json({ limit: "2kb" });
 
   app.post("/api/tarot/reading", d.auth.required, json, rateLimit(d.perMinute ?? new RateLimiter(4)), handle(async (req, res) => {
@@ -126,24 +135,34 @@ export function tarotApiRoutes(app: Application, d: TarotDeps) {
     const p = parseTarotRequest(req.body);
     if (!p.ok) throw new ValidationError(p.error);
     const uid = userOf(req).id;
-    const denied = quota.take(uid);
-    if (denied) { res.status(429).json({ error: denied }); return; }
+    const turn = await takeTarotTurn(d.sql, uid, s.tarotAiLimit, now());
+    if (!turn.ok) { res.status(429).json({ error: turn.error }); return; }
     const t0 = Date.now();
     try {
-      res.json(await aiReading(p.value, { apiKey: d.apiKey, model: s.tarotAiModel, fetch: d.fetch }));
-      console.log(`[tarot] AI ${s.tarotAiModel} ${Date.now() - t0}ms (hôm nay ${quota.usedToday} lượt)`);
+      const reply = await aiReading(p.value, { apiKey: d.apiKey, model: s.tarotAiModel, fetch: d.fetch });
+      res.json({ ...reply, left: turn.left });
+      console.log(`[tarot] AI ${s.tarotAiModel} ${Date.now() - t0}ms (khách còn ${turn.left} lượt hôm nay)`);
     } catch (e) {
-      quota.refund(uid);
+      await refundTarotTurn(d.sql, uid, turn.day);
       if (!(e instanceof AiError)) throw e;
       console.warn(`[tarot] AI ${s.tarotAiModel} lỗi sau ${Date.now() - t0}ms: ${e.message}`);
       res.status(502).json({ error: "Thầy AI đang bận" });
     }
   }));
 
+  // Khách: hôm nay còn bao nhiêu lượt hỏi thầy AI (bảng xem bài hiện số lượt, hết thì bỏ bước gõ câu hỏi).
+  app.get("/api/tarot/quota", d.auth.required, handle(async (req, res) => {
+    const s = await loadSettings(d.sql);
+    const { total, mine } = await tarotUsage(d.sql, userOf(req).id, now());
+    const left = total >= s.tarotAiLimit.perDay ? 0 : Math.max(0, s.tarotAiLimit.perUser - mine);
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ left, perUser: s.tarotAiLimit.perUser } satisfies TarotQuotaView);
+  }));
+
   // Trang admin: đã có khóa chưa, hôm nay dùng bao nhiêu lượt; thử một lượt với model đang chọn trong ô (chưa cần lưu).
   const admin = [d.auth.required, requireRole("admin"), json] as const;
   app.get("/api/admin/tarot", ...admin, handle(async (_req, res) => {
-    res.json({ keySet: !!d.apiKey, usedToday: quota.usedToday, perUser: TAROT_AI_DAILY, all: TAROT_AI_DAILY_ALL });
+    res.json({ keySet: !!d.apiKey, usedToday: (await tarotUsage(d.sql, null, now())).total });
   }));
   app.post("/api/admin/tarot/test", ...admin, rateLimit(new RateLimiter(6)), handle(async (req, res) => {
     if (!d.apiKey) throw new ValidationError("Server chưa có OPENROUTER_API_KEY");

@@ -11,7 +11,7 @@ import { BANKS, bankName, type PaymentInfo } from "../../../shared/orders.ts";
 import { CHAIN_GAP_SEC, RESULT_SEC } from "../../../shared/auction.ts";
 import { WebhookCard } from "../orders/webhookCard.ts";
 import { fetchSettings, saveSettings, type SettingVersions } from "./settingsApi.ts";
-import { TAROT_AI_MODELS, TAROT_MODEL_RE, type TarotAiReply } from "../../../shared/tarotAi.ts";
+import { TAROT_AI_MODELS, TAROT_LIMIT_PER_DAY, TAROT_LIMIT_PER_USER, TAROT_MODEL_RE, type TarotAiLimit, type TarotAiReply } from "../../../shared/tarotAi.ts";
 
 /**
  * Đọc / lưu riêng một khóa cài đặt, giữ phiên bản đã đọc: lưu gửi kèm phiên bản → người khác vừa sửa khóa này thì
@@ -415,7 +415,7 @@ function LookCard() {
     </form>`;
 }
 
-interface TarotStatus { keySet: boolean; usedToday: number; perUser: number; all: number }
+interface TarotStatus { keySet: boolean; usedToday: number }
 type TarotTest = { ok: true; ms: number; question: string; reply: TarotAiReply } | { ok: false; ms: number; error: string };
 
 /**
@@ -423,7 +423,7 @@ type TarotTest = { ok: true; ms: number; question: string; reply: TarotAiReply }
  * hết lượt) thì lời giải cố định như trước. Khóa OPENROUTER_API_KEY đặt trên server, không nhập ở đây.
  */
 function TarotAiCard() {
-  const [form, setForm] = useState<{ tarotAi: boolean; tarotAiModel: string } | null>(null);
+  const [form, setForm] = useState<{ tarotAi: boolean; tarotAiModel: string; tarotAiLimit: TarotAiLimit } | null>(null);
   const [st, setSt] = useState<TarotStatus | null>(null);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -432,7 +432,7 @@ function TarotAiCard() {
   const loadStatus = () => api<TarotStatus>("/api/admin/tarot").then(setSt, () => {});
   useEffect(() => {
     fetchSettings().then(
-      (r) => { ver.current = r.versions; setForm({ tarotAi: r.settings.tarotAi, tarotAiModel: r.settings.tarotAiModel }); },
+      (r) => { ver.current = r.versions; setForm({ tarotAi: r.settings.tarotAi, tarotAiModel: r.settings.tarotAiModel, tarotAiLimit: r.settings.tarotAiLimit }); },
       (e) => setMsg({ text: errMsg(e), ok: false }),
     );
     void loadStatus();
@@ -440,13 +440,18 @@ function TarotAiCard() {
   if (!form) return html`<div class="card"><h3>Thầy Tarot AI</h3><p class=${msg ? "err" : "muted"}>${msg?.text ?? "Đang tải…"}</p></div>`;
 
   const modelOk = TAROT_MODEL_RE.test(form.tarotAiModel.trim());
+  const lim = form.tarotAiLimit;
+  const inRange = (v: number, r: { min: number; max: number }) => Number.isInteger(v) && v >= r.min && v <= r.max;
+  const limitOk = inRange(lim.perUser, TAROT_LIMIT_PER_USER) && inRange(lim.perDay, TAROT_LIMIT_PER_DAY);
+  const setLimit = (p: Partial<TarotAiLimit>) => { setForm((f) => f && { ...f, tarotAiLimit: { ...f.tarotAiLimit, ...p } }); setMsg(null); };
+  const num = (e: Event) => { const v = (e.currentTarget as HTMLInputElement).value.trim(); return v === "" ? NaN : Number(v); };
   const save = async (e: Event) => {
     e.preventDefault();
     setBusy(true);
     try {
-      const r = await saveSettings({ tarotAi: form.tarotAi, tarotAiModel: form.tarotAiModel.trim() }, ver.current);
+      const r = await saveSettings({ tarotAi: form.tarotAi, tarotAiModel: form.tarotAiModel.trim(), tarotAiLimit: form.tarotAiLimit }, ver.current);
       ver.current = r.versions;
-      setForm({ tarotAi: r.settings.tarotAi, tarotAiModel: r.settings.tarotAiModel });
+      setForm({ tarotAi: r.settings.tarotAi, tarotAiModel: r.settings.tarotAiModel, tarotAiLimit: r.settings.tarotAiLimit });
       setMsg({ text: "Đã lưu lúc " + new Date().toLocaleTimeString("vi-VN") + " — người trong chợ thấy sau khoảng 1 giây", ok: true });
     } catch (err) { setMsg({ text: errMsg(err), ok: false }); }
     setBusy(false);
@@ -462,8 +467,7 @@ function TarotAiCard() {
     <form class="card" onSubmit=${save}>
       <h3>Thầy Tarot AI</h3>
       ${st && (st.keySet
-        ? html`<p class="ok"><small>✓ Server đã có khóa OpenRouter. Hôm nay đã xem ${st.usedToday} lượt bằng AI
-            (mỗi người tối đa ${st.perUser} lượt / ngày, cả chợ ${st.all}).</small></p>`
+        ? html`<p class="ok"><small>✓ Server đã có khóa OpenRouter. Hôm nay cả chợ đã xem ${st.usedToday} lượt bằng AI.</small></p>`
         : html`<p class="err"><small>Server chưa có khóa OpenRouter: đặt biến môi trường <code>OPENROUTER_API_KEY</code> rồi khởi động lại server.
             Chưa có khóa thì lều Tarot vẫn dùng lời giải cố định dù bật ô dưới đây.</small></p>`)}
       <label class="check">
@@ -473,6 +477,21 @@ function TarotAiCard() {
       </label>
       <p class="muted"><small>Bật: chọn chủ đề xong khách được gõ câu hỏi (không bắt buộc), lật 3 lá xong thầy AI giải bài theo câu hỏi đó.
         Tắt, AI lỗi hoặc khách hết lượt trong ngày: dùng lời giải cố định như trước.</small></p>
+      <div class="row">
+        <label>Lượt mỗi người / ngày
+          <input type="number" min=${TAROT_LIMIT_PER_USER.min} max=${TAROT_LIMIT_PER_USER.max} step="1"
+            value=${Number.isNaN(lim.perUser) ? "" : lim.perUser} onInput=${(e: Event) => setLimit({ perUser: num(e) })} />
+        </label>
+        <label>Lượt cả chợ / ngày
+          <input type="number" min=${TAROT_LIMIT_PER_DAY.min} max=${TAROT_LIMIT_PER_DAY.max} step="1"
+            value=${Number.isNaN(lim.perDay) ? "" : lim.perDay} onInput=${(e: Event) => setLimit({ perDay: num(e) })} />
+        </label>
+      </div>
+      ${!limitOk && html`<p class="err"><small>Lượt mỗi người: số nguyên ${TAROT_LIMIT_PER_USER.min}–${TAROT_LIMIT_PER_USER.max}.
+        Lượt cả chợ: số nguyên ${TAROT_LIMIT_PER_DAY.min}–${TAROT_LIMIT_PER_DAY.max.toLocaleString("vi-VN")}.</small></p>`}
+      <p class="muted"><small>Tính theo ngày giờ Việt Nam, sang ngày mới thì đếm lại. Hết lượt khách vẫn xem bói được, thầy giải theo sách
+        (lời giải cố định). Khách thấy số lượt còn lại khi gõ câu hỏi.
+        ${limitOk && ` Lượt cả chợ là trần chi phí: ${lim.perDay.toLocaleString("vi-VN")} lượt với model mặc định tối đa khoảng ${(lim.perDay * 0.0005).toLocaleString("vi-VN", { maximumFractionDigits: 2 })} USD một ngày.`}</small></p>
       <label>Model (OpenRouter)
         <input list="tarot-models" value=${form.tarotAiModel} maxlength="100" spellcheck=${false}
           onInput=${(e: Event) => { const v = val(e); setForm((f) => f && { ...f, tarotAiModel: v }); setMsg(null); }} />
@@ -482,7 +501,7 @@ function TarotAiCard() {
       <p class="muted"><small>Mặc định anthropic/claude-haiku-5.5: nhanh, viết tiếng Việt tốt, khoảng 0,0005 USD một lượt xem.
         Tên model xem ở openrouter.ai/models. Bấm "Thử" để kiểm tra model trước khi lưu.</small></p>
       <div class="row">
-        <button class="primary" disabled=${busy || !modelOk}>Lưu</button>
+        <button class="primary" disabled=${busy || !modelOk || !limitOk}>Lưu</button>
         <button type="button" disabled=${test === "running" || !modelOk || !st?.keySet} onClick=${runTest}>
           ${test === "running" ? "Đang thử…" : "Thử một lượt"}</button>
       </div>

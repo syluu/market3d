@@ -21,10 +21,26 @@ export const TAROT_AI_MODELS = [
   "anthropic/claude-haiku-5.5", "anthropic/claude-sonnet-5.5", "google/gemini-3.1-flash-lite", "google/gemini-3.7-flash",
   "deepseek/deepseek-v4-flash",
 ] as const;
-/** Mỗi người tối đa chừng này lượt AI một ngày (giờ Việt Nam); quá thì dùng lời giải cố định. */
-export const TAROT_AI_DAILY = 10;
-/** Trần cả chợ một ngày, để chi phí không vượt dự tính dù có người lạm dụng nhiều tài khoản. */
-export const TAROT_AI_DAILY_ALL = 2000;
+/**
+ * Giới hạn lượt xem bằng AI mỗi ngày (giờ Việt Nam), admin chỉnh trong Cài đặt → Thầy Tarot AI. Hết lượt thì khách vẫn
+ * xem được, thầy giải theo lời giải cố định.
+ */
+export interface TarotAiLimit {
+  /** Mỗi người tối đa chừng này lượt một ngày. */
+  perUser: number;
+  /** Cả chợ tối đa chừng này lượt một ngày (trần chi phí, dù có người dùng nhiều tài khoản). */
+  perDay: number;
+}
+export const TAROT_LIMIT_PER_USER = { min: 1, max: 100 } as const;
+export const TAROT_LIMIT_PER_DAY = { min: 1, max: 100_000 } as const;
+export const DEFAULT_TAROT_AI_LIMIT: TarotAiLimit = { perUser: 10, perDay: 2000 };
+
+/** Trạng thái lượt của khách (GET /api/tarot/quota, kèm trong lời giải). */
+export interface TarotQuotaView {
+  /** Còn bao nhiêu lượt AI hôm nay (0 = hết, thầy giải theo sách). */
+  left: number;
+  perUser: number;
+}
 
 export interface TarotAiRequest {
   topic: TopicId;
@@ -123,6 +139,18 @@ export function parseTarotReply(text: string): TarotAiReply | null {
   const advice = field("advice", TAROT_ADVICE_MAX).replace(/^["“”]+|["“”]+$/g, "");
   if (lines.some((l) => !l) || !advice) return null;
   return { lines, advice };
+}
+
+export function parseTarotLimit(v: unknown): Result<TarotAiLimit> {
+  const o = v && typeof v === "object" ? (v as Record<string, unknown>) : null;
+  const int = (x: unknown, r: { min: number; max: number }) => typeof x === "number" && Number.isInteger(x) && x >= r.min && x <= r.max;
+  if (!o || !int(o.perUser, TAROT_LIMIT_PER_USER)) {
+    return { ok: false, error: `Số lượt mỗi người một ngày phải là số nguyên ${TAROT_LIMIT_PER_USER.min}–${TAROT_LIMIT_PER_USER.max}` };
+  }
+  if (!int(o.perDay, TAROT_LIMIT_PER_DAY)) {
+    return { ok: false, error: `Số lượt cả chợ một ngày phải là số nguyên ${TAROT_LIMIT_PER_DAY.min}–${TAROT_LIMIT_PER_DAY.max.toLocaleString("vi-VN")}` };
+  }
+  return { ok: true, value: { perUser: o.perUser as number, perDay: o.perDay as number } };
 }
 
 /** Tên model OpenRouter: "nhà/tên" (có thể có ~ đầu, :biến thể cuối). */

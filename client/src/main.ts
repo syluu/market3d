@@ -61,7 +61,7 @@ import { staffApi } from "./orders/api.ts";
 import { SIT_RANGE, counterFrontMid, seatYawForX } from "../../shared/seat.ts";
 import { SellerSeats, seatPlan, sellerLabel } from "./sellerSeats.ts";
 import { createTarotTent } from "./tarotTent.ts";
-import type { TarotAiReply } from "../../shared/tarotAi.ts";
+import type { TarotAiReply, TarotQuotaView } from "../../shared/tarotAi.ts";
 import { cartCount, clearCart, onCartChange, setOrderGate } from "./cart.ts";
 import { buyButton } from "./buyButton.ts";
 import { openCheckout } from "./checkout.ts";
@@ -365,7 +365,8 @@ const tarot = createTarotTent({
   scene, camera, avatars,
   ai: {
     enabled: () => catalog.settings.tarotAi,
-    read: (req, signal) => api<TarotAiReply>("/api/tarot/reading", { method: "POST", body: JSON.stringify(req), signal }),
+    read: (req, signal) => api<TarotAiReply & { left: number }>("/api/tarot/reading", { method: "POST", body: JSON.stringify(req), signal }),
+    quota: () => api<TarotQuotaView>("/api/tarot/quota"),
   },
   pos: () => (me ? my : null),
   canPlay: () => !!me && !!room && !sitting && !customizing && !selfie && !uiLocked() && me.pose !== POSE_INCENSE && !incensePending,

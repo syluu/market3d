@@ -18,7 +18,7 @@ import { BANKS, type PaymentInfo } from "./orders.ts";
 import { CHAIN_GAP_SEC, RESULT_SEC } from "./auction.ts";
 import { parseChatWebhook } from "./notify.ts";
 import { parseEvents, type MarketEvent } from "./events.ts";
-import { TAROT_AI_DEFAULT_MODEL, TAROT_MODEL_RE } from "./tarotAi.ts";
+import { DEFAULT_TAROT_AI_LIMIT, TAROT_AI_DEFAULT_MODEL, TAROT_MODEL_RE, parseTarotLimit, type TarotAiLimit } from "./tarotAi.ts";
 
 export type { StageTrack } from "./stageAudio.ts";
 
@@ -255,6 +255,8 @@ export interface MarketSettings {
   tarotAi: boolean;
   /** Model OpenRouter cho thầy Tarot AI. Chỉ admin thấy. */
   tarotAiModel: string;
+  /** Lượt xem bằng AI mỗi người / cả chợ một ngày. Chỉ admin thấy (khách xem số lượt còn lại qua /api/tarot/quota). */
+  tarotAiLimit: TarotAiLimit;
   /** Đấu giá: tài khoản công ty nhận tiền (null = chưa cài). Chỉ admin và người thắng thấy. */
   auctionPayment: PaymentInfo | null;
   /** Đấu giá: món chốt xong thì món kế tiếp tự mở sau gapSec giây (không chờ giờ hẹn). */
@@ -292,14 +294,14 @@ export const DEFAULT_SETTINGS: MarketSettings = {
   gateTheme: "default", gateTitle: "CHỢ 3D",
   stageSlides: [], stageSlideSeconds: STAGE_SLIDE_SECONDS.default, stageMusic: DEFAULT_STAGE_MUSIC, stageVideo: false, stageLights: true, stageTracks: [],
   avatarStyle: "chibi", effects: DEFAULT_EFFECTS, showPerf: true, nameTagBox: true, donation: DEFAULT_DONATION, announcements: DEFAULT_ANNOUNCEMENTS,
-  streetBanners: DEFAULT_STREET_BANNERS, events: [], tarotAi: false, tarotAiModel: TAROT_AI_DEFAULT_MODEL,
+  streetBanners: DEFAULT_STREET_BANNERS, events: [], tarotAi: false, tarotAiModel: TAROT_AI_DEFAULT_MODEL, tarotAiLimit: DEFAULT_TAROT_AI_LIMIT,
   auctionPayment: null, auctionChain: DEFAULT_AUCTION_CHAIN, auctionResultSec: RESULT_SEC.default, auctionWebhook: null,
   sellerWebhooks: true, marketWebhook: null, donationWebhook: null,
   collaborators: [], bots: DEFAULT_BOTS,
 };
 
 /** Các cài đặt không công khai (không có trong catalog): thư viện nhạc, cài đặt đấu giá. */
-export type PrivateSettingName = "stageTracks" | "tarotAiModel" | "auctionPayment" | "auctionChain" | "auctionResultSec" | "auctionWebhook" | "sellerWebhooks" | "marketWebhook" | "donationWebhook" | "collaborators" | "bots";
+export type PrivateSettingName = "stageTracks" | "tarotAiModel" | "tarotAiLimit" | "auctionPayment" | "auctionChain" | "auctionResultSec" | "auctionWebhook" | "sellerWebhooks" | "marketWebhook" | "donationWebhook" | "collaborators" | "bots";
 /** Phần gửi cho mọi người (trong catalog): bỏ các cài đặt không công khai. */
 export type PublicSettings = Omit<MarketSettings, PrivateSettingName>;
 
@@ -765,6 +767,7 @@ export const SETTING_FIELDS: { [K in keyof MarketSettings]: FieldDef<K> } = {
   events: { key: "events", public: true, parse: parseEvents },
   tarotAi: { key: "tarot_ai", public: true, parse: parseBool("Thầy Tarot AI") },
   tarotAiModel: { key: "tarot_ai_model", public: false, parse: parseTarotModel },
+  tarotAiLimit: { key: "tarot_ai_limit", public: false, parse: parseTarotLimit },
   auctionPayment: { key: "auction_payment", public: false, parse: parseAuctionPayment },
   auctionChain: { key: "auction_chain", public: false, parse: parseAuctionChain },
   auctionResultSec: { key: "auction_result_sec", public: false, parse: parseAuctionResultSec },

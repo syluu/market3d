@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TAROT_ADVICE_MAX, TAROT_LINE_MAX, TAROT_MODEL_RE, TAROT_QUESTION_MAX, cleanLine, parseTarotReply, parseTarotRequest, tarotPrompt } from "./tarotAi.ts";
+import { TAROT_ADVICE_MAX, TAROT_LINE_MAX, TAROT_MODEL_RE, TAROT_QUESTION_MAX, cleanLine, parseTarotLimit, parseTarotReply, parseTarotRequest, tarotPrompt } from "./tarotAi.ts";
 import { TAROT_DECK } from "./tarotDeck.ts";
 import { DEFAULT_SETTINGS, SETTING_FIELDS, publicSettings } from "./settings.ts";
 
@@ -72,6 +72,13 @@ describe("cài đặt thầy Tarot AI", () => {
     }
     for (const m of ["", "gpt", "a/b c", "https://x.vn/a", "a/" + "x".repeat(120), 5]) expect(SETTING_FIELDS.tarotAiModel.parse(m).ok).toBe(false);
     expect(TAROT_MODEL_RE.test("anthropic/claude-haiku-5.5")).toBe(true);
+  });
+  it("giới hạn lượt: mặc định 10 / người, 2000 / chợ, chỉ admin thấy; kiểm tra số nguyên trong khoảng", () => {
+    expect(DEFAULT_SETTINGS.tarotAiLimit).toEqual({ perUser: 10, perDay: 2000 });
+    expect("tarotAiLimit" in (publicSettings(DEFAULT_SETTINGS) as Record<string, unknown>)).toBe(false);
+    expect(parseTarotLimit({ perUser: 1, perDay: 100_000 })).toEqual({ ok: true, value: { perUser: 1, perDay: 100_000 } });
+    for (const bad of [null, {}, { perUser: 0, perDay: 10 }, { perUser: 101, perDay: 10 }, { perUser: 2.5, perDay: 10 }, { perUser: 5, perDay: 0 },
+      { perUser: 5, perDay: 100_001 }, { perUser: "5", perDay: 10 }]) expect(parseTarotLimit(bad).ok).toBe(false);
   });
   it("cleanLine", () => { expect(cleanLine(" a‮\tb  ")).toBe("a b"); });
 });

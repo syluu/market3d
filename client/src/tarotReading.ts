@@ -1,7 +1,7 @@
 import { h } from "./modal.ts";
 import { lockUi } from "./uiLock.ts";
 import { FAN_SIZE, PICK, POSITIONS, TOPICS, dealFan, readingFor, type TarotCard, type TopicId } from "../../shared/tarotDeck.ts";
-import { TAROT_QUESTION_MAX, type TarotAiReply, type TarotAiRequest } from "../../shared/tarotAi.ts";
+import { TAROT_QUESTION_MAX, type TarotAiReply, type TarotAiRequest, type TarotQuotaView } from "../../shared/tarotAi.ts";
 import "./tarot.css";
 
 /**
@@ -19,7 +19,10 @@ import "./tarot.css";
 /** Thầy Tarot AI: bật không (cài đặt của chợ) và hàm gọi server. */
 export interface TarotAi {
   enabled(): boolean;
-  read(req: TarotAiRequest, signal: AbortSignal): Promise<TarotAiReply>;
+  /** Lời giải + số lượt còn lại hôm nay. */
+  read(req: TarotAiRequest, signal: AbortSignal): Promise<TarotAiReply & { left?: number }>;
+  /** Hôm nay còn bao nhiêu lượt (admin đặt giới hạn trong Cài đặt). */
+  quota(): Promise<TarotQuotaView>;
 }
 
 const AI_TIMEOUT_MS = 30_000;
@@ -57,7 +60,7 @@ export function createTarotReading(onClosed: () => void = () => {}, ai: TarotAi 
   const qGo = h("button", { type: "submit", class: "tr-btn primary" }, "🔮 Xào bài");
   const qBack = h("button", { type: "button", class: "tr-btn" }, "← Chủ đề khác");
   const ask = h("form", { class: "tr-ask hidden" }, qInput,
-    h("div", { class: "tr-q-meta" }, h("small", {}, "Không bắt buộc. Thầy AI giải bài theo câu hỏi của bạn."), qCount),
+    h("div", { class: "tr-q-meta" }, h("small", { class: "tr-q-left" }), qCount),
     h("div", { class: "tr-actions" }, qBack, qGo)) as HTMLFormElement;
   const asked = h("p", { class: "tr-asked hidden" });
   const aiNote = h("p", { class: "tr-ai-note hidden" });
@@ -83,8 +86,15 @@ export function createTarotReading(onClosed: () => void = () => {}, ai: TarotAi 
   let deal: TarotCard[] = [];
   let picked: TarotCard[] = [];
   let question = "";
+  /** Lượt AI còn lại hôm nay (null = chưa biết: chưa tải xong / lỗi, cứ cho hỏi, server tự chặn). */
+  let quota: TarotQuotaView | null = null;
+  const refreshQuota = () => {
+    if (!ai?.enabled()) return;
+    ai.quota().then((q) => { quota = q; }, () => { quota = null; });
+  };
+  const aiLeft = () => !!ai?.enabled() && (quota === null || quota.left > 0);
   /** Lượt AI đang chờ (null = không dùng AI lượt này). */
-  let aiCall: { ctl: AbortController; reply: Promise<TarotAiReply> } | null = null;
+  let aiCall: { ctl: AbortController; reply: Promise<TarotAiReply & { left?: number }> } | null = null;
   const timers: number[] = [];
   const later = (fn: () => void, ms: number) => { timers.push(window.setTimeout(fn, ms)); };
   const clearTimers = () => { for (const t of timers.splice(0)) clearTimeout(t); };
@@ -92,7 +102,13 @@ export function createTarotReading(onClosed: () => void = () => {}, ai: TarotAi 
 
   for (const t of TOPICS) {
     const b = h("button", { type: "button", class: "tr-chip" }, `${t.icon} ${t.label}`);
-    b.addEventListener("click", () => { topic = t.id; if (ai?.enabled()) stepAsk(); else { question = ""; shuffle(); } });
+    b.addEventListener("click", () => {
+      topic = t.id;
+      if (aiLeft()) { stepAsk(); return; }
+      question = "";
+      outOfTurns = !!ai?.enabled();
+      shuffle();
+    });
     topics.append(b);
   }
   const countQ = () => { qCount.textContent = `${[...qInput.value].length}/${TAROT_QUESTION_MAX}`; };
@@ -110,16 +126,22 @@ export function createTarotReading(onClosed: () => void = () => {}, ai: TarotAi 
     const label = TOPICS.find((t) => t.id === topic)!.label.toLowerCase();
     say.textContent = `Chuyện ${label} à. Bạn muốn hỏi thầy điều gì? Hỏi càng cụ thể, thầy giải càng sát.`;
     qInput.placeholder = PLACEHOLDERS[topic];
+    ask.querySelector(".tr-q-left")!.textContent = quota
+      ? `Không bắt buộc · hôm nay bạn còn ${quota.left}/${quota.perUser} lượt hỏi thầy AI`
+      : "Không bắt buộc. Thầy AI giải bài theo câu hỏi của bạn.";
     countQ();
     show(ask, true);
     qInput.focus({ preventScroll: true });
   }
 
   function cancelAi() { aiCall?.ctl.abort(); aiCall = null; }
+  /** Lượt này hết lượt AI: giải theo sách (báo một lần lúc xào bài). */
+  let outOfTurns = false;
 
   function stepTopic() {
     clearTimers();
     cancelAi();
+    outOfTurns = false;
     picked = [];
     say.textContent = "Chào bạn, mời ngồi. Hôm nay bạn muốn hỏi về điều gì?";
     for (const el of [ask, asked, stack, fan, slots, advice, aiNote, actions]) show(el, false);
@@ -137,7 +159,9 @@ export function createTarotReading(onClosed: () => void = () => {}, ai: TarotAi 
     void stack.offsetWidth; // chạy lại hoạt ảnh xào bài
     stack.classList.add("go");
     const label = TOPICS.find((t) => t.id === topic)!.label.toLowerCase();
-    say.textContent = question ? "Hãy hít thở thật sâu và giữ câu hỏi trong đầu…" : `Hãy hít thở thật sâu và nghĩ về chuyện ${label} của bạn…`;
+    say.textContent = question ? "Hãy hít thở thật sâu và giữ câu hỏi trong đầu…"
+      : outOfTurns ? `Hôm nay bạn đã hết lượt hỏi thầy AI, thầy giải theo sách nhé. Hãy hít thở sâu và nghĩ về chuyện ${label} của bạn…`
+      : `Hãy hít thở thật sâu và nghĩ về chuyện ${label} của bạn…`;
     deal = dealFan();
     later(stepPick, SHUFFLE_MS);
   }
@@ -177,7 +201,7 @@ export function createTarotReading(onClosed: () => void = () => {}, ai: TarotAi 
   /** Đủ 3 lá: gửi lên thầy AI ngay (lật bài trong lúc chờ). */
   function startAi() {
     cancelAi();
-    if (!ai?.enabled()) return;
+    if (!ai || !aiLeft() || outOfTurns) return;
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), AI_TIMEOUT_MS);
     const reply = ai.read({ topic, question, cards: picked.map((c) => c.n) }, ctl.signal);
@@ -215,6 +239,8 @@ export function createTarotReading(onClosed: () => void = () => {}, ai: TarotAi 
       if (aiCall !== call || !open) return; // đã đóng / xem lần nữa
       aiCall = null;
       const out = res.ok ? res.x : { lines: r.lines.map((l) => l.text), advice: r.advice };
+      if (res.ok && typeof res.x.left === "number" && quota) quota = { ...quota, left: res.x.left };
+      else refreshQuota();
       texts.forEach((p, i) => { p.classList.remove("tr-wait"); p.textContent = out.lines[i]; });
       if (!res.ok) {
         const why = res.e instanceof Error && res.e.name !== "AbortError" && /lượt|nghỉ/.test(res.e.message) ? res.e.message : "Thầy AI đang bận";
@@ -251,6 +277,8 @@ export function createTarotReading(onClosed: () => void = () => {}, ai: TarotAi 
       open = true;
       unlock = lockUi();
       qInput.value = "";
+      quota = null;
+      refreshQuota();
       stepTopic();
       show(root, true);
       document.body.classList.add("tarot-on");

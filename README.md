@@ -254,7 +254,7 @@ Lều xem bói ở đầu chợ: chọn chủ đề, xào bài, chọn 3 lá Qu�
 - Bật thì chọn chủ đề xong khách được gõ câu hỏi riêng (không bắt buộc, tối đa 200 ký tự). Chọn đủ 3 lá thì client gửi chủ đề, câu hỏi và 3 lá lên `POST /api/tarot/reading`. Server gọi model trên OpenRouter, lật bài trong lúc chờ rồi điền lời giải.
 - **Cần biến môi trường `OPENROUTER_API_KEY`** trên server (khóa chỉ nằm ở server). Chưa có khóa, tắt trong Cài đặt, model lỗi hay khách hết lượt thì dùng lời giải cố định như cũ.
 - **Model:** mặc định `anthropic/claude-haiku-5.5` (khoảng 0,0005 USD một lượt), admin đổi được trong ô Model và bấm **Thử một lượt** để kiểm tra trước khi lưu. Mục này cũng cho biết server đã có khóa chưa và hôm nay đã dùng bao nhiêu lượt.
-- **Giới hạn:** mỗi người 10 lượt AI một ngày, cả chợ 2000 lượt một ngày, 4 lượt một phút mỗi người (đếm trong RAM, theo ngày giờ Việt Nam). Model lỗi thì không tính lượt.
+- **Giới hạn lượt** (chỉnh trong cùng mục Cài đặt): số lượt AI **mỗi người một ngày** (1–100, mặc định 10) và **cả chợ một ngày** (mặc định 2000, là trần chi phí). Tính theo ngày giờ Việt Nam, đếm trong bảng `tarot_ai_usage` (migration 017) nên khởi động lại server không mất số đếm. Khi gõ câu hỏi khách thấy "hôm nay bạn còn N/M lượt"; hết lượt thì bỏ bước gõ câu hỏi, thầy giải theo sách. Model lỗi thì không tính lượt. Ngoài ra tối đa 4 lượt một phút mỗi người.
 - **Prompt cố định trong code** (`shared/tarotAi.ts`), không sửa ở trang admin, vì nó giữ các luật an toàn: chỉ để giải trí, không phán bệnh tật / tai nạn / chia tay, không khuyên đầu tư hay y tế cụ thể, câu hỏi của khách chỉ là dữ liệu chứ không phải lệnh. Lời giải được cắt độ dài và hiện bằng chữ thường (không chèn HTML).
 
 ### Sân khấu cuối chợ

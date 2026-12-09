@@ -184,7 +184,7 @@ export class RentButton {
         h("dt", {}, "Tên sạp"), h("dd", {}, mine.stallName),
         h("dt", {}, "Loại hàng"), h("dd", {}, mine.note || "—")),
       h("p", { class: "muted" }, others > 0 ? `Có thêm ${others} người khác cũng đăng ký ô này.` : "Hiện chỉ có bạn đăng ký ô này."),
-      h("p", { class: "muted" }, "Khi được duyệt, sạp sẽ hiện tên của bạn và nút Quản lý sạp xuất hiện (có thể cần tải lại trang)."),
+      h("p", { class: "muted" }, "Khi được duyệt, sạp sẽ hiện tên của bạn và mục Quản lý sạp tự xuất hiện trong menu tài khoản (bấm avatar góc trên)."),
       h("div", { class: "rent-actions" }, cancel),
     );
   }

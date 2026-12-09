@@ -594,7 +594,7 @@ function seatTick(now: number) {
   if (st) {
     if (st.stall !== myStall) {
       myStall = st.stall;
-      if (meInfo) void loadMe().then(renderUserBox); // nút Quản lý sạp theo quyền mới
+      syncMeWithStall();
     }
     if ((st.pose === POSE_SIT) !== sitting && now - lastCorrectT > 1000) {
       my.x = st.x / POS_SCALE; my.z = st.z / POS_SCALE;
@@ -685,6 +685,11 @@ async function loadMe() {
     meError = (e as Error).message;
     meBlocked = e instanceof ApiError && (e.status === 403 || e.status === 409);
   }
+}
+
+/** Sạp của mình trong room vừa đổi (được duyệt thuê sạp, admin gán / gỡ): tải lại tài khoản → hiện / ẩn nút Quản lý sạp. */
+function syncMeWithStall() {
+  if (meInfo) void loadMe().then(renderUserBox);
 }
 
 function renderUserBox() {
@@ -1054,6 +1059,9 @@ async function join() {
       // Tên do server quyết định (người đăng nhập: tên trong DB).
       myName = p.name || myName;
       myStall = p.stall ?? NO_STALL;
+      // Vào lại sau khi mất kết nối (điện thoại chuyển app, server khởi động lại…) đúng lúc được duyệt thuê sạp / bị gỡ sạp:
+      // seatTick không thấy "đổi sạp" nữa nên phải so ngay với tài khoản đang giữ.
+      if (meInfo && (meInfo.stallId ?? NO_STALL) !== myStall) syncMeWithStall();
       sitting = false;
       // Lần đầu vào chợ (chưa lưu trang phục) → mở bảng chọn ngay.
       if (!confirmedLook) startCustomize(true);

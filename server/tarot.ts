@@ -35,7 +35,10 @@ export async function askOpenRouter(o: {
       body: JSON.stringify({
         model: o.model,
         messages: [{ role: "system", content: o.system }, { role: "user", content: o.user }],
-        max_tokens: o.maxTokens ?? 900,
+        // Model có "suy nghĩ" (vd. Claude Haiku 5.5) mặc định nghĩ hàng trăm token trước khi viết → chậm và hết max_tokens
+        // giữa chừng. Lời giải bài không cần suy luận dài: nghĩ ít, không trả phần suy nghĩ về. Model không hỗ trợ thì bỏ qua.
+        reasoning: { effort: "low", exclude: true },
+        max_tokens: o.maxTokens ?? 1500,
         temperature: 0.9,
         response_format: { type: "json_object" },
       }),

@@ -4,7 +4,7 @@ import * as THREE from "three";
 import {
   INTERP_DELAY_MS, JOIN_AUTH_REJECTED, JOIN_REPLACED, LOOK_KEYS, MSG_REPLACED, NAME_MAX_LEN, NO_STALL, POSE_INCENSE, POSE_SIT, POSE_STAND,
   POS_SCALE, PURCHASE_SOUND_RADIUS, ROOM_NAME, SEND_HZ, SERVER_PORT, WALK_SPEED,
-  boundsForRows, clamp, isDancePose, type ChatMsg, type CorrectMsg, type DanceMsg, type EmoteMsg, type Look, type PongMsg, type PurchaseMsg,
+  ALTAR_NOOK, ALTAR_Z, ENTRANCE_PATH, GATE_Z, boundsForRows, clamp, isDancePose, type ChatMsg, type CorrectMsg, type DanceMsg, type EmoteMsg, type Look, type PongMsg, type PurchaseMsg,
 } from "../../shared/config.ts";
 import {
   EMOTES, EMOTE_COOLDOWN_MS, EMOTE_KEYS, EMOTE_LAUGH, REACTIONS, REACT_COOLDOWN_MS, emoteById, emoteFromCommand, isRestPose, type Emote,
@@ -25,7 +25,9 @@ import { mountTicker } from "./ticker.ts";
 import { applyDonationMsg, donationBoard, honorSlide, loadDonationBoard, mountDonationBoard, onBoardChange, openDonationPopup, tickerText } from "./donations.ts";
 import type { DonationMsg } from "../../shared/donations.ts";
 import { api, ApiError, getConfig, loadCatalog } from "./api.ts";
-import { clampWalk, groundHeight, nextWaypoint, stageCameraClip, walkRects } from "../../shared/stage.ts";
+import { clampWalk, donationStageSpot, groundHeight, nextWaypoint, stageCameraClip, stageLayout, walkRects } from "../../shared/stage.ts";
+import { mountEvents } from "./events.ts";
+import type { MarketEvent } from "../../shared/events.ts";
 import type { AvatarStyle, PublicSettings } from "../../shared/settings.ts";
 import { buildStage, TRUSS_Y, type Stage } from "./stage.ts";
 import { buildStreetBanners, type StreetBannerView } from "./streetBanners.ts";
@@ -33,7 +35,7 @@ import { SlideshowContent, StageScreen } from "./stageScreen.ts";
 import { StageAudio } from "./stageMusic.ts";
 import { beatAt, newBeatState } from "./stageSync.ts";
 import { accessToken, authEnabled, inAppBrowser, initAuth, loginName, onAuthChange, signIn, signOut } from "./auth.ts";
-import { loginConfigured, type Catalog, type MeView, type StallDetail } from "../../shared/catalog.ts";
+import { loginConfigured, slotPosition, type Catalog, type MeView, type StallDetail } from "../../shared/catalog.ts";
 import { AvatarSystem, type Avatar } from "./avatars.ts";
 import { ChatBubbles, NameLabels, type LabelEntry } from "./labels.ts";
 import { loadLook, loadName, openCustomizer, saveLook, saveName } from "./customizer.ts";
@@ -263,6 +265,11 @@ function applyDonationHud(s: PublicSettings) {
 // Gọi sau khi donationHud / ticker đã tạo (gọi sớm hơn → lỗi TDZ / undefined, cả trang không chạy).
 applyDonationHud(catalog.settings);
 announce.set(catalog.settings.announcements);
+/** Lịch sự kiện (events.ts): ô "Sắp diễn ra" ở cột phải, nhắc bằng chữ chạy + khung chat, dòng lịch trên thẻ vào chợ. */
+const eventsHud = mountEvents($("rightCol"), {
+  ticker, note: (t) => note(t), inMarket: () => !!me && !!room, go: (ev) => goToEvent(ev), joinLine: $("joinEvents"),
+});
+eventsHud.set(catalog.settings.events);
 /** Tên chợ trên thanh trên cùng (và tab trình duyệt) theo chữ trên cổng chào; chữ cuối tô màu nhấn như logo "CHỢ 3D". */
 function applyBrand(s: PublicSettings) {
   const words = s.gateTitle.trim().split(/\s+/);
@@ -411,6 +418,7 @@ async function reloadCatalog() {
     applyDonationHud(next.settings);
     applyNameTags(next.settings);
     announce.set(next.settings.announcements);
+    eventsHud.set(next.settings.events);
     applyBrand(next.settings);
     catalog = { ...catalog, settings: next.settings };
   }
@@ -1747,6 +1755,49 @@ function walkToStall(stallId: number) {
   const board = market.pickables.find((s) => s.stallId === stallId)?.items.find((i) => i.productId === null);
   if (board && me) openOrApproach(board); else openStallMenu(stallId);
 }
+/** "Đi tới" của lịch sự kiện: đi bộ tới chỗ diễn ra (sạp: như bấm bảng MENU của sạp, tới nơi thì mở menu). */
+function goToEvent(ev: MarketEvent) {
+  if (!me || uiLocked() || customizing) return;
+  switch (ev.place) {
+    case "none": return;
+    case "stall": {
+      const st = catalog.stalls.find((s) => slotPosition(s.slot).code === ev.stall);
+      if (st) walkToStall(st.id); else note(`Ô ${ev.stall} hiện chưa có sạp`);
+      return;
+    }
+  }
+  // Đi thẳng thì vướng góc chỗ nối các vùng đi (đầu chợ ↔ lối qua cổng ↔ chỗ trước bàn thờ, cuối chợ ↔ sân trước):
+  // đi qua các điểm giữa lối trước.
+  const route: XZ[] = [];
+  const L = stageLayout(catalog.rows);
+  // Đang ở ngoài đầu chợ (lối qua cổng, trước bàn thờ, trước hòm công đức): ra giữa lối trước.
+  if (my.z < -6 && Math.abs(my.x) > 1) route.push({ x: 0, z: my.z });
+  // Đang ở sân trước sân khấu, lệch sang hai bên (rộng hơn lối đi chợ): ra giữa mép sân trước.
+  if (my.z > L.z0 && Math.abs(my.x) > 4) route.push({ x: 0, z: L.z0 + 1.5 });
+  if (ev.place === "stage" || ev.place === "donation") {
+    if (my.z < L.z0 + 1) route.push({ x: 0, z: L.z0 + 1.5 });
+    const d = donationStageSpot(catalog.rows);
+    route.push(ev.place === "stage" ? { x: 0, z: L.stepsZ - 2.5 } : { x: d.x - 2.5, z: d.z });
+  } else {
+    if (my.z > -5) route.push({ x: 0, z: -5 });
+    if (ev.place === "altar") route.push({ x: ENTRANCE_PATH.minX + 0.7, z: ALTAR_Z }, { x: (ALTAR_NOOK.minX + ALTAR_NOOK.maxX) / 2, z: ALTAR_Z });
+    else route.push({ x: 0, z: GATE_Z + 3 });
+  }
+  approach = null;
+  walkRoute = route.map((p) => clampWalk(walk, p.x, p.z));
+  moveTarget = walkRoute.shift()!;
+  routeTarget = moveTarget;
+}
+/** Các điểm còn phải đi qua (goToEvent); người chơi tự đi chỗ khác thì bỏ. */
+let walkRoute: XZ[] = [];
+let routeTarget: XZ | null = null;
+function updateRoute() {
+  if (!routeTarget) return;
+  if (arrivedAt === routeTarget && walkRoute.length) {
+    arrivedAt = null;
+    moveTarget = routeTarget = walkRoute.shift()!;
+  } else if (moveTarget !== routeTarget) { walkRoute = []; routeTarget = null; }
+}
 $("stallDirBtn").addEventListener("click", () => openStallDirectory(catalog.stalls, { menu: openStallMenu, go: walkToStall }));
 /** Sau lần vào chợ đầu tiên: mở sạp trong link (?sap=A03), rồi hướng dẫn lần đầu — chờ bảng chọn trang phục / popup đóng. */
 let afterJoinDone = false;
@@ -2114,6 +2165,7 @@ function frame(now: number) {
   }
   updateStageOverlay();
   updateApproach();
+  updateRoute();
   updateIncense(now);
   updateHover();
   rentBtn.update(camera, vacantSlots(), my.x, my.z);

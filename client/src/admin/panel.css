@@ -205,3 +205,8 @@
 .dash .sb-preview { display: block; width: 100%; height: auto; border-radius: 6px; margin: 4px 0 8px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15); }
 .dash .sb-toggle { margin: 0; padding: 0 6px; flex: none; }
 .dash .sb-toggle input { width: 20px; height: 20px; }
+/* Tab Sự kiện (events.ts): giờ bắt đầu + thời lượng cạnh nhau; chọn thứ trong tuần thành một hàng. */
+.dash .ev-pair { display: flex; gap: 12px; flex-wrap: wrap; }
+.dash .ev-pair label { flex: 1 1 140px; margin: 0; }
+.dash .ev-days { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.dash .ev-days label.check { margin: 0; }

@@ -220,6 +220,19 @@ Cổng ở lối vào (`GATE_Z = −24`, sau chỗ xuất hiện, đủ xa để
 - Phần công khai đi theo catalog: `GET /api/stalls` có `settings`. Ghi cài đặt = catalog đổi ETag → room gửi `catalog` → mọi client tải lại sau 0.4–1 giây; client so riêng phần sạp và phần cài đặt nên đổi cài đặt chỉ dựng lại phần liên quan (`main.ts` `reloadCatalog`).
 - **Thêm cài đặt:** thêm trường vào `MarketSettings` + `DEFAULT_SETTINGS`, thêm một dòng vào `SETTING_FIELDS` (khóa DB, `public`, hàm kiểm tra trả `{ ok, value } | { ok: false, error }`), thêm ô trong tab Cài đặt (`client/src/admin/settings.ts`), và ở client đọc `catalog.settings.<trường>` (thêm nhánh so sánh trong `reloadCatalog` nếu muốn chỉ dựng lại sân khấu). Không cần migration mới. Cài đặt không công khai (`public: false`) chỉ có ở API admin.
 
+### Lịch sự kiện
+
+Admin / cộng tác viên lên lịch các hoạt động của chợ (đấu giá, nhảy tập thể, giờ vàng của sạp…) ở tab **Sự kiện** trong trang quản trị. Lưu trong `market_settings` (khóa `events`, công khai theo catalog) nên người trong chợ thấy sau khoảng 1 giây.
+
+- **Mỗi sự kiện:** tên (≤ 60 ký tự), mô tả ngắn (≤ 160), lặp lại **một lần** (chọn ngày) / **hằng ngày** / **các thứ trong tuần**, giờ bắt đầu (giờ Việt Nam), thời lượng 5–720 phút, địa điểm: sân khấu, miếu Thần Tài, cổng chợ, hòm công đức cạnh sân khấu, một sạp (mã ô, vd. `A03`) hoặc "khắp chợ". Tối đa 30 sự kiện; ẩn để giữ lại dùng sau; nút **Nhân bản**.
+- **Trong chợ:**
+  - Ô **📅 Sắp diễn ra** ở cột phải, ngay dưới bảng Độ mượt: sự kiện kế tiếp và thời gian còn lại ("09:26 · còn 5'"); đang diễn ra thì viền đỏ, chấm đỏ nhấp nháy. Điện thoại: thu thành `📅 5'`.
+  - Bấm ô → popup **Lịch sự kiện** theo ngày (hôm nay gồm cả các sự kiện đã xong; sự kiện hằng ngày chỉ ghi ở hôm nay và ngày mai; các ngày sau tới hết 7 ngày chỉ còn sự kiện một lần / theo thứ). Mỗi sự kiện có trạng thái và nút **Đi tới**.
+  - **Nhắc trước 5 phút và lúc bắt đầu**: chen vào dải chữ chạy trên thanh trên cùng (nền vàng cam, chạy 2 vòng rồi trả lại lời cảm ơn người ủng hộ), bấm vào là đi tới; kèm một dòng trong khung chat. Mới vào chợ thì không nhắc chuyện đã qua; máy ngủ lâu chỉ xét 2 phút gần nhất.
+  - Thẻ **Vào chợ** có dòng lịch hôm nay ("📅 Hôm nay: 20:00 Đấu giá · 20:30 Nhảy tập thể"), hết rồi thì lần gần nhất sắp tới.
+  - **Đi tới** đi bộ qua các điểm giữa lối (ra khỏi chỗ trước bàn thờ / hai bên sân trước, đầu chợ) để không vướng góc giữa các vùng đi; tới sạp thì như bấm bảng MENU của sạp (tới nơi mở menu). Tự đi bằng phím / joystick / chạm thì bỏ lộ trình.
+- **Code:** `shared/events.ts` (kiểm tra dữ liệu, tính các lần diễn ra theo giờ Việt Nam UTC+7, nhắc, nhãn — hàm thuần, có test), `client/src/events.ts` (ô, popup, nhắc, dòng trên thẻ vào chợ), `client/src/ticker.ts` (`alert()`), `goToEvent` trong `main.ts`, tab `client/src/admin/events.ts`.
+
 ### Sân khấu cuối chợ
 
 Sân khấu lớn trong `stageZone`, quay mặt về phía cổng (`client/src/stage.ts`, bố cục `shared/stage.ts`):

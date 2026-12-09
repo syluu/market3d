@@ -28,6 +28,10 @@ body { background: transparent; }
 .ticker.hidden { display: none; }
 .ticker-text { position: absolute; left: 0; white-space: nowrap; font-weight: 600; font-size: 14px; color: #ffd166; will-change: transform; }
 .ticker.static .ticker-text { position: static; padding: 0 10px; overflow: hidden; text-overflow: ellipsis; }
+/* Lời nhắc sự kiện (events.ts) chen vào dải chữ chạy: nền vàng cam, bấm được (đi tới chỗ diễn ra). */
+.ticker.alert { background: rgba(242, 179, 61, 0.28); }
+.ticker.alert .ticker-text { color: #fff3c4; }
+.ticker.clickable { cursor: pointer; }
 .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); margin-right: 5px; vertical-align: 1px; }
 .dot.ok { background: var(--ok); }
 .dot.bad { background: var(--bad); }
@@ -227,6 +231,7 @@ body.customizing .hint, body.customizing .where { display: none; }
 .join-card { width: min(380px, 100%); background: #1b1e23; border-radius: 16px; padding: 26px; box-shadow: 0 20px 60px rgba(0,0,0,0.35); }
 .join-card h1 { margin: 0 0 6px; font-size: 24px; }
 .join-card p { margin: 0 0 18px; color: var(--muted); font-size: 14px; }
+.join-card p.join-events { margin: -8px 0 16px; padding: 8px 10px; border-radius: 10px; background: rgba(242, 179, 61, 0.12); color: #ffd98a; font-size: 13px; line-height: 1.45; }
 .join-card input { width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid #333944; background: #12151a; color: var(--text); font: inherit; margin-bottom: 12px; outline: none; }
 .join-card input:focus { border-color: var(--accent); }
 .join-card button { width: 100%; padding: 12px; border: 0; border-radius: 10px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
@@ -769,3 +774,53 @@ body.customizing .rent-btn, body.photo-mode .rent-btn { display: none; }
 .dn-mine { margin-top: 8px; border-top: 1px solid var(--panel-line); }
 .dn-mine-row { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 7px 8px; margin-top: 4px; border: 1px solid var(--panel-line); border-radius: 8px; background: rgba(255, 255, 255, 0.04); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .dn-mine-row:hover { border-color: var(--accent); }
+
+/* ---------- Lịch sự kiện (events.ts) ---------- */
+/* Ô "Sắp diễn ra" trong cột phải: ngay dưới bảng Độ mượt; đang diễn ra thì viền đỏ + chấm đỏ. Màn hẹp: chỉ "📅 12'". */
+.right-col > .ev-root { order: -1; }
+.ev-root.hidden, body.customizing .ev-root { display: none; }
+.ev-chip { box-sizing: border-box; width: 238px; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--panel-line);
+  border-radius: 12px; background: var(--panel); color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; position: relative; }
+.ev-chip:hover { border-color: var(--accent); }
+.ev-ico { flex: none; font-size: 18px; line-height: 1; }
+.ev-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ev-when { font-size: 11.5px; font-weight: 700; color: var(--warn); font-variant-numeric: tabular-nums; }
+.ev-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev-root.is-live .ev-chip { border-color: rgba(255, 77, 79, 0.7); background: rgba(60, 18, 22, 0.88); }
+.ev-root.is-live .ev-when { color: #ff7a7c; }
+.ev-root.is-live .ev-chip::after { content: ""; position: absolute; top: 6px; right: 6px; width: 9px; height: 9px; border-radius: 50%; background: #ff4d4f;
+  animation: ev-pulse 1.4s ease-in-out infinite; }
+@keyframes ev-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .ev-root.is-live .ev-chip::after { animation: none; } }
+@media (max-width: 560px) {
+  .ev-chip { width: auto; height: 40px; padding: 0 10px; border-radius: 20px; gap: 4px; }
+  .ev-text { display: none; }
+  .ev-chip::before { content: attr(data-short); order: 1; font-size: 12px; font-weight: 700; color: var(--warn); font-variant-numeric: tabular-nums; }
+  .ev-root.is-live .ev-chip::before { color: #ff7a7c; }
+  .ev-chip[data-short=""]::before { display: none; }
+}
+
+/* Popup "Lịch sự kiện": nhóm theo ngày, mỗi dòng giờ · tên / mô tả / chỗ · trạng thái + Đi tới. */
+.ev-list { display: flex; flex-direction: column; gap: 14px; }
+.ev-day h3 { margin: 0 0 6px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.ev-day { display: flex; flex-direction: column; gap: 6px; }
+.ev-row { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--panel-line); border-radius: 12px; background: rgba(255, 255, 255, 0.04); }
+.ev-row.live { border-color: rgba(255, 77, 79, 0.7); background: rgba(255, 77, 79, 0.1); }
+.ev-row.done { opacity: 0.55; }
+.ev-time { flex: none; width: 52px; display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }
+.ev-time b { font-size: 16px; }
+.ev-time small { color: var(--muted); }
+.ev-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ev-name { font-weight: 600; }
+.ev-row.live .ev-name { color: #ff7a7c; }
+.ev-note { color: var(--text); opacity: 0.85; }
+.ev-meta { color: var(--muted); }
+.ev-act { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.ev-badge { font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.ev-badge.soon { color: var(--warn); }
+.ev-badge.live { color: #ff7a7c; }
+.ev-empty { text-align: center; padding: 24px 0; }
+@media (max-width: 480px) {
+  .ev-row { flex-wrap: wrap; }
+  .ev-act { flex-direction: row; align-items: center; width: 100%; justify-content: space-between; padding-left: 62px; }
+}

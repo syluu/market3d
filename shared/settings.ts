@@ -17,6 +17,7 @@ import {
 import { BANKS, type PaymentInfo } from "./orders.ts";
 import { CHAIN_GAP_SEC, RESULT_SEC } from "./auction.ts";
 import { parseChatWebhook } from "./notify.ts";
+import { parseEvents, type MarketEvent } from "./events.ts";
 
 export type { StageTrack } from "./stageAudio.ts";
 
@@ -247,6 +248,8 @@ export interface MarketSettings {
   announcements: Announcements;
   /** Băng rôn ngang lối đi / trên nóc sân khấu (tab admin "Thông báo"). */
   streetBanners: StreetBanners;
+  /** Lịch sự kiện (tab admin "Sự kiện"): ô "Sắp diễn ra", nhắc bằng chữ chạy, dòng lịch trên thẻ vào chợ (shared/events.ts). */
+  events: MarketEvent[];
   /** Đấu giá: tài khoản công ty nhận tiền (null = chưa cài). Chỉ admin và người thắng thấy. */
   auctionPayment: PaymentInfo | null;
   /** Đấu giá: món chốt xong thì món kế tiếp tự mở sau gapSec giây (không chờ giờ hẹn). */
@@ -277,7 +280,7 @@ export const DEFAULT_SETTINGS: MarketSettings = {
   gateTheme: "default", gateTitle: "CHỢ 3D",
   stageSlides: [], stageSlideSeconds: STAGE_SLIDE_SECONDS.default, stageMusic: DEFAULT_STAGE_MUSIC, stageVideo: false, stageLights: true, stageTracks: [],
   avatarStyle: "chibi", effects: DEFAULT_EFFECTS, showPerf: true, nameTagBox: true, donation: DEFAULT_DONATION, announcements: DEFAULT_ANNOUNCEMENTS,
-  streetBanners: DEFAULT_STREET_BANNERS,
+  streetBanners: DEFAULT_STREET_BANNERS, events: [],
   auctionPayment: null, auctionChain: DEFAULT_AUCTION_CHAIN, auctionResultSec: RESULT_SEC.default, auctionWebhook: null,
   sellerWebhooks: true, marketWebhook: null, donationWebhook: null,
   collaborators: [],
@@ -701,10 +704,10 @@ function parseCollaborators(v: unknown): ParseResult<string[]> {
 }
 
 /**
- * Cài đặt cộng tác viên được sửa (PUT /api/admin/settings): các tab Sân khấu (slide, nhạc, thư viện nhạc) và Thông báo.
+ * Cài đặt cộng tác viên được sửa (PUT /api/admin/settings): các tab Sân khấu (slide, nhạc, thư viện nhạc), Thông báo và Sự kiện.
  * Các cài đặt khác (tab Cài đặt, danh sách cộng tác viên) chỉ admin.
  */
-export const COLLAB_SETTINGS: readonly (keyof MarketSettings)[] = ["stageSlides", "stageSlideSeconds", "stageMusic", "stageVideo", "stageLights", "stageTracks", "announcements", "streetBanners"];
+export const COLLAB_SETTINGS: readonly (keyof MarketSettings)[] = ["stageSlides", "stageSlideSeconds", "stageMusic", "stageVideo", "stageLights", "stageTracks", "announcements", "streetBanners", "events"];
 
 interface FieldDef<K extends keyof MarketSettings> {
   /** Khóa trong bảng market_settings. */
@@ -730,6 +733,7 @@ export const SETTING_FIELDS: { [K in keyof MarketSettings]: FieldDef<K> } = {
   donation: { key: "donation", public: true, parse: parseDonation },
   announcements: { key: "announcements", public: true, parse: parseAnnouncements },
   streetBanners: { key: "street_banners", public: true, parse: parseStreetBanners },
+  events: { key: "events", public: true, parse: parseEvents },
   auctionPayment: { key: "auction_payment", public: false, parse: parseAuctionPayment },
   auctionChain: { key: "auction_chain", public: false, parse: parseAuctionChain },
   auctionResultSec: { key: "auction_result_sec", public: false, parse: parseAuctionResultSec },

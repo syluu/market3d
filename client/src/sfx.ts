@@ -100,6 +100,21 @@ export function playBlessing(volume = 1) {
   setTimeout(() => out.disconnect(), 3500);
 }
 
+/**
+ * Bắt đầu đấu giá: hai tiếng chiêng trầm ngân dài rồi ba tiếng búa gõ "cộc cộc cộc" — đủ rõ để người đang dạo chợ biết.
+ */
+export function playAuctionStart() {
+  if (!ctx || ctx.state !== "running") return;
+  const c = ctx, t = c.currentTime + 0.02;
+  const out = c.createGain();
+  out.gain.value = 0.4;
+  out.connect(c.destination);
+  bell(c, out, t, 196, 0.7, 2.6); // G3
+  bell(c, out, t + 0.55, 262, 0.75, 2.8); // C4
+  for (let i = 0; i < 3; i++) { click(c, out, t + 1.3 + i * 0.22, 1); bell(c, out, t + 1.3 + i * 0.22, 880, 0.12, 0.12); }
+  setTimeout(() => out.disconnect(), 4500);
+}
+
 /** Ném vòng: tiếng "vút" nhẹ lúc vòng rời tay (nhiễu lọc, tần số quét xuống). */
 export function playWhoosh() {
   if (!ctx || ctx.state !== "running") return;

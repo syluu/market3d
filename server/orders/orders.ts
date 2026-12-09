@@ -46,6 +46,7 @@ export interface OrderRow {
   completed_at: Date | null; cancelled_at: Date | null; cancel_reason: string | null;
   stall_id: number; stall_slot: number; stall_name: string;
   buyer_id: string; buyer_name: string; buyer_email: string;
+  seller_name: string | null; seller_email: string | null;
   items: OrderItemView[];
 }
 
@@ -55,10 +56,12 @@ export const orderSelect = (q: Q) => q`
     o.created_at, o.expires_at, o.claimed_at, o.paid_at, o.completed_at, o.cancelled_at, o.cancel_reason,
     s.id as stall_id, s.slot as stall_slot, s.name as stall_name,
     u.id as buyer_id, u.display_name as buyer_name, u.email as buyer_email,
+    su.display_name as seller_name, coalesce(su.email, s.seller_email) as seller_email,
     (select coalesce(json_agg(json_build_object(
         'productId', i.product_id, 'name', i.name, 'price', i.price, 'qty', i.qty) order by i.product_id), '[]')
      from order_items i where i.order_id = o.id) as items
-  from orders o join stalls s on s.id = o.stall_id join users u on u.id = o.buyer_id`;
+  from orders o join stalls s on s.id = o.stall_id join users u on u.id = o.buyer_id
+    left join users su on su.id = s.seller_id`;
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
@@ -67,6 +70,7 @@ export function toView(r: OrderRow): OrderView {
     id: r.id, code: r.code, status: r.status,
     stall: { id: r.stall_id, code: slotPosition(r.stall_slot).code, name: r.stall_name },
     buyer: { id: r.buyer_id, name: r.buyer_name, email: r.buyer_email },
+    seller: r.seller_email ? { name: r.seller_name ?? "", email: r.seller_email } : null,
     items: r.items, total: r.total, note: r.note,
     payment: { bank: r.pay_bank, account: r.pay_account, name: r.pay_name },
     createdAt: r.created_at.toISOString(), expiresAt: r.expires_at.toISOString(),

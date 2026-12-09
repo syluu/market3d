@@ -81,7 +81,7 @@ describe("ordersCsv", () => {
     const o: OrderView = {
       id: 1, code: "M3DAAAAAA", status: "paid",
       stall: { id: 1, code: "A01", name: "SẠP, MỘT" },
-      buyer: { id: "x", name: '=HYPERLINK("x")', email: "a@x.vn" },
+      buyer: { id: "x", name: '=HYPERLINK("x")', email: "a@x.vn" }, seller: null,
       items: [{ productId: 1, name: "Trà", price: 30000, qty: 2 }],
       total: 60000, note: "", payment: { bank: "970436", account: "1", name: "A" },
       createdAt: "2026-11-20T17:30:00.000Z", expiresAt: "2026-11-20T17:45:00.000Z",
@@ -98,7 +98,7 @@ describe("ordersCsv", () => {
     const o: OrderView = {
       id: 1, code: "M3DAAAAAA", status: "paid",
       stall: { id: 1, code: "A01", name: "S" },
-      buyer: { id: "x", name: "\t=1+1", email: "a@x.vn" },
+      buyer: { id: "x", name: "\t=1+1", email: "a@x.vn" }, seller: null,
       items: [{ productId: 1, name: "Trà", price: 30000, qty: 2 }],
       total: 60000, note: "", payment: { bank: "970436", account: "1", name: "A" },
       createdAt: "2026-11-20T17:30:00.000Z", expiresAt: "2026-11-20T17:45:00.000Z",

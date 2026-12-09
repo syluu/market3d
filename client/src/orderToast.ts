@@ -14,7 +14,7 @@ const SWIPE_PX = 80;
 export interface ToastItem {
   /** Khóa gộp: cùng khóa thì thay nội dung, không thêm popup. */
   key: string;
-  tone: "new" | "paid" | "info";
+  tone: "new" | "paid" | "info" | "auction";
   title: string;
   body: string;
   /** Bấm vào popup này: mặc định mở danh sách đơn của người bán (configureOrderToasts); popup của người mua tự đặt. */
@@ -45,6 +45,11 @@ export function showToast(t: ToastItem): void {
 export function clearToasts(): void {
   items = [];
   paint();
+}
+
+/** Tắt một popup theo khóa (popup tự hết hạn, ví dụ "Đang đấu giá"). */
+export function dismissToast(key: string): void {
+  if (items.some((x) => x.key === key)) dismiss(key);
 }
 
 function dismiss(key: string) {

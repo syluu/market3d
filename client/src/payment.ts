@@ -40,6 +40,22 @@ export function copyBtn(value: string) {
   return b;
 }
 
+/**
+ * Liên hệ người bán: tên + email (chép được) + nút mở Google Chat, để người mua hỏi giao hàng / hoàn tiền.
+ * Google Chat không có link mở thẳng hội thoại theo email, nên chép email rồi dán vào "Tin nhắn mới".
+ */
+export function sellerContact(o: Pick<OrderView, "seller">): HTMLElement[] {
+  if (!o.seller) return [];
+  const { name, email } = o.seller;
+  return [h("div", { class: "pay-seller" },
+    h("div", { class: "pay-row" }, h("span", {}, "Người bán"), h("b", {}, name || email)),
+    h("div", { class: "pay-row" }, h("span", {}, "Email"), h("b", { class: "pay-acct" }, email), copyBtn(email)),
+    h("div", { class: "pay-seller-actions" },
+      h("a", { class: "btn", href: "https://chat.google.com/", target: "_blank", rel: "noopener" }, "💬 Mở Google Chat"),
+      h("a", { class: "btn", href: `mailto:${email}` }, "✉️ Gửi email")),
+    h("small", { class: "muted" }, "Chép email rồi dán vào “Tin nhắn mới” trong Google Chat để nhắn người bán."))];
+}
+
 /** Màn hình thanh toán / trạng thái của một đơn. Hỏi lại server mỗi 5 giây khi đơn còn mở. */
 export function openPayment(initial: OrderView) {
   let order = initial;
@@ -63,7 +79,7 @@ export function openPayment(initial: OrderView) {
   const items = h("div", { class: "pay-items" },
     ...order.items.map((i) => h("div", {}, `${i.name} × ${i.qty}`, h("span", {}, formatVnd(i.price * i.qty)))),
     h("div", { class: "pay-total" }, "Tổng", h("b", {}, formatVnd(order.total))));
-  m.body.append(status, qrBox, countdown, items, net, actions);
+  m.body.append(status, qrBox, countdown, items, ...sellerContact(order), net, actions);
 
   void drawQr(canvas, qrBox, () => vietQrPayload({ bin: p.bank, account: p.account, amount: order.total, content: order.code }), `qr-${order.code}.png`);
 

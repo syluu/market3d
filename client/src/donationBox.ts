@@ -2,14 +2,18 @@ import * as THREE from "three";
 import { DONATION_GATE } from "../../shared/config.ts";
 import { donationStageSpot } from "../../shared/stage.ts";
 import { Parts, unit } from "./meshParts.ts";
+import { slideImageUrl } from "./stageScreen.ts";
+import { vietQrPayload } from "../../shared/vietqr.ts";
+import { bankName } from "../../shared/orders.ts";
+import type { Donation } from "../../shared/settings.ts";
 
 /**
- * Hòm công đức (chỉ dựng khi admin bật settings.donation): hai hòm lớn sơn son, viền vàng, bảng chữ trên cao —
- * một cái cạnh sân khấu (donationStageSpot), một cái đối diện bàn thờ Thần Tài ở đầu chợ (DONATION_GATE).
- * Bấm vào hòm (thử tia với hộp bao) → popup ủng hộ (donations.ts).
+ * Điểm ủng hộ (chỉ dựng khi admin bật settings.donation):
+ *  - cạnh sân khấu (donationStageSpot): bảng QR quyên góp lớn 2.4 × 3 m, sơn son viền vàng, mã QR in thẳng trên bảng;
+ *  - đối diện bàn thờ Thần Tài ở đầu chợ (DONATION_GATE): hòm công đức lớn, bảng chữ trên cao.
+ * Bấm vào bảng / hòm (thử tia với hộp bao) → popup ủng hộ (donations.ts).
  *
- * Chi phí: 3 draw call mỗi hòm (khối gộp màu đỉnh, bảng chữ trên cao, chữ "CÔNG ĐỨC" mặt trước); geometry và
- * texture dùng chung cho cả hai hòm.
+ * Chi phí: bảng QR 2 draw call (khung gộp màu đỉnh, mặt bảng), hòm 3 draw call (khối gộp, bảng chữ, chữ "CÔNG ĐỨC").
  */
 
 const RED = 0xa3141c, RED_DARK = 0x7a0d12, GOLD = 0xe8b13a, GOLD_DARK = 0xb8862a, STONE = 0x6d6560;
@@ -68,14 +72,98 @@ function fitText(g: CanvasRenderingContext2D, text: string, x: number, y: number
   g.fillText(text, x, y);
 }
 
-export function buildDonationBoxes(rows: number, title: string): DonationBoxes {
+/** Bảng QR quyên góp cạnh sân khấu: mặt bảng (local) rộng QR_W, cao QR_H, mép dưới QR_BOTTOM; mặt trước +z. */
+export const QR_W = 2.4, QR_H = 3.0, QR_BOTTOM = 0.7;
+const QR_TOP = QR_BOTTOM + QR_H;
+/** Hộp bao (local) bảng QR để bấm chọn. */
+const QR_PICK_BOX = new THREE.Box3(new THREE.Vector3(-QR_W / 2 - 0.15, 0, -0.35), new THREE.Vector3(QR_W / 2 + 0.15, QR_TOP + 0.3, 0.35));
+
+/** Khung bảng QR: hai cột son, chân đá, lưng bảng, mái nhỏ viền vàng (một geometry màu đỉnh). */
+function qrBoardFrame(): THREE.BufferGeometry {
+  const P = new Parts();
+  const postX = QR_W / 2 + 0.09;
+  for (const s of [-1, 1]) {
+    P.box(STONE, [s * postX, 0.12, 0], [0.42, 0.24, 0.6]); // chân đá
+    P.box(RED, [s * postX, (QR_TOP + 0.25) / 2, -0.02], [0.14, QR_TOP + 0.25, 0.14]); // cột
+    P.add(unit.ico(1), GOLD, [s * postX, QR_TOP + 0.38, -0.02], [0, 0, 0], [0.18, 0.18, 0.18]); // núm vàng đầu cột
+  }
+  P.box(RED_DARK, [0, QR_BOTTOM + QR_H / 2, -0.06], [QR_W + 0.12, QR_H + 0.12, 0.08]); // lưng bảng
+  P.box(GOLD, [0, QR_BOTTOM - 0.06, -0.02], [QR_W + 0.1, 0.06, 0.1]); // nẹp dưới
+  P.box(RED, [0, QR_TOP + 0.16, -0.04], [QR_W + 0.6, 0.1, 0.36], [0.12, 0, 0]); // mái
+  P.box(GOLD, [0, QR_TOP + 0.22, -0.04], [QR_W + 0.5, 0.04, 0.06]);
+  return P.build()!;
+}
+
+/** Nội dung mã QR trên bảng: có tài khoản quỹ → VietQR không số tiền (người quét tự nhập); không → ảnh QR admin tải lên. */
+export function boardQrPayload(d: Pick<Donation, "payment">): string | null {
+  if (!d.payment) return null;
+  return vietQrPayload({ bin: d.payment.bank, account: d.payment.account, content: "UNG HO QUY" });
+}
+
+/** Mặt bảng QR: tiêu đề, ô trắng chứa mã QR (vẽ sau khi tạo / tải xong), dòng hướng dẫn. */
+function qrBoardTexture(d: Donation, imageBase: string): { tex: THREE.CanvasTexture; cancel: () => void } {
+  const W = 768, H = 960, Q = 540, qx = (W - Q) / 2, qy = 196;
+  let cancelled = false;
+  const tex = textTexture(W, H, (g) => {
+    g.fillStyle = "#8e1016"; g.fillRect(0, 0, W, H);
+    g.strokeStyle = "#e8b13a"; g.lineWidth = 10; g.strokeRect(10, 10, W - 20, H - 20);
+    g.lineWidth = 3; g.strokeRect(26, 26, W - 52, H - 52);
+    g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillStyle = "#ffd36b"; fitText(g, d.title.toUpperCase(), W / 2, 92, W - 100, 64);
+    g.fillStyle = "#ffe9b0"; fitText(g, "♥ QUÉT MÃ ĐỂ ỦNG HỘ ♥", W / 2, 158, W - 120, 34);
+    g.fillStyle = "#fff"; g.fillRect(qx - 14, qy - 14, Q + 28, Q + 28);
+    g.fillStyle = "#8e1016"; fitText(g, "Đang tải mã QR…", W / 2, qy + Q / 2, Q - 40, 30);
+    g.fillStyle = "#ffe9b0"; fitText(g, d.payment ? `${bankName(d.payment.bank)} · ${d.payment.account}` : "Quét bằng app ngân hàng / ví điện tử", W / 2, qy + Q + 60, W - 100, 32);
+    g.fillStyle = "#ffd36b"; fitText(g, "👆 Bấm vào bảng để ủng hộ có tên trên bảng vinh danh", W / 2, qy + Q + 118, W - 90, 28);
+  });
+  const cv = tex.image as HTMLCanvasElement;
+  const put = (src: CanvasImageSource) => {
+    if (cancelled) return;
+    const g = cv.getContext("2d")!;
+    g.fillStyle = "#fff"; g.fillRect(qx - 14, qy - 14, Q + 28, Q + 28);
+    g.drawImage(src, qx, qy, Q, Q);
+    tex.needsUpdate = true;
+  };
+  const fail = () => {
+    if (cancelled) return;
+    const g = cv.getContext("2d")!;
+    g.fillStyle = "#fff"; g.fillRect(qx - 14, qy - 14, Q + 28, Q + 28);
+    g.fillStyle = "#8e1016"; fitText(g, "Bấm vào bảng để xem mã QR", W / 2, qy + Q / 2, Q - 40, 34);
+    tex.needsUpdate = true;
+  };
+  const payload = boardQrPayload(d);
+  if (payload) {
+    void import("qrcode").then(async ({ toCanvas }) => {
+      const qc = document.createElement("canvas");
+      await toCanvas(qc, payload, { width: Q, margin: 1, errorCorrectionLevel: "M" });
+      put(qc);
+    }).catch(fail);
+  } else {
+    const url = slideImageUrl(d.image, imageBase);
+    if (!url) fail();
+    else {
+      const img = new Image();
+      img.crossOrigin = "anonymous"; // ảnh khác origin cần CORS, nếu không texture không upload được
+      img.onload = () => put(img);
+      img.onerror = fail;
+      img.src = url;
+    }
+  }
+  return { tex, cancel: () => { cancelled = true; } };
+}
+
+/**
+ * Dựng điểm ủng hộ: cạnh sân khấu là BẢNG QR lớn (thấy và quét được từ xa, bấm vào mở popup ủng hộ), đầu chợ đối diện bàn
+ * thờ vẫn là hòm công đức.
+ */
+export function buildDonationBoxes(rows: number, d: Donation, imageBase: string): DonationBoxes {
   const geo = body();
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   const signTex = textTexture(512, 176, (g) => {
     g.fillStyle = "#8e1016"; g.fillRect(0, 0, 512, 176);
     g.strokeStyle = "#e8b13a"; g.lineWidth = 6; g.strokeRect(6, 6, 500, 164);
     g.textAlign = "center"; g.textBaseline = "middle";
-    g.fillStyle = "#ffd36b"; fitText(g, title.toUpperCase(), 256, 70, 470, 54);
+    g.fillStyle = "#ffd36b"; fitText(g, d.title.toUpperCase(), 256, 70, 470, 54);
     g.fillStyle = "#ffe9b0"; fitText(g, "Bấm vào hòm để xem mã QR ủng hộ", 256, 134, 470, 26);
   });
   const frontTex = textTexture(256, 128, (g) => {
@@ -92,42 +180,58 @@ export function buildDonationBoxes(rows: number, title: string): DonationBoxes {
 
   const group = new THREE.Group();
   group.name = "donation";
-  const spots = [donationStageSpot(rows), DONATION_GATE];
-  const boxes = spots.map((p) => {
+  const place = (p: { x: number; z: number; yaw: number }) => {
     const g = new THREE.Group();
     g.position.set(p.x, 0, p.z);
     g.rotation.y = p.yaw;
-    const m = new THREE.Mesh(geo, mat);
-    m.castShadow = true;
-    const sign = new THREE.Mesh(signGeo, signMat);
-    sign.position.set(0, SIGN_Y, -0.24); // trước hai cột đỡ (cột không che chữ)
-    const front = new THREE.Mesh(frontGeo, frontMat);
-    front.position.set(0, 0.86, 0.492);
-    g.add(m, sign, front);
     group.add(g);
     return g;
-  });
+  };
 
+  // Bảng QR cạnh sân khấu.
+  const qrFrame = qrBoardFrame();
+  const qr = qrBoardTexture(d, imageBase);
+  const qrMat = new THREE.MeshBasicMaterial({ map: qr.tex });
+  const qrGeo = new THREE.PlaneGeometry(QR_W, QR_H);
+  const board = place(donationStageSpot(rows));
+  const frameMesh = new THREE.Mesh(qrFrame, mat);
+  frameMesh.castShadow = true;
+  const face = new THREE.Mesh(qrGeo, qrMat);
+  face.position.set(0, QR_BOTTOM + QR_H / 2, -0.015);
+  board.add(frameMesh, face);
+
+  // Hòm công đức đầu chợ.
+  const box = place(DONATION_GATE);
+  const m = new THREE.Mesh(geo, mat);
+  m.castShadow = true;
+  const sign = new THREE.Mesh(signGeo, signMat);
+  sign.position.set(0, SIGN_Y, -0.24); // trước hai cột đỡ (cột không che chữ)
+  const front = new THREE.Mesh(frontGeo, frontMat);
+  front.position.set(0, 0.86, 0.492);
+  box.add(m, sign, front);
+
+  const targets: [THREE.Group, THREE.Box3][] = [[board, QR_PICK_BOX], [box, PICK_BOX]];
   const _box = new THREE.Box3();
   const _hit = new THREE.Vector3();
   return {
     group,
     hit(ray) {
       let best: number | null = null;
-      for (const b of boxes) {
-        _box.copy(PICK_BOX).applyMatrix4(b.matrixWorld);
+      for (const [g, local] of targets) {
+        _box.copy(local).applyMatrix4(g.matrixWorld);
         if (!ray.intersectBox(_box, _hit)) continue;
-        const d = _hit.distanceTo(ray.origin);
-        if (best === null || d < best) best = d;
+        const dist = _hit.distanceTo(ray.origin);
+        if (best === null || dist < best) best = dist;
       }
       return best;
     },
     dispose() {
+      qr.cancel();
       group.removeFromParent();
-      geo.dispose(); mat.dispose();
-      signGeo.dispose(); frontGeo.dispose();
-      signTex.dispose(); frontTex.dispose();
-      signMat.dispose(); frontMat.dispose();
+      geo.dispose(); mat.dispose(); qrFrame.dispose();
+      signGeo.dispose(); frontGeo.dispose(); qrGeo.dispose();
+      signTex.dispose(); frontTex.dispose(); qr.tex.dispose();
+      signMat.dispose(); frontMat.dispose(); qrMat.dispose();
     },
   };
 }

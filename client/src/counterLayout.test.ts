@@ -49,13 +49,13 @@ describe("counterPlacements", () => {
 });
 
 describe("bảng menu và điểm đại diện", () => {
-  it("bảng menu đứng trên đất trước góc quầy phía lối đi, quay ra lối đi; chọn được đầu quầy", () => {
+  it("bảng menu treo ở góc trước bên phải sạp (nhìn từ lối đi), quay ra lối đi", () => {
     const b = menuBoardPlacement(B);
-    expect(b.p).toEqual([expect.closeTo(6.3), 0, expect.closeTo(13 + 5.4 / 2 - 0.6)]);
+    expect(b.p).toEqual([expect.closeTo(6.85), 0, expect.closeTo(13 + 5.4 / 2 - 0.6)]);
     expect(b.r).toEqual([0, expect.closeTo(-Math.PI / 2), 0]);
     expect(b.s).toEqual([1, 1, 1]);
-    expect(menuBoardPlacement(B, -1).p[2]).toBeCloseTo(13 - 5.4 / 2 + 0.6);
-    expect(menuBoardPlacement(A).p[0]).toBeCloseTo(-6.3);
+    // Sạp bên trái: nhìn về −x thì bên phải là −z.
+    expect(menuBoardPlacement(A).p).toEqual([expect.closeTo(-6.85), 0, expect.closeTo(A.z - 5.4 / 2 + 0.6)]);
     expect(menuBoardPlacement(A).r[1]).toBeCloseTo(Math.PI / 2);
   });
   it("điểm đại diện là giữa quầy", () => {

@@ -139,9 +139,13 @@ body { background: transparent; }
 .chatlog b { color: var(--accent); }
 .chatlog .note { color: var(--muted); font-style: italic; }
 /* Lịch sử chat (tối đa 50 dòng): bình thường dòng cũ mờ dần; đang gõ chat thì hiện lại tất cả, cuộn được, bấm tên để ẩn tin. */
-.chatlog { max-height: min(40vh, 360px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.chatlog { max-height: min(40vh, 360px); overflow-y: hidden; overscroll-behavior: contain; scrollbar-width: none; }
+.chatlog::-webkit-scrollbar { display: none; }
 .chatlog div { flex: none; }
-.chat:focus-within ~ .chatlog { pointer-events: auto; }
+/* Thanh cuộn chỉ hiện khi đang gõ chat (lúc khác các dòng đã mờ hết, thanh cuộn trơ trọi giữa màn hình). */
+.chat:focus-within ~ .chatlog { pointer-events: auto; overflow-y: auto; scrollbar-width: thin; }
+.chat:focus-within ~ .chatlog::-webkit-scrollbar { display: block; width: 6px; }
+.chat:focus-within ~ .chatlog::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.3); border-radius: 3px; }
 /* !important thắng animation mà không khởi động lại nó: thôi gõ chat thì dòng cũ vẫn ẩn như trước. */
 .chat:focus-within ~ .chatlog div { opacity: 1 !important; }
 .chat:focus-within ~ .chatlog b[data-from] { cursor: pointer; }
@@ -419,6 +423,10 @@ body.customizing .yt-panel, body.customizing .yt-chip { right: auto; left: 8px; 
 .co-closed { margin: 4px 0; color: var(--warn); font-size: 13px; line-height: 1.5; }
 .co-closed .co-clear { margin-left: 4px; padding: 3px 10px; border: 1px solid var(--panel-line); border-radius: 8px; background: rgba(255, 255, 255, 0.08); color: var(--text); font: inherit; cursor: pointer; }
 .pay-countdown { text-align: center; color: var(--warn); margin: 8px 0; }
+.pay-seller { margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--panel-line); }
+.pay-seller-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 4px; }
+.pay-seller-actions a.btn { font-size: 13px; padding: 6px 10px; border-radius: 9px; border: 1px solid var(--panel-line); background: rgba(255, 255, 255, 0.08); color: var(--text); text-decoration: none; }
+.pay-seller-actions a.btn:hover { border-color: var(--accent); }
 .pay-items { margin-top: 8px; border-top: 1px solid var(--panel-line); padding-top: 8px; }
 .pay-items > div { display: flex; justify-content: space-between; padding: 2px 0; }
 .pay-total { margin-top: 4px; font-weight: 600; }
@@ -740,6 +748,7 @@ body.customizing .rent-btn, body.photo-mode .rent-btn { display: none; }
 .otoast { pointer-events: auto; display: flex; align-items: flex-start; gap: 10px; padding: 10px 8px 10px 14px; border-radius: 14px; background: rgba(22, 24, 28, 0.94); border: 1px solid var(--panel-line); border-left: 4px solid var(--accent); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); color: var(--text); cursor: pointer; touch-action: pan-y; user-select: none; transition: transform 0.16s ease-out, opacity 0.16s ease-out; animation: otoast-in 0.22s ease-out; }
 .otoast-paid { border-left-color: var(--ok); }
 .otoast-new { border-left-color: var(--warn); }
+.otoast-auction { border-left-color: #e8b13a; background: linear-gradient(90deg, rgba(122, 13, 18, 0.95), rgba(22, 24, 28, 0.94) 70%); }
 .otoast:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .otoast-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 1.4; }
 .otoast-text b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -12,7 +12,7 @@ import {
 import { INCENSE_CENTER, INCENSE_RANGE, INCENSE_SLOTS } from "../../shared/incense.ts";
 import { buildIncenseFx } from "./incenseFx.ts";
 import { ReactionFloats } from "./reactions.ts";
-import { playCashRegister } from "./sfx.ts";
+import { playAuctionStart, playCashRegister } from "./sfx.ts";
 import { createJoystick } from "./joystick.ts";
 import { labelDrop } from "./emotePose.ts";
 import { buildMarket, disposeMarket, nearestStall, type SlotView } from "./scene.ts";
@@ -54,7 +54,7 @@ import {
 } from "./cameraZoom.ts";
 import { onUiLockChange, uiLocked } from "./uiLock.ts";
 import { dashboardMeChanged, showSellerOrders, toggleDashboard, type DashMode } from "./dashboard.ts";
-import { clearToasts, configureOrderToasts, noticeToToast, showToast } from "./orderToast.ts";
+import { clearToasts, configureOrderToasts, dismissToast, noticeToToast, showToast } from "./orderToast.ts";
 import { staffTitle } from "../../shared/admin.ts";
 import { ORDERS_REFRESH, type OrderNoticeMsg } from "../../shared/notify.ts";
 import { staffApi } from "./orders/api.ts";
@@ -209,17 +209,18 @@ ambience.shadowFlags(gate.group);
 ambience.shadowFlags(altar.group);
 ambience.shadowFlags(stage.group);
 ambience.setEffects(catalog.settings.effects);
-/** Hòm công đức (donationBox.ts): chỉ có khi admin bật; dựng lại khi bật/tắt, đổi tiêu đề hoặc số hàng (sân khấu lùi). */
+/** Bảng QR + hòm công đức (donationBox.ts): chỉ có khi admin bật; dựng lại khi bật/tắt, đổi tiêu đề / QR / tài khoản hoặc số hàng (sân khấu lùi). */
 let donation: DonationBoxes | null = null;
 let donationJson = "";
 function applyDonation(s: PublicSettings, rows: number) {
-  const key = s.donation.enabled ? JSON.stringify([s.donation.title, rows]) : "";
+  const d = s.donation;
+  const key = d.enabled ? JSON.stringify([d.title, d.image, d.payment, rows]) : "";
   if (key === donationJson) return;
   donationJson = key;
   donation?.dispose();
   donation = null;
   if (!key) return;
-  donation = buildDonationBoxes(rows, s.donation.title);
+  donation = buildDonationBoxes(rows, d, appConfig.imageBaseUrl);
   scene.add(donation.group);
   ambience.shadowFlags(donation.group);
 }
@@ -832,6 +833,8 @@ function pushChatLine(div: HTMLElement) {
 }
 /** "Ẩn tin người này" (theo phiên trong chợ, mất khi tải lại trang): bấm tên trong khung chat để ẩn / hiện lại. */
 const mutedChat = new Set<string>();
+// Thôi gõ chat: về cuối lịch sử để dòng mới (đang hiện) không bị khuất ở dưới.
+$("chatInput").addEventListener("blur", () => { const log = $("chatLog"); log.scrollTop = log.scrollHeight; });
 // Bấm vào khung chat không làm ô chat mất focus (lịch sử chỉ hiện khi đang gõ chat).
 $("chatLog").addEventListener("mousedown", (e) => e.preventDefault());
 $("chatLog").addEventListener("click", (e) => {
@@ -877,6 +880,8 @@ mountAuctionBoard($("rightCol"));
 const quickBid = mountQuickBid();
 /** Đứng ở sân trước / trên sân khấu: thấy thanh trả nhanh và thông báo đấu giá trong khung chat. */
 let nearStage = false;
+/** Thông báo "Đang đấu giá" tự tắt sau chừng này (ms). */
+const AUCTION_TOAST_MS = 20_000;
 void loadAuction();
 onAuctionEvent((e, s) => {
   const meId = meInfo?.id ?? null;
@@ -887,9 +892,22 @@ onAuctionEvent((e, s) => {
       if (l.result === "sold" && meId && l.winner?.id === meId) { void loadWon(true); openWinModal(l); }
     }
   }
+  // Bắt đầu một món: mọi người trong chợ đều nghe tiếng chiêng và thấy thông báo (bấm → đi ra sân khấu).
+  if (e.type === "start") {
+    playAuctionStart();
+    note(`🔨 Bắt đầu đấu giá: ${e.title}${nearStage ? "" : " — ra sân khấu để trả giá"}`);
+    if (!nearStage) {
+      const key = "auction-" + e.lotId;
+      showToast({
+        key, tone: "auction", title: `🔨 Đang đấu giá: ${e.title}`, body: "Bấm để đi tới sân khấu tham gia trả giá",
+        open: () => goToEvent({ place: "stage", stall: "" }),
+      });
+      setTimeout(() => dismissToast(key), AUCTION_TOAST_MS);
+    }
+    return;
+  }
   if (!nearStage) return;
   if (e.type === "bid") note(`🔨 ${e.name} trả ${vnd(e.amount)}${e.extended ? " · ⏱ cộng thêm giờ" : ""}`);
-  else if (e.type === "start") note(`🔨 Bắt đầu đấu giá: ${e.title}`);
 });
 /** Món đã thắng của mình: tải khi đăng nhập / đổi tài khoản. */
 let wonFor: string | null = null;
@@ -1809,7 +1827,7 @@ function walkToStall(stallId: number) {
   if (board && me) openOrApproach(board); else openStallMenu(stallId);
 }
 /** "Đi tới" của lịch sự kiện: đi bộ tới chỗ diễn ra (sạp: như bấm bảng MENU của sạp, tới nơi thì mở menu). */
-function goToEvent(ev: MarketEvent) {
+function goToEvent(ev: Pick<MarketEvent, "place" | "stall">) {
   if (!me || uiLocked() || customizing) return;
   switch (ev.place) {
     case "none": return;

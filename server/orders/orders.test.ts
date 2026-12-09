@@ -23,6 +23,7 @@ describe("createOrder", () => {
       status: "pending", total: 80000,
       stall: { id: m.stall1, code: "A01", name: "SẠP MỘT" },
       buyer: { id: BUYER, name: "Người Mua", email: "mua@x.vn" },
+      seller: { name: "Người Bán", email: "ban@x.vn" },
       payment: { bank: "970436", account: "0011001234567", name: "NGUYEN VAN BAN" },
     });
     expect(o.code).toMatch(/^M3D[A-HJ-NP-Z2-9]{6}$/);

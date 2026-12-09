@@ -61,13 +61,14 @@ export function counterPlacements(
 }
 
 /**
- * Bảng menu: giá vẽ chữ A (menuBoard.ts, chân ở y = 0) đứng trước góc quầy phía lối đi, mặt quay ra lối đi.
- * `end` = 1 hoặc −1: đầu quầy nào (scene.ts đặt ở đầu không có chậu cây để hai thứ không chồng lên nhau).
- * Chân sau chĩa vào trong sạp, không chĩa ra lối đi.
+ * Bảng menu treo (menuBoard.ts, gốc ở mặt đất dưới tâm bảng) dưới mép mái, ở góc trước bên PHẢI sạp nhìn từ lối đi,
+ * mặt quay ra lối đi. Đứng ở lối đi nhìn vào sạp bên phải (side = 1, nhìn về +x) thì bên phải là +z; sạp bên trái
+ * (side = −1, nhìn về −x) thì bên phải là −z → z + side·(…). Treo cao hơn đầu người, chỉ lùi 15 cm ra trước cột sạp.
  */
-export function menuBoardPlacement(s: SlotLike, end: 1 | -1 = 1): Placement {
+export const MENU_BOARD_INSET = 0.6;
+export function menuBoardPlacement(s: SlotLike): Placement {
   return {
-    p: [stallFront(s) - s.side * 0.7, 0, s.z + end * (STALL_W / 2 - 0.6)],
+    p: [stallFront(s) - s.side * 0.15, 0, s.z + s.side * (STALL_W / 2 - MENU_BOARD_INSET)],
     r: [0, faceAisle(s), 0],
     s: [1, 1, 1],
   };

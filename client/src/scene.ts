@@ -261,8 +261,8 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
     const potEnd = rand() < 0.5 ? -1 : 1;
     const potZ = z + potEnd * (W / 2 - 0.3);
     if (st.stall) {
-      // Bảng menu (giá chữ A) ở góc quầy phía lối đi, đầu không có chậu cây.
-      menuBoards.push({ ...menuBoardPlacement(st, potEnd === 1 ? -1 : 1), c: 0xffffff, stallId: st.stall.id });
+      // Bảng menu treo dưới mép mái, góc trước bên phải sạp (cao hơn đầu người: chợ đông vẫn thấy, vẫn bấm được).
+      menuBoards.push({ ...menuBoardPlacement(st), c: 0xffffff, stallId: st.stall.id });
     }
     // Chậu cây / hoa mỗi ô một kiểu (plants.ts). Vẫn gọi rand() 4 lần như bụi cây cũ để đèn, đồ ở các ô sau giữ chỗ.
     const yaw = rand() * Math.PI * 2;
@@ -303,7 +303,7 @@ export async function buildMarket(scene: THREE.Scene, catalog: Catalog): Promise
   // Không phải decor: vẫn hiện ở chất lượng Thấp vì người mua cần bấm vào.
   const m4 = new THREE.Matrix4();
   if (menuBoards.length) {
-    // Giá vẽ (bảng + khung + chân) là một geometry, một texture → 1 draw call cho mọi bảng menu; hộp chọn gồm cả chân.
+    // Bảng treo (bảng + khung + dây) là một geometry, một texture → 1 draw call cho mọi bảng menu.
     const boardGeo = menuBoardGeometry();
     const boardMesh = add(instanced(boardGeo, new THREE.MeshLambertMaterial({ map: menuBoardTexture() }), menuBoards));
     menuBoards.forEach((b, i) => {

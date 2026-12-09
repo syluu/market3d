@@ -51,6 +51,8 @@ export interface OrderView {
   status: OrderStatus;
   stall: { id: number; code: string; name: string };
   buyer: { id: string; name: string; email: string };
+  /** Người bán hiện tại của sạp (để người mua liên hệ qua Google Chat / email); sạp chưa có người bán → null. */
+  seller: { name: string; email: string } | null;
   items: OrderItemView[];
   total: number;
   note: string;

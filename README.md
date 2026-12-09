@@ -246,6 +246,17 @@ Gian ném vòng ở lối vào, bên phải lối đi (cạnh hòm công đức,
 
 Code: `client/src/ringToss.ts` (gian, nhập liệu, HUD, bảng điểm), `shared/ringToss.ts` (lực, điểm rơi, trúng / trượt, làn, seed; có test), `server/ringToss.ts` (bảng điểm), các message `tossStart` / `toss` / `tossStop` trong `server/MarketRoom.ts`.
 
+### Lều Tarot và thầy Tarot AI
+
+Lều xem bói ở đầu chợ: chọn chủ đề, xào bài, chọn 3 lá Quá khứ / Hiện tại / Tương lai, thầy giải từng lá và dặn một câu. Bộ bài và lời giải cố định ở `shared/tarotDeck.ts`.
+
+**Thầy Tarot AI** (tùy chọn): admin bật ở `/admin` → Cài đặt → **Thầy Tarot AI**.
+- Bật thì chọn chủ đề xong khách được gõ câu hỏi riêng (không bắt buộc, tối đa 200 ký tự). Chọn đủ 3 lá thì client gửi chủ đề, câu hỏi và 3 lá lên `POST /api/tarot/reading`. Server gọi model trên OpenRouter, lật bài trong lúc chờ rồi điền lời giải.
+- **Cần biến môi trường `OPENROUTER_API_KEY`** trên server (khóa chỉ nằm ở server). Chưa có khóa, tắt trong Cài đặt, model lỗi hay khách hết lượt thì dùng lời giải cố định như cũ.
+- **Model:** mặc định `anthropic/claude-haiku-5.5` (khoảng 0,0005 USD một lượt), admin đổi được trong ô Model và bấm **Thử một lượt** để kiểm tra trước khi lưu. Mục này cũng cho biết server đã có khóa chưa và hôm nay đã dùng bao nhiêu lượt.
+- **Giới hạn:** mỗi người 10 lượt AI một ngày, cả chợ 2000 lượt một ngày, 4 lượt một phút mỗi người (đếm trong RAM, theo ngày giờ Việt Nam). Model lỗi thì không tính lượt.
+- **Prompt cố định trong code** (`shared/tarotAi.ts`), không sửa ở trang admin, vì nó giữ các luật an toàn: chỉ để giải trí, không phán bệnh tật / tai nạn / chia tay, không khuyên đầu tư hay y tế cụ thể, câu hỏi của khách chỉ là dữ liệu chứ không phải lệnh. Lời giải được cắt độ dài và hiện bằng chữ thường (không chèn HTML).
+
 ### Sân khấu cuối chợ
 
 Sân khấu lớn trong `stageZone`, quay mặt về phía cổng (`client/src/stage.ts`, bố cục `shared/stage.ts`):

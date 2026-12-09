@@ -18,6 +18,7 @@ import { BANKS, type PaymentInfo } from "./orders.ts";
 import { CHAIN_GAP_SEC, RESULT_SEC } from "./auction.ts";
 import { parseChatWebhook } from "./notify.ts";
 import { parseEvents, type MarketEvent } from "./events.ts";
+import { TAROT_AI_DEFAULT_MODEL, TAROT_MODEL_RE } from "./tarotAi.ts";
 
 export type { StageTrack } from "./stageAudio.ts";
 
@@ -250,6 +251,10 @@ export interface MarketSettings {
   streetBanners: StreetBanners;
   /** Lịch sự kiện (tab admin "Sự kiện"): ô "Sắp diễn ra", nhắc bằng chữ chạy, dòng lịch trên thẻ vào chợ (shared/events.ts). */
   events: MarketEvent[];
+  /** Lều Tarot: AI viết lời giải theo câu hỏi riêng của khách (shared/tarotAi.ts). Tắt = lời giải cố định. Cần OPENROUTER_API_KEY. */
+  tarotAi: boolean;
+  /** Model OpenRouter cho thầy Tarot AI. Chỉ admin thấy. */
+  tarotAiModel: string;
   /** Đấu giá: tài khoản công ty nhận tiền (null = chưa cài). Chỉ admin và người thắng thấy. */
   auctionPayment: PaymentInfo | null;
   /** Đấu giá: món chốt xong thì món kế tiếp tự mở sau gapSec giây (không chờ giờ hẹn). */
@@ -280,14 +285,14 @@ export const DEFAULT_SETTINGS: MarketSettings = {
   gateTheme: "default", gateTitle: "CHỢ 3D",
   stageSlides: [], stageSlideSeconds: STAGE_SLIDE_SECONDS.default, stageMusic: DEFAULT_STAGE_MUSIC, stageVideo: false, stageLights: true, stageTracks: [],
   avatarStyle: "chibi", effects: DEFAULT_EFFECTS, showPerf: true, nameTagBox: true, donation: DEFAULT_DONATION, announcements: DEFAULT_ANNOUNCEMENTS,
-  streetBanners: DEFAULT_STREET_BANNERS, events: [],
+  streetBanners: DEFAULT_STREET_BANNERS, events: [], tarotAi: false, tarotAiModel: TAROT_AI_DEFAULT_MODEL,
   auctionPayment: null, auctionChain: DEFAULT_AUCTION_CHAIN, auctionResultSec: RESULT_SEC.default, auctionWebhook: null,
   sellerWebhooks: true, marketWebhook: null, donationWebhook: null,
   collaborators: [],
 };
 
 /** Các cài đặt không công khai (không có trong catalog): thư viện nhạc, cài đặt đấu giá. */
-export type PrivateSettingName = "stageTracks" | "auctionPayment" | "auctionChain" | "auctionResultSec" | "auctionWebhook" | "sellerWebhooks" | "marketWebhook" | "donationWebhook" | "collaborators";
+export type PrivateSettingName = "stageTracks" | "tarotAiModel" | "auctionPayment" | "auctionChain" | "auctionResultSec" | "auctionWebhook" | "sellerWebhooks" | "marketWebhook" | "donationWebhook" | "collaborators";
 /** Phần gửi cho mọi người (trong catalog): bỏ các cài đặt không công khai. */
 export type PublicSettings = Omit<MarketSettings, PrivateSettingName>;
 
@@ -687,6 +692,12 @@ function parseAuctionResultSec(v: unknown): ParseResult<number> {
   return { ok: true, value: v };
 }
 
+function parseTarotModel(v: unknown): ParseResult<string> {
+  const t = typeof v === "string" ? v.trim() : "";
+  if (!t || t.length > 100 || !TAROT_MODEL_RE.test(t)) return { ok: false, error: "Tên model phải có dạng nhà-cung-cấp/tên-model, vd. anthropic/claude-haiku-5.5" };
+  return { ok: true, value: t };
+}
+
 export const COLLABORATORS_MAX = 200;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -734,6 +745,8 @@ export const SETTING_FIELDS: { [K in keyof MarketSettings]: FieldDef<K> } = {
   announcements: { key: "announcements", public: true, parse: parseAnnouncements },
   streetBanners: { key: "street_banners", public: true, parse: parseStreetBanners },
   events: { key: "events", public: true, parse: parseEvents },
+  tarotAi: { key: "tarot_ai", public: true, parse: parseBool("Thầy Tarot AI") },
+  tarotAiModel: { key: "tarot_ai_model", public: false, parse: parseTarotModel },
   auctionPayment: { key: "auction_payment", public: false, parse: parseAuctionPayment },
   auctionChain: { key: "auction_chain", public: false, parse: parseAuctionChain },
   auctionResultSec: { key: "auction_result_sec", public: false, parse: parseAuctionResultSec },

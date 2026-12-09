@@ -61,6 +61,7 @@ import { staffApi } from "./orders/api.ts";
 import { SIT_RANGE, counterFrontMid, seatYawForX } from "../../shared/seat.ts";
 import { SellerSeats, seatPlan, sellerLabel } from "./sellerSeats.ts";
 import { createTarotTent } from "./tarotTent.ts";
+import type { TarotAiReply } from "../../shared/tarotAi.ts";
 import { cartCount, clearCart, onCartChange, setOrderGate } from "./cart.ts";
 import { buyButton } from "./buyButton.ts";
 import { openCheckout } from "./checkout.ts";
@@ -362,6 +363,10 @@ const sellerSeats = new SellerSeats(avatars);
 /** Lều xem bói Tarot ở đầu chợ (tarotTent.ts): thầy Tarot ngồi trong lều, đứng trước bàn thì mở bảng xem bài. */
 const tarot = createTarotTent({
   scene, camera, avatars,
+  ai: {
+    enabled: () => catalog.settings.tarotAi,
+    read: (req, signal) => api<TarotAiReply>("/api/tarot/reading", { method: "POST", body: JSON.stringify(req), signal }),
+  },
   pos: () => (me ? my : null),
   canPlay: () => !!me && !!room && !sitting && !customizing && !selfie && !uiLocked() && me.pose !== POSE_INCENSE && !incensePending,
   walkTo: (x, z) => { approach = null; arrivedAt = null; moveTarget = { x, z }; return moveTarget; },

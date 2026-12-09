@@ -42,7 +42,7 @@ describe("normalizeSettings / publicSettings", () => {
   it("phần công khai có chủ đề và tên cổng; không có thư viện nhạc, cài đặt đấu giá, danh sách cộng tác viên", () => {
     const track = { path: "stage-audio/0b7a3c1e-1234-4abc-8def-0123456789ab.mp3", title: "Bài A", size: 10 };
     const all = { ...DEFAULT_SETTINGS, gateTheme: "tet" as const, gateTitle: "X", stageTracks: [track], collaborators: ["ctv@x.vn"] };
-    const { stageTracks: _, auctionPayment: _p, auctionChain: _c, auctionResultSec: _r, auctionWebhook: _w, sellerWebhooks: _sw, marketWebhook: _mw, donationWebhook: _dw, collaborators: _cv, ...rest } = all;
+    const { stageTracks: _, auctionPayment: _p, auctionChain: _c, auctionResultSec: _r, auctionWebhook: _w, sellerWebhooks: _sw, marketWebhook: _mw, donationWebhook: _dw, collaborators: _cv, tarotAiModel: _tm, ...rest } = all;
     expect(publicSettings(all)).toEqual(rest);
     expect(normalizeSettings(publicSettings(all)).stageTracks).toEqual([]);
   });

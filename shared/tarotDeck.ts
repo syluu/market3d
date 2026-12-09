@@ -1,5 +1,5 @@
 /**
- * Bộ bài Tarot của lều xem bói (tarotTent.ts / tarotReading.ts): 22 lá Ẩn chính (Major Arcana), hình vẽ bằng CSS +
+ * Bộ bài Tarot của lều xem bói (client/src/tarotTent.ts, tarotReading.ts; server/tarot.ts viết prompt AI): 22 lá Ẩn chính (Major Arcana), hình vẽ bằng CSS +
  * biểu tượng, không dùng tranh của bộ bài nào. Phần thuần (rút bài, ghép lời giải), có test.
  *
  * Giọng văn nhẹ nhàng, tích cực: chỉ dùng chiều xuôi, lá "đáng sợ" (XIII, XV) đổi tên theo nghĩa chuyển hóa / cám dỗ.

@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { initRingToss } from "./ringToss.ts";
+import { tarotApiRoutes } from "./tarot.ts";
 import { MarketRoom, roomStats } from "./MarketRoom.ts";
 import { ROOM_NAME, SERVER_PORT } from "../shared/config.ts";
 import { env, imageBaseUrl } from "./env.ts";
@@ -152,11 +153,13 @@ const server = defineServer({
       auctionApiRoutes(app, { auth, sql, hub: auctionHub! });
       donationApiRoutes(app, { auth, sql, onChanged: donationsChanged });
       rentRoutes(app, { auth, sql, catalog });
+      tarotApiRoutes(app, { auth, sql, apiKey: env.openRouterKey });
+      if (!env.openRouterKey) console.log("[tarot] Chưa đặt OPENROUTER_API_KEY → lều Tarot dùng lời giải cố định");
     } else {
       // Không có DB / đăng nhập: chợ vẫn chạy, không có đấu giá.
       app.get("/api/auctions", (_req, res) => { res.json(EMPTY_AUCTION); });
       app.get("/api/donations/board", (_req, res) => { res.json(EMPTY_BOARD); });
-      app.use(["/api/admin", "/api/seller", "/api/uploads", "/api/orders", "/api/auctions", "/api/rent", "/api/donations"], (_req, res) => {
+      app.use(["/api/admin", "/api/seller", "/api/uploads", "/api/orders", "/api/auctions", "/api/rent", "/api/donations", "/api/tarot"], (_req, res) => {
         res.status(503).json({ error: "Cần DATABASE_URL và KC_ISSUER hoặc SUPABASE_URL" });
       });
     }

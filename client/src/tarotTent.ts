@@ -7,7 +7,7 @@ import type { Avatar, AvatarSystem } from "./avatars.ts";
 import type { LabelEntry } from "./labels.ts";
 import { Parts, unit, type V3 } from "./meshParts.ts";
 import { SEATED_LABEL_Y } from "./stallLayout.ts";
-import { createTarotReading, type TarotReading } from "./tarotReading.ts";
+import { createTarotReading, type TarotAi, type TarotReading } from "./tarotReading.ts";
 
 /**
  * Lều xem bói Tarot ở đầu chợ (bên phải lối đi, giữa gian ném vòng và sạp hàng 1): lều bát giác sọc tím, bàn tròn phủ
@@ -187,6 +187,8 @@ function glowTexture(): THREE.CanvasTexture {
 
 export interface TarotHost {
   scene: THREE.Scene;
+  /** Thầy Tarot AI (null = luôn dùng lời giải cố định). */
+  ai?: TarotAi | null;
   camera: THREE.Camera;
   avatars: AvatarSystem;
   /** Vị trí nhân vật của mình (null nếu chưa vào chợ). */
@@ -265,7 +267,7 @@ export function createTarotTent(h: TarotHost): TarotTent {
   let near = false;
   let pending: object | null = null;
   let t = 0;
-  const reading = createTarotReading();
+  const reading = createTarotReading(undefined, h.ai ?? null);
 
   const distToSpot = (p: { x: number; z: number }) => Math.hypot(p.x - TAROT_SPOT.x, p.z - TAROT_SPOT.z);
 

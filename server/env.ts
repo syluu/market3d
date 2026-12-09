@@ -43,6 +43,8 @@ export const env = {
    * Không đặt = đăng nhập Google qua Supabase như cũ.
    */
   keycloak: keycloakConfig(process.env),
+  /** Khóa OpenRouter cho thầy Tarot AI (server/tarot.ts). Trống = AI tắt, lều Tarot dùng lời giải cố định. Chỉ ở server. */
+  openRouterKey: (process.env.OPENROUTER_API_KEY ?? "").trim(),
 };
 
 export interface KeycloakConfig {

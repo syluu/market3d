@@ -120,6 +120,8 @@ describe("admin: trạng thái và thử model", () => {
     answer = () => Response.json({ error: { message: "model not found" } }, { status: 404 });
     expect(await (await call("admin", "POST", "/api/admin/tarot/test", { model: "x/y" })).json()).toMatchObject({ ok: false, error: /model not found/ });
     answer = () => Response.json({ error: { message: "Missing Authentication header" } }, { status: 401 });
-    expect(await (await call("admin", "POST", "/api/admin/tarot/test", { model: "x/y" })).json()).toMatchObject({ ok: false, error: /OPENROUTER_API_KEY sai/ });
+    expect(await (await call("admin", "POST", "/api/admin/tarot/test", { model: "x/y" })).json()).toMatchObject({ ok: false, error: /bị từ chối \(Missing Authentication header\)/ });
+    answer = () => Response.json({ error: { message: "API key expired." } }, { status: 401 });
+    expect(await (await call("admin", "POST", "/api/admin/tarot/test", { model: "x/y" })).json()).toMatchObject({ ok: false, error: /đã hết hạn/ });
   });
 });

@@ -47,9 +47,12 @@ export async function askOpenRouter(o: {
   const body = (await res.json().catch(() => null)) as
     { choices?: { message?: { content?: unknown } }[]; error?: { message?: unknown } } | null;
   if (!res.ok || body?.error) {
-    if (res.status === 401) throw new AiError("Khóa OPENROUTER_API_KEY sai hoặc đã bị thu hồi");
-    if (res.status === 402) throw new AiError("Tài khoản OpenRouter đã hết tiền, nạp thêm credit rồi thử lại");
     const why = typeof body?.error?.message === "string" ? body.error.message.slice(0, 200) : `HTTP ${res.status}`;
+    if (res.status === 401) {
+      const expired = /expired/i.test(why);
+      throw new AiError(expired ? "Khóa OPENROUTER_API_KEY đã hết hạn: tạo khóa mới ở openrouter.ai → Keys" : `Khóa OPENROUTER_API_KEY bị từ chối (${why})`);
+    }
+    if (res.status === 402) throw new AiError("Tài khoản OpenRouter đã hết tiền, nạp thêm credit rồi thử lại");
     throw new AiError(`OpenRouter báo lỗi: ${why}`);
   }
   const content = body?.choices?.[0]?.message?.content;

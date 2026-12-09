@@ -265,11 +265,6 @@ function applyDonationHud(s: PublicSettings) {
 // Gọi sau khi donationHud / ticker đã tạo (gọi sớm hơn → lỗi TDZ / undefined, cả trang không chạy).
 applyDonationHud(catalog.settings);
 announce.set(catalog.settings.announcements);
-/** Lịch sự kiện (events.ts): ô "Sắp diễn ra" ở cột phải, nhắc bằng chữ chạy + khung chat, dòng lịch trên thẻ vào chợ. */
-const eventsHud = mountEvents($("rightCol"), {
-  ticker, note: (t) => note(t), inMarket: () => !!me && !!room, go: (ev) => goToEvent(ev), joinLine: $("joinEvents"),
-});
-eventsHud.set(catalog.settings.events);
 /** Tên chợ trên thanh trên cùng (và tab trình duyệt) theo chữ trên cổng chào; chữ cuối tô màu nhấn như logo "CHỢ 3D". */
 function applyBrand(s: PublicSettings) {
   const words = s.gateTitle.trim().split(/\s+/);
@@ -476,6 +471,15 @@ let myKey = "";
 let myName = "";
 let me: Avatar | null = null;
 const my = { x: 0, z: 0 };
+/**
+ * Lịch sự kiện (events.ts): ô "Sắp diễn ra" ở cột phải, nhắc bằng chữ chạy + khung chat, dòng lịch trên thẻ vào chợ.
+ * Phải tạo SAU khi khai báo `room` / `me`: set() chạy ngay inMarket() → đọc `me` sớm hơn là lỗi TDZ, cả trang không chạy
+ * (chỉ lộ ra ở `npm run dev`; bản build gộp file đổi let thành var nên không lỗi).
+ */
+const eventsHud = mountEvents($("rightCol"), {
+  ticker, note: (t) => note(t), inMarket: () => !!me && !!room, go: (ev) => goToEvent(ev), joinLine: $("joinEvents"),
+});
+eventsHud.set(catalog.settings.events);
 const _sfxRight = new THREE.Vector3();
 let lastSent = { x: NaN, z: NaN, t: 0 };
 let pingMs = NaN;

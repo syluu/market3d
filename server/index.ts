@@ -57,6 +57,7 @@ const loader = sql
       }
       const r = await loadCatalogAndOwners(sql, IMG_BASE);
       loadedOwners = r.owners;
+      world.bots = r.bots; // cài đặt bot (riêng tư, không nằm trong catalog): room đọc ở nhịp bot kế tiếp
       return r.catalog;
     }
   : null;

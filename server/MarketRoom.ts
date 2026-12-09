@@ -20,6 +20,7 @@ import { onAuctionChanged, onCatalogChanged, onDonationsChanged, onOrderNotice, 
 import type { OrderNoticeMsg } from "../shared/notify.ts";
 import { authorizeJoin, JoinRejectedError, type JoinIdentity } from "./joinAuth.ts";
 import { applyPresence, checkSit, computePresence, ownedStall } from "./presence.ts";
+import { botName, newBot, stepBot, type BotBrain, type BotWorld } from "./bots.ts";
 
 /** client.auth của người đã đăng nhập (khách thì client.auth = true). */
 function isIdentity(v: unknown): v is JoinIdentity {
@@ -89,6 +90,14 @@ interface Track {
   toss: { seed: number; n: number; score: number; hits: number; lastAt: number } | null;
 }
 
+function newTrack(x: number, z: number, userId: string | null): Track {
+  return { x, z, t: performance.now(), userId, seatSlot: -1, emoteAt: -Infinity, poseAt: -Infinity, reactAt: -Infinity,
+    chatAt: -Infinity, chatText: "", chatDeniedAt: -Infinity, incenseSlot: -1, incenseAt: -Infinity, tossLane: -1, tossAt: -Infinity, toss: null };
+}
+
+/** Bật bot với số lớn: mỗi nhịp thêm tối đa chừng này bot (150 bot đủ sau 1 giây, không dồn một patch lớn). */
+const BOT_SPAWN_PER_TICK = 15;
+
 /** Hết chỗ quỳ trước bàn thờ (message "incenseDenied"). */
 export const MSG_INCENSE_FULL = "Bàn thờ đang đông người thắp hương, bạn chờ một chút nhé";
 /** Hết làn ném vòng (message "tossDenied"). */
@@ -118,11 +127,16 @@ export class MarketRoom extends Room<{ state: MarketState }> {
   private replaced = new Set<string>();
   /** Phiên đang chờ kết nối lại (để hủy khi bị tab mới thay). */
   private reconnecting = new Map<string, ReturnType<Room["allowReconnection"]>>();
+  /** Bot dạo chợ (id "bot-N" trong players / tracks như người thật, không có client). */
+  private bots = new Map<string, BotBrain>();
+  private botSeq = 0;
+  private botAt = performance.now();
 
   onCreate() {
     liveRooms.add(this);
     this.setPatchRate(1000 / TICK_HZ);
     this.clock.setInterval(() => this.aoiTick(), 1000 / AOI_HZ);
+    this.clock.setInterval(() => this.botTick(), 1000 / TICK_HZ);
     // Admin sửa sạp → báo mọi người tải lại /api/stalls (message nhỏ, không đưa sạp vào schema).
     this.offCatalog = onCatalogChanged(() => {
       this.broadcast("catalog", 1);
@@ -436,8 +450,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     // Sạp theo DB lúc vào phòng (mới hơn catalog trong RAM nếu sạp vừa được nối khi đăng nhập lần đầu).
     p.stall = id?.stallId ?? NO_STALL;
     p.pose = POSE_STAND;
-    this.tracks.set(client.sessionId, { x: spawn.x, z: spawn.z, t: performance.now(), userId: id?.userId ?? null, seatSlot: -1, emoteAt: -Infinity, poseAt: -Infinity, reactAt: -Infinity,
-      chatAt: -Infinity, chatText: "", chatDeniedAt: -Infinity, incenseSlot: -1, incenseAt: -Infinity, tossLane: -1, tossAt: -Infinity, toss: null });
+    this.tracks.set(client.sessionId, newTrack(spawn.x, spawn.z, id?.userId ?? null));
     // Cùng tài khoản vào lần nữa (tab/trình duyệt khác): ngắt các phiên cũ, mỗi tài khoản chỉ một nhân vật.
     // Khách (không đăng nhập) không có danh tính nên không gộp được.
     if (id) this.replaceOlderSessions(client.sessionId, id.userId);
@@ -634,6 +647,60 @@ export class MarketRoom extends Room<{ state: MarketState }> {
       if (c) c.leave(JOIN_REPLACED);
       else this.reconnecting.get(sid)?.reject(false); // như khi hết giờ chờ: Colyseus gọi onLeave
     }
+  }
+
+  // ---------- Bot dạo chợ ----------
+
+  /**
+   * Mỗi nhịp: thêm / bớt bot cho khớp cài đặt (world.bots), rồi cho từng bot bước một bước (server/bots.ts).
+   * Room chỉ tồn tại khi có người trong chợ, nên chợ vắng thì bot cũng không tốn gì.
+   * Số "online" trong chợ tính cả bot (trông như người thật); số liệu ở trang admin (ccu) chỉ đếm kết nối thật.
+   */
+  private botTick() {
+    const now = performance.now();
+    const dt = Math.min((now - this.botAt) / 1000, 0.5);
+    this.botAt = now;
+    const want = world.bots.enabled ? world.bots.count : 0;
+    if (want === this.bots.size && !want) return;
+    const w: BotWorld = { bounds: world.bounds, walk: world.walk, rows: world.rows, slots: [...stallSlots.values()] };
+    let changed = false;
+    for (const id of [...this.bots.keys()].slice(want).reverse()) { this.removeBot(id); changed = true; }
+    if (this.bots.size < want) {
+      const used = new Set([...this.bots.keys()].map((id) => this.state.players.get(id)?.name ?? ""));
+      for (let n = Math.min(want - this.bots.size, BOT_SPAWN_PER_TICK); n > 0; n--) {
+        const b = newBot(w, Math.random);
+        const id = `bot-${++this.botSeq}`;
+        const p = new Player();
+        p.name = botName(used, Math.random);
+        used.add(p.name);
+        p.look = Object.assign(new Look(), randomLook());
+        p.stall = NO_STALL;
+        p.pose = POSE_STAND;
+        p.x = Math.round(b.x * POS_SCALE);
+        p.z = Math.round(b.z * POS_SCALE);
+        this.bots.set(id, b);
+        this.tracks.set(id, newTrack(b.x, b.z, null));
+        this.state.players.set(id, p);
+        changed = true;
+      }
+    }
+    for (const [id, b] of this.bots) {
+      stepBot(b, w, dt, Math.random);
+      const tr = this.tracks.get(id), p = this.state.players.get(id);
+      if (!tr || !p) continue;
+      tr.x = b.x; tr.z = b.z; tr.t = now;
+      const x = Math.round(b.x * POS_SCALE), z = Math.round(b.z * POS_SCALE);
+      if (p.x !== x) p.x = x;
+      if (p.z !== z) p.z = z;
+    }
+    if (changed) this.state.online = this.state.players.size;
+  }
+
+  private removeBot(id: string) {
+    this.bots.delete(id);
+    this.state.players.delete(id);
+    this.tracks.delete(id);
+    for (const set of this.visible.values()) set.delete(id);
   }
 
   // ---------- AOI ----------

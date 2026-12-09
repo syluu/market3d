@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  ANNOUNCE_MAX, COLLAB_SETTINGS, DEFAULT_STREET_BANNERS, ANNOUNCE_SECONDS, ANNOUNCE_TITLE_MAX, DEFAULT_ANNOUNCEMENTS, DEFAULT_DONATION, DEFAULT_EFFECTS, DEFAULT_SETTINGS, DONATION_MESSAGE_MAX, DEFAULT_STAGE_MUSIC, EFFECT_FIELDS, GATE_THEMES, GATE_TITLE_MAX, STAGE_SLIDES_MAX, STAGE_URL_MAX,
+  ANNOUNCE_MAX, BOTS_MAX, COLLAB_SETTINGS, DEFAULT_STREET_BANNERS, ANNOUNCE_SECONDS, ANNOUNCE_TITLE_MAX, DEFAULT_ANNOUNCEMENTS, DEFAULT_DONATION, DEFAULT_EFFECTS, DEFAULT_SETTINGS, DONATION_MESSAGE_MAX, DEFAULT_STAGE_MUSIC, EFFECT_FIELDS, GATE_THEMES, GATE_TITLE_MAX, STAGE_SLIDES_MAX, STAGE_URL_MAX,
   mergeTrackEdits, normalizeSettings, parseSettingsPatch, publicSettings, resolveStageMusic, stageMusicTrackProblem,
 } from "./settings.ts";
 import { STAGE_AUDIO_MAX_BYTES, STAGE_TRACKS_MAX } from "./stageAudio.ts";
@@ -42,7 +42,7 @@ describe("normalizeSettings / publicSettings", () => {
   it("phần công khai có chủ đề và tên cổng; không có thư viện nhạc, cài đặt đấu giá, danh sách cộng tác viên", () => {
     const track = { path: "stage-audio/0b7a3c1e-1234-4abc-8def-0123456789ab.mp3", title: "Bài A", size: 10 };
     const all = { ...DEFAULT_SETTINGS, gateTheme: "tet" as const, gateTitle: "X", stageTracks: [track], collaborators: ["ctv@x.vn"] };
-    const { stageTracks: _, auctionPayment: _p, auctionChain: _c, auctionResultSec: _r, auctionWebhook: _w, sellerWebhooks: _sw, marketWebhook: _mw, donationWebhook: _dw, collaborators: _cv, tarotAiModel: _tm, ...rest } = all;
+    const { stageTracks: _, auctionPayment: _p, auctionChain: _c, auctionResultSec: _r, auctionWebhook: _w, sellerWebhooks: _sw, marketWebhook: _mw, donationWebhook: _dw, collaborators: _cv, tarotAiModel: _tm, bots: _b, ...rest } = all;
     expect(publicSettings(all)).toEqual(rest);
     expect(normalizeSettings(publicSettings(all)).stageTracks).toEqual([]);
   });
@@ -326,5 +326,22 @@ describe("băng rôn", () => {
   it("công khai (đi theo catalog) và cộng tác viên sửa được", () => {
     expect(publicSettings(DEFAULT_SETTINGS)).toHaveProperty("streetBanners");
     expect(COLLAB_SETTINGS).toContain("streetBanners");
+  });
+});
+
+describe("cài đặt bot", () => {
+  it("mặc định tắt; nhận số nguyên 0–BOTS_MAX", () => {
+    expect(DEFAULT_SETTINGS.bots.enabled).toBe(false);
+    expect(parseSettingsPatch({ bots: { enabled: true, count: BOTS_MAX } })).toEqual({ ok: true, value: { bots: { enabled: true, count: BOTS_MAX } } });
+    expect(parseSettingsPatch({ bots: { enabled: false, count: 0 } }).ok).toBe(true);
+  });
+  it("từ chối số bot ngoài khoảng, số lẻ, thiếu trường hoặc trường lạ", () => {
+    for (const bots of [{ enabled: true, count: BOTS_MAX + 1 }, { enabled: true, count: -1 }, { enabled: true, count: 2.5 },
+      { enabled: "yes", count: 3 }, { count: 3 }, { enabled: true, count: 3, x: 1 }, null]) {
+      expect(parseSettingsPatch({ bots }).ok).toBe(false);
+    }
+  });
+  it("không công khai", () => {
+    expect("bots" in publicSettings(DEFAULT_SETTINGS)).toBe(false);
   });
 });

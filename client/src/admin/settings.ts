@@ -4,8 +4,8 @@ import { api } from "../api.ts";
 import { ImageField } from "./imageField.ts";
 import type { AoiStatus } from "../../../shared/admin.ts";
 import {
-  AVATAR_STYLES, DONATION_MESSAGE_MAX, DONATION_TITLE_MAX, EFFECT_FIELDS, GATE_THEMES, GATE_TITLE_MAX, PERIOD_MODES,
-  type AuctionChain, type AvatarStyle, type EffectFlag, type Effects, type GateTheme, type MarketSettings, type PeriodMode,
+  AVATAR_STYLES, BOTS_MAX, DONATION_MESSAGE_MAX, DONATION_TITLE_MAX, EFFECT_FIELDS, GATE_THEMES, GATE_TITLE_MAX, PERIOD_MODES,
+  type AuctionChain, type AvatarStyle, type BotSettings, type EffectFlag, type Effects, type GateTheme, type MarketSettings, type PeriodMode,
 } from "../../../shared/settings.ts";
 import { BANKS, bankName, type PaymentInfo } from "../../../shared/orders.ts";
 import { CHAIN_GAP_SEC, RESULT_SEC } from "../../../shared/auction.ts";
@@ -200,6 +200,7 @@ const SECTIONS = [
   { id: "orders", title: "Đơn hàng: thông báo qua Google Chat", hint: "Webhook riêng từng sạp hoặc chung" },
   { id: "auction", title: "Đấu giá", hint: "Tài khoản nhận tiền, nối tiếp tự động, thông báo" },
   { id: "tarot", title: "Thầy Tarot AI", hint: "AI viết lời giải theo câu hỏi của khách" },
+  { id: "bots", title: "Bot dạo chợ", hint: "Thêm người đi dạo cho chợ đông, hoặc để thử tải" },
   { id: "aoi", title: "AOI – tầm nhìn", hint: "Số người và bán kính mỗi người thấy" },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]["id"];
@@ -233,6 +234,7 @@ export function SettingsTab({ imageBase }: { imageBase: string }) {
     orders: html`<${OrderWebhookCard} />`,
     auction: html`<${AuctionCard} /><${AuctionWebhookCard} />`,
     tarot: html`<${TarotAiCard} />`,
+    bots: html`<${BotCard} />`,
     aoi: html`<${AoiCard} />`,
   };
   const allOpen = open.size >= SECTIONS.length;
@@ -492,6 +494,48 @@ function TarotAiCard() {
             <p><i>“${test.reply.advice}”</i></p>
           </div>`
         : html`<p class="err">Thử không được: ${test.error}</p>`)}
+    </form>`;
+}
+
+/** Bot dạo chợ: bật / tắt và số bot. Lưu DB (server khởi động lại vẫn giữ), room thêm / bớt bot sau khoảng 1 giây. */
+function BotCard() {
+  const key = useSettingKey("bots");
+  const [form, setForm] = useState<BotSettings | null>(null);
+  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { key.load().then(setForm, (e) => setMsg({ text: errMsg(e), ok: false })); }, []);
+  if (!form) return html`<div class="card"><h3>Bot dạo chợ</h3><p class=${msg ? "err" : "muted"}>${msg?.text ?? "Đang tải…"}</p></div>`;
+
+  const countOk = Number.isInteger(form.count) && form.count >= 0 && form.count <= BOTS_MAX;
+  const save = async (e: Event) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      setForm(await key.save(form));
+      setMsg({ text: "Đã lưu lúc " + new Date().toLocaleTimeString("vi-VN") + " — trong chợ đổi sau khoảng 1 giây", ok: true });
+    } catch (err) { setMsg({ text: errMsg(err), ok: false }); }
+    setBusy(false);
+  };
+
+  return html`
+    <form class="card" onSubmit=${save}>
+      <h3>Bot dạo chợ</h3>
+      <label class="check">
+        <input type="checkbox" checked=${form.enabled}
+          onChange=${(e: Event) => { setForm({ ...form, enabled: (e.currentTarget as HTMLInputElement).checked }); setMsg(null); }} />
+        Bật bot dạo chợ
+      </label>
+      <label>Số bot (0–${BOTS_MAX})
+        <input type="number" step="1" min="0" max=${BOTS_MAX} value=${form.count}
+          onInput=${(e: Event) => { setForm({ ...form, count: Number(val(e)) }); setMsg(null); }} />
+      </label>
+      ${!countOk && html`<p class="err"><small>Số bot phải là số nguyên từ 0 đến ${BOTS_MAX}.</small></p>`}
+      <p class="muted"><small>Bot có tên và trang phục ngẫu nhiên, trông như người thật: đi dọc chợ, ghé đứng xem các sạp, xuống xem sân khấu.
+        Bot không chat, không mua hàng, không chơi trò nào. Số người online trong chợ tính cả bot; số online ở trang quản trị chỉ đếm người thật.</small></p>
+      <p class="muted"><small>Mỗi người chỉ nhận dữ liệu của những người gần nhất (xem mục AOI), nên thêm bot không làm băng thông vượt mức đó.
+        Máy yếu có thể giật hơn khi quanh mình đông người: hạ chất lượng hình ảnh xuống Thấp sẽ nhẹ hơn.</small></p>
+      <div class="row"><button class="primary" disabled=${busy || !countOk}>Lưu</button></div>
+      ${msg && html`<p class=${msg.ok ? "ok" : "err"}>${msg.text}</p>`}
     </form>`;
 }
 

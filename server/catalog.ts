@@ -7,7 +7,7 @@ import {
 import type { Sql } from "./db/index.ts";
 import type { StallOwner } from "./world.ts";
 import { loadSettings } from "./settings.ts";
-import { publicSettings } from "../shared/settings.ts";
+import { publicSettings, type BotSettings } from "../shared/settings.ts";
 import { acceptsOrders } from "../shared/orders.ts";
 
 interface StallRow {
@@ -39,7 +39,7 @@ const stallColumns = (sql: Sql) => sql`
   s.pay_bank, s.pay_account, s.pay_name,
   u.display_name as seller_name, u.look as seller_look`; // pay_*: chỉ để tính acceptsOrders, không gửi ra ngoài
 
-export async function loadCatalogAndOwners(sql: Sql, imageBase: string): Promise<{ catalog: Catalog; owners: Map<number, StallOwner> }> {
+export async function loadCatalogAndOwners(sql: Sql, imageBase: string): Promise<{ catalog: Catalog; owners: Map<number, StallOwner>; bots: BotSettings }> {
   const rows = await sql<StallRow[]>`
     select ${stallColumns(sql)}
     from stalls s left join users u on u.id = s.seller_id
@@ -57,7 +57,8 @@ export async function loadCatalogAndOwners(sql: Sql, imageBase: string): Promise
     list.push({ productId: it.id, category: it.category, image: it.image });
     counters.set(it.stall_id, list);
   }
-  const settings = publicSettings(await loadSettings(sql));
+  const all = await loadSettings(sql);
+  const settings = publicSettings(all);
   const maxSlot = rows.length ? rows[rows.length - 1].slot : -1;
   const owners = new Map<number, StallOwner>();
   for (const r of rows) if (r.seller_id) owners.set(r.id, { slot: r.slot, userId: r.seller_id });
@@ -68,6 +69,7 @@ export async function loadCatalogAndOwners(sql: Sql, imageBase: string): Promise
       settings,
     },
     owners,
+    bots: all.bots,
   };
 }
 

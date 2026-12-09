@@ -6,6 +6,7 @@ import type { AuctionMessage } from "../shared/auction.ts";
 import type { OrderNoticeMsg } from "../shared/notify.ts";
 import type { DonationMsg } from "../shared/donations.ts";
 import type { UserNotice } from "../shared/userNotice.ts";
+import { DEFAULT_BOTS, type BotSettings } from "../shared/settings.ts";
 
 /** Sạp đã có người bán: ô (để tính ghế) và user id của người bán. Chỉ ở server, không gửi ra ngoài. */
 export interface StallOwner { slot: number; userId: string }
@@ -22,11 +23,17 @@ export const world: {
   auth: Auth | null; allowGuests: boolean; stallOwners: Map<number, StallOwner>;
   /** Người bán đang mở trang /seller (POST /api/seller/presence). */
   sellerHeartbeats: SellerHeartbeats;
+  /** Số hàng sạp của dãy (theo catalog). */
+  rows: number;
+  /** Bot dạo chợ (cài đặt admin, nạp cùng catalog): room thêm / bớt bot cho khớp ở nhịp kế tiếp. */
+  bots: BotSettings;
 } = {
   bounds: { ...BOUNDS }, walk: walkRects(MIN_ROWS), auth: null, allowGuests: false, stallOwners: new Map(), sellerHeartbeats: new SellerHeartbeats(),
+  rows: MIN_ROWS, bots: { ...DEFAULT_BOTS },
 };
 
 export function setRows(rows: number) {
+  world.rows = rows;
   Object.assign(world.bounds, boundsForRows(rows));
   world.walk.splice(0, world.walk.length, ...walkRects(rows));
 }

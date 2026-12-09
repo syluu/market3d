@@ -274,7 +274,14 @@ export interface MarketSettings {
   donationWebhook: string | null;
   /** Email cộng tác viên (chữ thường): vào trang quản trị như admin trừ Cài đặt và Cộng tác viên. Chỉ admin xem / sửa. */
   collaborators: string[];
+  /** Bot dạo chợ (server/bots.ts): làm chợ đông hoặc để thử tải. Chỉ admin thấy; trong chợ bot trông như người thật. */
+  bots: BotSettings;
 }
+
+/** Bot dạo chợ: bật / tắt và số bot (0–BOTS_MAX). */
+export interface BotSettings { enabled: boolean; count: number }
+export const BOTS_MAX = 150;
+export const DEFAULT_BOTS: BotSettings = { enabled: false, count: 30 };
 
 export interface AuctionChain { enabled: boolean; gapSec: number }
 export const DEFAULT_AUCTION_CHAIN: AuctionChain = { enabled: false, gapSec: CHAIN_GAP_SEC.default };
@@ -288,11 +295,11 @@ export const DEFAULT_SETTINGS: MarketSettings = {
   streetBanners: DEFAULT_STREET_BANNERS, events: [], tarotAi: false, tarotAiModel: TAROT_AI_DEFAULT_MODEL,
   auctionPayment: null, auctionChain: DEFAULT_AUCTION_CHAIN, auctionResultSec: RESULT_SEC.default, auctionWebhook: null,
   sellerWebhooks: true, marketWebhook: null, donationWebhook: null,
-  collaborators: [],
+  collaborators: [], bots: DEFAULT_BOTS,
 };
 
 /** Các cài đặt không công khai (không có trong catalog): thư viện nhạc, cài đặt đấu giá. */
-export type PrivateSettingName = "stageTracks" | "tarotAiModel" | "auctionPayment" | "auctionChain" | "auctionResultSec" | "auctionWebhook" | "sellerWebhooks" | "marketWebhook" | "donationWebhook" | "collaborators";
+export type PrivateSettingName = "stageTracks" | "tarotAiModel" | "auctionPayment" | "auctionChain" | "auctionResultSec" | "auctionWebhook" | "sellerWebhooks" | "marketWebhook" | "donationWebhook" | "collaborators" | "bots";
 /** Phần gửi cho mọi người (trong catalog): bỏ các cài đặt không công khai. */
 export type PublicSettings = Omit<MarketSettings, PrivateSettingName>;
 
@@ -692,6 +699,17 @@ function parseAuctionResultSec(v: unknown): ParseResult<number> {
   return { ok: true, value: v };
 }
 
+function parseBots(v: unknown): ParseResult<BotSettings> {
+  if (!isObj(v)) return { ok: false, error: "Cài đặt bot không hợp lệ" };
+  const bad = onlyKeys(v, ["enabled", "count"], "Cài đặt bot");
+  if (bad) return { ok: false, error: bad };
+  if (typeof v.enabled !== "boolean") return { ok: false, error: "Bật bot phải là true/false" };
+  if (typeof v.count !== "number" || !Number.isInteger(v.count) || v.count < 0 || v.count > BOTS_MAX) {
+    return { ok: false, error: `Số bot phải là số nguyên từ 0 đến ${BOTS_MAX}` };
+  }
+  return { ok: true, value: { enabled: v.enabled, count: v.count } };
+}
+
 function parseTarotModel(v: unknown): ParseResult<string> {
   const t = typeof v === "string" ? v.trim() : "";
   if (!t || t.length > 100 || !TAROT_MODEL_RE.test(t)) return { ok: false, error: "Tên model phải có dạng nhà-cung-cấp/tên-model, vd. anthropic/claude-haiku-5.5" };
@@ -755,6 +773,7 @@ export const SETTING_FIELDS: { [K in keyof MarketSettings]: FieldDef<K> } = {
   marketWebhook: { key: "market_webhook", public: false, parse: parseChatWebhook },
   donationWebhook: { key: "donation_webhook", public: false, parse: parseChatWebhook },
   collaborators: { key: "collaborators", public: false, parse: parseCollaborators },
+  bots: { key: "bots", public: false, parse: parseBots },
 };
 
 export const SETTING_NAMES = Object.keys(SETTING_FIELDS) as (keyof MarketSettings)[];

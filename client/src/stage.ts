@@ -156,8 +156,11 @@ void main() { float d = length(vUv - 0.5) * 2.0; float a = pow(max(0.0, 1.0 - d)
 const LASER_FS = /* glsl */`
 uniform float uFade; varying vec2 vUv; varying vec3 vCol; varying float vDist;
 void main() {
-  float x = 1.0 - abs(vUv.x * 2.0 - 1.0);
-  float a = (pow(x, 6.0) * 1.6 + pow(x, 2.0) * 0.35) * pow(1.0 - vUv.y, 0.6) * uFade;
+  // pow() với cơ số âm cho NaN trên nhiều card (NVIDIA / AMD). vUv nội suy ở mép / đầu tia (MSAA lấy mẫu ngoài tam giác,
+  // sai số làm tròn) có thể lệch khỏi [0, 1] một chút → kẹp cơ số ≥ 0. Một điểm NaN qua glow (bloom) bị làm mờ lan ra
+  // cả màn hình → cả màn hình chớp đen / trắng lúc có lúc không.
+  float x = max(0.0, 1.0 - abs(vUv.x * 2.0 - 1.0));
+  float a = (pow(x, 6.0) * 1.6 + pow(x, 2.0) * 0.35) * pow(max(0.0, 1.0 - vUv.y), 0.6) * uFade;
   a *= smoothstep(1.0, 5.0, vDist); // tia laze lướt sát mắt cũng không loá cả màn hình
   gl_FragColor = vec4(vCol * a, 1.0);
 }`;

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { GATE_Z, STALL_SPACING, marketEndZ, stageZone, streetLength } from "../../shared/config.ts";
+import { GATE_Z, LAWN_INNER_X, STALL_SPACING, marketEndZ, stageZone, streetLength } from "../../shared/config.ts";
 import { Parts, unit } from "./meshParts.ts";
 
 /**
@@ -15,7 +15,7 @@ import { Parts, unit } from "./meshParts.ts";
  */
 
 /** Mép trong thảm cỏ dọc dãy sạp (lưng sạp ở |x| ≈ 10.2). */
-const LAWN_X0 = 11.6;
+const LAWN_X0 = LAWN_INNER_X;
 /** Mép trong thảm cỏ hai bên sân khấu (cột cờ sân trước ở |x| ≈ 16.3). */
 const LAWN_STAGE_X0 = 17.8;
 const LAWN_X1 = 90;

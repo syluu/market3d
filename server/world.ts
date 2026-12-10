@@ -1,5 +1,5 @@
 import { BOUNDS, MIN_ROWS, boundsForRows, type Bounds } from "../shared/config.ts";
-import { walkRects } from "../shared/stage.ts";
+import { walkArea, type Walk } from "../shared/stage.ts";
 import type { Auth } from "./auth.ts";
 import { SellerHeartbeats } from "./presence.ts";
 import type { AuctionMessage } from "../shared/auction.ts";
@@ -18,8 +18,8 @@ export interface StallOwner { slot: number; userId: string }
  */
 export const world: {
   bounds: Bounds;
-  /** Vùng đi được = hợp các hình chữ nhật (clampWalk). Luôn là cùng một mảng (sửa tại chỗ). */
-  walk: Bounds[];
+  /** Vùng đi được (shared/stage.ts Walk: các hình chữ nhật trừ các khối). Luôn là cùng một object (sửa tại chỗ). */
+  walk: Walk;
   auth: Auth | null; allowGuests: boolean; stallOwners: Map<number, StallOwner>;
   /** Người bán đang mở trang /seller (POST /api/seller/presence). */
   sellerHeartbeats: SellerHeartbeats;
@@ -28,14 +28,14 @@ export const world: {
   /** Bot dạo chợ (cài đặt admin, nạp cùng catalog): room thêm / bớt bot cho khớp ở nhịp kế tiếp. */
   bots: BotSettings;
 } = {
-  bounds: { ...BOUNDS }, walk: walkRects(MIN_ROWS), auth: null, allowGuests: false, stallOwners: new Map(), sellerHeartbeats: new SellerHeartbeats(),
+  bounds: { ...BOUNDS }, walk: walkArea(MIN_ROWS), auth: null, allowGuests: false, stallOwners: new Map(), sellerHeartbeats: new SellerHeartbeats(),
   rows: MIN_ROWS, bots: { ...DEFAULT_BOTS },
 };
 
 export function setRows(rows: number) {
   world.rows = rows;
   Object.assign(world.bounds, boundsForRows(rows));
-  world.walk.splice(0, world.walk.length, ...walkRects(rows));
+  Object.assign(world.walk, walkArea(rows));
 }
 
 /** Cập nhật chủ sạp (sau mỗi lần nạp catalog). Trả true nếu nội dung đổi → room cần đồng bộ lại người bán. */

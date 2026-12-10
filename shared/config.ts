@@ -118,6 +118,16 @@ export const ALTAR_NOOK: Bounds = { minX: ALTAR_X + 1.25, maxX: ENTRANCE_PATH.mi
 export const DONATION_GATE = { x: 7.3, z: ALTAR_Z, yaw: -Math.PI / 2 };
 export const DONATION_NOOK: Bounds = { minX: ENTRANCE_PATH.maxX, maxX: 6.45, minZ: ALTAR_Z - 1.1, maxZ: ALTAR_Z + 1.1 };
 
+/**
+ * Mép trong thảm cỏ dọc dãy sạp (client/src/scenery.ts). Toàn bộ nền lát giữa hai thảm cỏ, từ ngoài cổng tới cuối chợ,
+ * đi được (trừ chỗ có vật: sạp, chân cổng, bàn thờ… — shared/stage.ts walkBlocks); cỏ thì không.
+ */
+export const LAWN_INNER_X = 11.6;
+/** Nửa bề ngang nền lát đi được (chừa 0.3 m trước viền đá của thảm cỏ). */
+export const PAVED_HALF_W = LAWN_INNER_X - 0.3;
+/** Nền lát ngoài cổng đi được tới z này (mặt đất kéo tới GATE_Z − 30). */
+export const OUTSIDE_GATE_Z = GATE_Z - 26;
+
 /** Vùng đi mặc định (MIN_ROWS hàng). Server/client dùng boundsForRows(catalog.rows) khi đã có catalog. */
 export const BOUNDS: Bounds = boundsForRows(MIN_ROWS);
 
@@ -273,8 +283,12 @@ export function clamp(v: number, lo: number, hi: number) {
 }
 
 /** Điểm xuất hiện ngẫu nhiên ở đầu dãy. */
+/**
+ * Chỗ xuất hiện khi vào chợ: ngoài cổng, cách cổng ~20 m. Camera mặc định nhìn theo +z (về phía chợ)
+ * nên người mới vào thấy trọn cổng chào rồi mới đi vào.
+ */
 export function randomSpawn(): { x: number; z: number } {
-  return { x: (Math.random() - 0.5) * 8, z: -3 + Math.random() * 6 };
+  return { x: (Math.random() - 0.5) * 4, z: GATE_Z - 21 + Math.random() * 1.5 };
 }
 
 // ---- Mã lỗi khi server từ chối vào phòng (onAuth) ----

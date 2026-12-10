@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BOT_NAMES, botName, newBot, planRoute, stepBot, type BotWorld } from "./bots.ts";
 import { MIN_ROWS, boundsForRows } from "../shared/config.ts";
-import { walkDistance, walkRects } from "../shared/stage.ts";
+import { walkDistance, walkArea } from "../shared/stage.ts";
 
 /** rng có seed (LCG) để test lặp lại được. */
 function seeded(seed: number) {
@@ -9,7 +9,7 @@ function seeded(seed: number) {
   return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 0x100000000; };
 }
 
-const W: BotWorld = { bounds: boundsForRows(MIN_ROWS), walk: walkRects(MIN_ROWS), rows: MIN_ROWS, slots: [0, 3, 6] };
+const W: BotWorld = { bounds: boundsForRows(MIN_ROWS), walk: walkArea(MIN_ROWS), rows: MIN_ROWS, slots: [0, 3, 6] };
 
 describe("botName", () => {
   it("chọn tên chưa dùng; hết tên thì User + số, không trùng", () => {

@@ -30,6 +30,8 @@ describe("thanh toán", () => {
     expect(parsePaymentInput({ bank: null })).toBeNull();
     expect(() => parsePaymentInput({ bank: "999999", account: "123456", name: "AB" })).toThrow(/Ngân hàng/);
     expect(() => parsePaymentInput({ bank: "970436", account: "12ab56", name: "AB" })).toThrow(/Số tài khoản/);
+    expect(parsePaymentInput({ bank: "970436", account: "38", name: "AB" })?.account).toBe("38"); // từ 2 chữ số
+    expect(() => parsePaymentInput({ bank: "970436", account: "3", name: "AB" })).toThrow(/Số tài khoản/);
     expect(() => parsePaymentInput({ bank: "970436", account: "123456", name: "A1" })).toThrow(/Tên chủ tài khoản/);
   });
 });

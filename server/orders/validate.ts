@@ -67,7 +67,7 @@ export function parsePaymentInput(body: unknown): PaymentInfo | null {
   if (b.bank === null) return null;
   if (typeof b.bank !== "string" || !BANKS.some((x) => x.bin === b.bank)) throw new ValidationError("Ngân hàng không hợp lệ");
   const account = typeof b.account === "string" ? b.account.trim() : "";
-  if (!/^[0-9]{6,19}$/.test(account)) throw new ValidationError("Số tài khoản gồm 6–19 chữ số");
+  if (!/^[0-9]{2,19}$/.test(account)) throw new ValidationError("Số tài khoản gồm 2–19 chữ số");
   const name = typeof b.name === "string" ? normAccountName(b.name) : "";
   if (!/^[A-Z ]{2,50}$/.test(name)) throw new ValidationError("Tên chủ tài khoản cần 2–50 chữ cái");
   return { bank: b.bank, account, name };

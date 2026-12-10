@@ -146,7 +146,7 @@ export interface Donation {
 }
 export const DONATION_GOAL_MAX = 1_000_000_000_000;
 export const DEFAULT_DONATION: Donation = {
-  enabled: false, image: "", title: "Hòm công đức", message: "", payment: null, goal: 0, showTotal: true, showAmounts: true,
+  enabled: false, image: "", title: "Ủng hộ quỹ", message: "", payment: null, goal: 0, showTotal: true, showAmounts: true,
 };
 
 // ---- Box thông báo / quảng cáo góc trên bên phải ----
@@ -634,8 +634,8 @@ function parseStreetBanners(v: unknown): ParseResult<StreetBanners> {
 }
 
 function parseDonation(v: unknown): ParseResult<Donation> {
-  if (!isObj(v)) return { ok: false, error: "Hòm công đức không hợp lệ" };
-  const bad = onlyKeys(v, ["enabled", "image", "title", "message", "payment", "goal", "showTotal", "showAmounts"], "Hòm công đức");
+  if (!isObj(v)) return { ok: false, error: "Ủng hộ quỹ không hợp lệ" };
+  const bad = onlyKeys(v, ["enabled", "image", "title", "message", "payment", "goal", "showTotal", "showAmounts"], "Ủng hộ quỹ");
   if (bad) return { ok: false, error: bad };
   const enabled = v.enabled ?? false;
   if (typeof enabled !== "boolean") return { ok: false, error: "Bật hòm công đức phải là true/false" };
@@ -649,7 +649,7 @@ function parseDonation(v: unknown): ParseResult<Donation> {
   let payment: PaymentInfo | null = null;
   if (v.payment !== undefined && v.payment !== null) {
     const p = parseAuctionPayment(v.payment);
-    if (!p.ok) return { ok: false, error: `Hòm công đức: ${p.error.toLowerCase()}` };
+    if (!p.ok) return { ok: false, error: `Ủng hộ quỹ: ${p.error.toLowerCase()}` };
     payment = p.value;
   }
   const goal = v.goal ?? 0;
@@ -676,7 +676,7 @@ function parseAuctionPayment(v: unknown): ParseResult<PaymentInfo | null> {
   if (bad) return { ok: false, error: bad };
   if (typeof v.bank !== "string" || !BANKS.some((b) => b.bin === v.bank)) return { ok: false, error: "Ngân hàng không hợp lệ" };
   const account = typeof v.account === "string" ? v.account.trim() : "";
-  if (!/^[0-9]{6,19}$/.test(account)) return { ok: false, error: "Số tài khoản gồm 6–19 chữ số" };
+  if (!/^[0-9]{2,19}$/.test(account)) return { ok: false, error: "Số tài khoản gồm 2–19 chữ số" };
   const name = typeof v.name === "string" ? accountName(v.name) : "";
   if (!/^[A-Z ]{2,50}$/.test(name)) return { ok: false, error: "Tên chủ tài khoản cần 2–50 chữ cái" };
   return { ok: true, value: { bank: v.bank, account, name } };

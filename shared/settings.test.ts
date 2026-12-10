@@ -238,7 +238,9 @@ describe("hòm công đức và bảng độ mượt", () => {
     const pay = { bank: "970436", account: "0011001234567", name: "Quỹ Thiện Nguyện" };
     const r = parseSettingsPatch({ donation: { enabled: true, payment: pay, goal: 200_000_000 } });
     expect(r.ok && r.value.donation).toMatchObject({ enabled: true, image: "", payment: { ...pay, name: "QUY THIEN NGUYEN" }, goal: 200_000_000 });
-    expect(parseSettingsPatch({ donation: { enabled: true, payment: { ...pay, account: "12" } } }).ok).toBe(false);
+    expect(parseSettingsPatch({ donation: { enabled: true, payment: { ...pay, account: "1" } } }).ok).toBe(false);
+    expect(parseSettingsPatch({ donation: { enabled: true, payment: { ...pay, account: "3806" } } }).ok).toBe(true); // số tài khoản ngắn (tài khoản công ty)
+    expect(parseSettingsPatch({ donation: { enabled: true, payment: { ...pay, account: "1".repeat(20) } } }).ok).toBe(false);
     expect(parseSettingsPatch({ donation: { enabled: true, payment: pay, goal: -1 } }).ok).toBe(false);
     expect(parseSettingsPatch({ donation: { enabled: true, payment: pay, goal: 1.5 } }).ok).toBe(false);
     expect(parseSettingsPatch({ donation: { enabled: true, payment: null } }).ok).toBe(false); // không ảnh, không tài khoản

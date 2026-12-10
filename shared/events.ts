@@ -21,7 +21,7 @@ export const EVENT_PLACES = [
   { id: "stage", label: "Sân khấu" },
   { id: "altar", label: "Miếu Thần Tài (cạnh cổng)" },
   { id: "gate", label: "Cổng chợ" },
-  { id: "donation", label: "Hòm công đức cạnh sân khấu" },
+  { id: "donation", label: "Điểm ủng hộ cạnh sân khấu" },
   { id: "stall", label: "Một sạp (nhập mã ô)" },
 ] as const;
 export type EventPlace = (typeof EVENT_PLACES)[number]["id"];

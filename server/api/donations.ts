@@ -57,7 +57,7 @@ export function donationApiRoutes(app: Application, d: DonationDeps) {
   r.post("/", createLimit, handle(async (req, res) => {
     if (!canBid(userOf(req).email)) { res.status(403).json({ error: bidDeniedMessage() }); return; }
     const s = await loadSettings(d.sql);
-    if (!s.donation.enabled) throw new ValidationError("Hòm công đức đang tắt");
+    if (!s.donation.enabled) throw new ValidationError("Ủng hộ quỹ đang tắt");
     res.status(201).json(await createDonation(d.sql, userOf(req), parseDonationInput(req.body), s.donation.payment));
   }));
   r.get("/mine", handle(async (req, res) => {

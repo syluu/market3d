@@ -9,15 +9,18 @@ import type { Donation } from "../../shared/settings.ts";
 
 /**
  * Điểm ủng hộ (chỉ dựng khi admin bật settings.donation):
- *  - cạnh sân khấu (donationStageSpot): bảng QR quyên góp lớn 2.4 × 3 m, sơn son viền vàng, mã QR in thẳng trên bảng;
- *  - đối diện bàn thờ Thần Tài ở đầu chợ (DONATION_GATE): hòm công đức lớn, bảng chữ trên cao.
+ *  - cạnh sân khấu (donationStageSpot): bảng QR quyên góp lớn 2.4 × 3 m kiểu Giáng sinh (xanh lá, mái tuyết), mã QR in thẳng trên bảng;
+ *  - đối diện bàn thờ Thần Tài ở đầu chợ (DONATION_GATE): thùng ủng hộ hình hộp quà (xanh lá, nơ đỏ), bảng chữ trên cao.
+ * Cố ý KHÔNG dùng kiểu sơn son thếp vàng / chữ "công đức": đây là quyên góp từ thiện, không phải hòm ở chùa.
  * Bấm vào bảng / hòm (thử tia với hộp bao) → popup ủng hộ (donations.ts).
  *
- * Chi phí: bảng QR 2 draw call (khung gộp màu đỉnh, mặt bảng), hòm 3 draw call (khối gộp, bảng chữ, chữ "CÔNG ĐỨC").
+ * Chi phí: bảng QR 2 draw call (khung gộp màu đỉnh, mặt bảng), thùng 3 draw call (khối gộp, bảng chữ, chữ "ỦNG HỘ").
  */
 
-const RED = 0xa3141c, RED_DARK = 0x7a0d12, GOLD = 0xe8b13a, GOLD_DARK = 0xb8862a, STONE = 0x6d6560;
-/** Mặt trên thân hòm. */
+const GREEN = 0x1f8a4c, GREEN_DARK = 0x14532d, RIBBON = 0xc4161c, RIBBON_DARK = 0x8e1016, GOLD = 0xf2c94c, SNOW = 0xf4f7fb, WOOD = 0x8a5a3c;
+/** Màu vẽ chữ trên texture (khớp các màu khối ở trên). */
+const C_GREEN = "#14532d", C_SNOW = "#ffffff", C_GOLD = "#ffe14d", C_RED = "#c4161c";
+/** Mặt trên thân thùng. */
 const TOP = 1.45;
 /** Bảng chữ trên cao (tâm). */
 const SIGN_Y = 2.55;
@@ -33,25 +36,32 @@ export interface DonationBoxes {
 
 function body(): THREE.BufferGeometry {
   const P = new Parts();
-  P.box(STONE, [0, 0.08, 0], [1.6, 0.16, 1.2]); // bệ
-  P.box(RED, [0, 0.16 + (TOP - 0.16) / 2, 0], [1.35, TOP - 0.16, 0.95]); // thân
-  for (const y of [0.24, TOP - 0.05]) P.box(GOLD, [0, y, 0], [1.41, 0.1, 1.01]); // đai vàng trên / dưới
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) P.box(GOLD_DARK, [sx * 0.68, 0.16 + (TOP - 0.16) / 2, sz * 0.48], [0.07, TOP - 0.16, 0.07]); // nẹp góc
-  // Nắp: mặt đỏ thẫm, khe bỏ tiền màu tối, viền vàng quanh khe
-  P.box(RED_DARK, [0, TOP + 0.04, 0], [1.45, 0.08, 1.05]);
-  P.box(GOLD, [0, TOP + 0.085, 0], [0.7, 0.02, 0.18]);
-  P.box(0x16100e, [0, TOP + 0.095, 0], [0.56, 0.02, 0.07]);
-  // Khung chữ mặt trước (chữ là mesh riêng) và ổ khóa nhỏ
-  P.box(GOLD, [0, 0.86, 0.48], [1.08, 0.58, 0.02]);
-  P.add(unit.cyl(12), GOLD, [0, 0.42, 0.485], [Math.PI / 2, 0, 0], [0.16, 0.03, 0.16]);
-  // Hai cột vàng đỡ bảng chữ trên cao, mái nhỏ trên bảng
+  P.box(WOOD, [0, 0.08, 0], [1.6, 0.16, 1.2]); // bục gỗ
+  P.box(SNOW, [0, 0.165, 0], [1.62, 0.03, 1.22]); // tuyết phủ bục
+  P.box(GREEN, [0, 0.16 + (TOP - 0.16) / 2, 0], [1.35, TOP - 0.16, 0.95]); // thân hộp quà
+  // Ruy băng đỏ quấn dọc hai chiều (thò ra khỏi thân một chút để không nhấp nháy)
+  P.box(RIBBON, [-0.42, 0.16 + (TOP - 0.16) / 2, 0], [0.16, TOP - 0.16 + 0.01, 0.97]);
+  P.box(RIBBON, [0, 0.16 + (TOP - 0.16) / 2, 0], [1.37, TOP - 0.16 + 0.01, 0.16]);
+  // Nắp: xanh đậm, ruy băng chạy qua, nơ đỏ hai cánh; khe bỏ tiền màu tối viền vàng
+  P.box(GREEN_DARK, [0, TOP + 0.04, 0], [1.45, 0.08, 1.05]);
+  P.box(RIBBON, [-0.42, TOP + 0.045, 0], [0.16, 0.085, 1.07]);
+  P.box(RIBBON, [0, TOP + 0.045, 0], [1.47, 0.085, 0.16]);
+  for (const s of [-1, 1]) P.add(unit.ico(1), RIBBON_DARK, [-0.42 + s * 0.16, TOP + 0.16, 0], [0, 0, s * 0.5], [0.17, 0.1, 0.12]); // cánh nơ
+  P.add(unit.ico(1), RIBBON, [-0.42, TOP + 0.14, 0], [0, 0, 0], [0.08, 0.08, 0.08]); // nút nơ
+  P.box(GOLD, [0.32, TOP + 0.085, 0.28], [0.5, 0.02, 0.16]);
+  P.box(0x16100e, [0.32, TOP + 0.095, 0.28], [0.4, 0.02, 0.06]);
+  // Khung chữ mặt trước (chữ là mesh riêng)
+  P.box(SNOW, [0, 0.86, 0.48], [1.08, 0.58, 0.02]);
+  // Hai cột kẹo gậy (trắng, khoanh đỏ) đỡ bảng chữ trên cao, mái tuyết trên bảng
+  const postH = SIGN_Y - TOP + 0.1;
   for (const s of [-1, 1]) {
-    P.add(unit.cyl(8), GOLD_DARK, [s * 0.62, (TOP + SIGN_Y) / 2 + 0.05, -0.3], [0, 0, 0], [0.07, SIGN_Y - TOP + 0.1, 0.07]);
-    P.add(unit.ico(1), GOLD, [s * 0.88, SIGN_Y + 0.38, -0.3], [0, 0, 0], [0.12, 0.12, 0.12]);
+    P.add(unit.cyl(8), SNOW, [s * 0.62, (TOP + SIGN_Y) / 2 + 0.05, -0.3], [0, 0, 0], [0.07, postH, 0.07]);
+    for (let k = 0; k < 4; k++) P.add(unit.cyl(8), RIBBON, [s * 0.62, TOP + 0.15 + k * (postH / 4), -0.3], [0, 0, 0], [0.075, 0.06, 0.075]);
+    P.add(unit.ico(1), GOLD, [s * 0.88, SIGN_Y + 0.38, -0.3], [0, 0, 0], [0.12, 0.12, 0.12]); // ngôi sao / quả châu
   }
-  P.box(RED_DARK, [0, SIGN_Y, -0.32], [1.75, 0.62, 0.06]); // lưng bảng
-  P.box(RED, [0, SIGN_Y + 0.38, -0.3], [1.9, 0.08, 0.2], [0.15, 0, 0]); // mái bảng
-  P.box(GOLD, [0, SIGN_Y + 0.43, -0.3], [1.8, 0.04, 0.05]);
+  P.box(GREEN_DARK, [0, SIGN_Y, -0.32], [1.75, 0.62, 0.06]); // lưng bảng
+  P.box(SNOW, [0, SIGN_Y + 0.38, -0.3], [1.9, 0.1, 0.22], [0.15, 0, 0]); // mái tuyết
+  P.box(RIBBON, [0, SIGN_Y + 0.31, -0.29], [1.78, 0.04, 0.05]);
   return P.build()!;
 }
 
@@ -78,19 +88,21 @@ const QR_TOP = QR_BOTTOM + QR_H;
 /** Hộp bao (local) bảng QR để bấm chọn. */
 const QR_PICK_BOX = new THREE.Box3(new THREE.Vector3(-QR_W / 2 - 0.15, 0, -0.35), new THREE.Vector3(QR_W / 2 + 0.15, QR_TOP + 0.3, 0.35));
 
-/** Khung bảng QR: hai cột son, chân đá, lưng bảng, mái nhỏ viền vàng (một geometry màu đỉnh). */
+/** Khung bảng QR: hai cột kẹo gậy, chân gỗ phủ tuyết, lưng bảng xanh, mái tuyết (một geometry màu đỉnh). */
 function qrBoardFrame(): THREE.BufferGeometry {
   const P = new Parts();
   const postX = QR_W / 2 + 0.09;
   for (const s of [-1, 1]) {
-    P.box(STONE, [s * postX, 0.12, 0], [0.42, 0.24, 0.6]); // chân đá
-    P.box(RED, [s * postX, (QR_TOP + 0.25) / 2, -0.02], [0.14, QR_TOP + 0.25, 0.14]); // cột
-    P.add(unit.ico(1), GOLD, [s * postX, QR_TOP + 0.38, -0.02], [0, 0, 0], [0.18, 0.18, 0.18]); // núm vàng đầu cột
+    P.box(WOOD, [s * postX, 0.12, 0], [0.42, 0.24, 0.6]); // chân gỗ
+    P.box(SNOW, [s * postX, 0.255, 0], [0.44, 0.03, 0.62]); // tuyết trên chân
+    P.box(SNOW, [s * postX, (QR_TOP + 0.25) / 2, -0.02], [0.14, QR_TOP + 0.25, 0.14]); // cột kẹo gậy
+    for (let k = 0; k < 7; k++) P.box(RIBBON, [s * postX, 0.5 + k * 0.5, -0.02], [0.15, 0.12, 0.15]); // khoanh đỏ
+    P.add(unit.ico(1), GOLD, [s * postX, QR_TOP + 0.38, -0.02], [0, 0, 0], [0.18, 0.18, 0.18]); // ngôi sao đầu cột
   }
-  P.box(RED_DARK, [0, QR_BOTTOM + QR_H / 2, -0.06], [QR_W + 0.12, QR_H + 0.12, 0.08]); // lưng bảng
-  P.box(GOLD, [0, QR_BOTTOM - 0.06, -0.02], [QR_W + 0.1, 0.06, 0.1]); // nẹp dưới
-  P.box(RED, [0, QR_TOP + 0.16, -0.04], [QR_W + 0.6, 0.1, 0.36], [0.12, 0, 0]); // mái
-  P.box(GOLD, [0, QR_TOP + 0.22, -0.04], [QR_W + 0.5, 0.04, 0.06]);
+  P.box(GREEN_DARK, [0, QR_BOTTOM + QR_H / 2, -0.06], [QR_W + 0.12, QR_H + 0.12, 0.08]); // lưng bảng
+  P.box(RIBBON, [0, QR_BOTTOM - 0.06, -0.02], [QR_W + 0.1, 0.06, 0.1]); // nẹp dưới
+  P.box(SNOW, [0, QR_TOP + 0.16, -0.04], [QR_W + 0.6, 0.12, 0.38], [0.12, 0, 0]); // mái tuyết
+  P.box(RIBBON, [0, QR_TOP + 0.08, 0.02], [QR_W + 0.5, 0.04, 0.06]);
   return P.build()!;
 }
 
@@ -114,16 +126,16 @@ function qrBoardTexture(d: Donation, imageBase: string): { tex: THREE.CanvasText
   const W = 768, H = 960, Q = 540, qx = (W - Q) / 2, qy = 196;
   let cancelled = false;
   const tex = textTexture(W, H, (g) => {
-    g.fillStyle = "#8e1016"; g.fillRect(0, 0, W, H);
-    g.strokeStyle = "#e8b13a"; g.lineWidth = 10; g.strokeRect(10, 10, W - 20, H - 20);
-    g.lineWidth = 3; g.strokeRect(26, 26, W - 52, H - 52);
+    g.fillStyle = C_GREEN; g.fillRect(0, 0, W, H);
+    g.strokeStyle = C_SNOW; g.lineWidth = 10; g.strokeRect(10, 10, W - 20, H - 20);
+    g.strokeStyle = C_RED; g.lineWidth = 4; g.strokeRect(26, 26, W - 52, H - 52);
     g.textAlign = "center"; g.textBaseline = "middle";
-    g.fillStyle = "#ffd36b"; fitText(g, qrBoardTitle(d.title), W / 2, 92, W - 100, 64);
-    g.fillStyle = "#ffe9b0"; fitText(g, "♥ QUÉT MÃ ĐỂ ỦNG HỘ ♥", W / 2, 158, W - 120, 34);
+    g.fillStyle = C_SNOW; fitText(g, qrBoardTitle(d.title), W / 2, 92, W - 100, 64);
+    g.fillStyle = C_GOLD; fitText(g, "♥ QUÉT MÃ ĐỂ ỦNG HỘ ♥", W / 2, 158, W - 120, 34);
     g.fillStyle = "#fff"; g.fillRect(qx - 14, qy - 14, Q + 28, Q + 28);
-    g.fillStyle = "#8e1016"; fitText(g, "Đang tải mã QR…", W / 2, qy + Q / 2, Q - 40, 30);
-    g.fillStyle = "#ffe9b0"; fitText(g, d.payment ? `${bankName(d.payment.bank)} · ${d.payment.account}` : "Quét bằng app ngân hàng / ví điện tử", W / 2, qy + Q + 60, W - 100, 32);
-    g.fillStyle = "#ffd36b"; fitText(g, "👆 Bấm vào bảng để ủng hộ có tên trên bảng vinh danh", W / 2, qy + Q + 118, W - 90, 28);
+    g.fillStyle = C_GREEN; fitText(g, "Đang tải mã QR…", W / 2, qy + Q / 2, Q - 40, 30);
+    g.fillStyle = C_SNOW; fitText(g, d.payment ? `${bankName(d.payment.bank)} · ${d.payment.account}` : "Quét bằng app ngân hàng / ví điện tử", W / 2, qy + Q + 60, W - 100, 32);
+    g.fillStyle = C_GOLD; fitText(g, "👆 Bấm vào bảng để ủng hộ có tên trên bảng vinh danh", W / 2, qy + Q + 118, W - 90, 28);
   });
   const cv = tex.image as HTMLCanvasElement;
   const put = (src: CanvasImageSource) => {
@@ -137,7 +149,7 @@ function qrBoardTexture(d: Donation, imageBase: string): { tex: THREE.CanvasText
     if (cancelled) return;
     const g = cv.getContext("2d")!;
     g.fillStyle = "#fff"; g.fillRect(qx - 14, qy - 14, Q + 28, Q + 28);
-    g.fillStyle = "#8e1016"; fitText(g, "Bấm vào bảng để xem mã QR", W / 2, qy + Q / 2, Q - 40, 34);
+    g.fillStyle = C_GREEN; fitText(g, "Bấm vào bảng để xem mã QR", W / 2, qy + Q / 2, Q - 40, 34);
     tex.needsUpdate = true;
   };
   const payload = boardQrPayload(d);
@@ -163,22 +175,22 @@ function qrBoardTexture(d: Donation, imageBase: string): { tex: THREE.CanvasText
 
 /**
  * Dựng điểm ủng hộ: cạnh sân khấu là BẢNG QR lớn (thấy và quét được từ xa, bấm vào mở popup ủng hộ), đầu chợ đối diện bàn
- * thờ vẫn là hòm công đức.
+ * thờ là thùng ủng hộ hình hộp quà.
  */
 export function buildDonationBoxes(rows: number, d: Donation, imageBase: string): DonationBoxes {
   const geo = body();
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   const signTex = textTexture(512, 176, (g) => {
-    g.fillStyle = "#8e1016"; g.fillRect(0, 0, 512, 176);
-    g.strokeStyle = "#e8b13a"; g.lineWidth = 6; g.strokeRect(6, 6, 500, 164);
+    g.fillStyle = C_GREEN; g.fillRect(0, 0, 512, 176);
+    g.strokeStyle = C_SNOW; g.lineWidth = 6; g.strokeRect(6, 6, 500, 164);
     g.textAlign = "center"; g.textBaseline = "middle";
-    g.fillStyle = "#ffd36b"; fitText(g, d.title.toUpperCase(), 256, 70, 470, 54);
-    g.fillStyle = "#ffe9b0"; fitText(g, "Bấm vào hòm để xem mã QR ủng hộ", 256, 134, 470, 26);
+    g.fillStyle = C_SNOW; fitText(g, qrBoardTitle(d.title), 256, 70, 470, 54);
+    g.fillStyle = C_GOLD; fitText(g, "Bấm vào để xem mã QR ủng hộ", 256, 134, 470, 26);
   });
   const frontTex = textTexture(256, 128, (g) => {
-    g.fillStyle = "#8e1016"; g.fillRect(0, 0, 256, 128);
-    g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = "#ffd36b";
-    fitText(g, "CÔNG ĐỨC", 128, 50, 236, 48);
+    g.fillStyle = "#fffaf0"; g.fillRect(0, 0, 256, 128);
+    g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = C_RED;
+    fitText(g, "ỦNG HỘ", 128, 50, 236, 48);
     g.font = "700 30px 'Be Vietnam Pro', system-ui, sans-serif"; g.fillText("♥", 128, 98);
   });
   // Chữ tự sáng nhẹ để buổi tối vẫn đọc được.
@@ -209,7 +221,7 @@ export function buildDonationBoxes(rows: number, d: Donation, imageBase: string)
   face.position.set(0, QR_BOTTOM + QR_H / 2, -0.015);
   board.add(frameMesh, face);
 
-  // Hòm công đức đầu chợ.
+  // Thùng ủng hộ (hộp quà) đầu chợ.
   const box = place(DONATION_GATE);
   const m = new THREE.Mesh(geo, mat);
   m.castShadow = true;

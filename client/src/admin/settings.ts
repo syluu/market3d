@@ -196,7 +196,7 @@ function MarketCard() {
 const SECTIONS = [
   { id: "gate", title: "Cổng chào", hint: "Chủ đề trang trí, chữ trên cổng" },
   { id: "look", title: "Nhân vật & không khí", hint: "Kiểu nhân vật, ánh sáng, hiệu ứng" },
-  { id: "donation", title: "Hòm công đức", hint: "Tài khoản quỹ, mã QR, thông báo Google Chat" },
+  { id: "donation", title: "Ủng hộ quỹ", hint: "Tài khoản quỹ, mã QR, thông báo Google Chat" },
   { id: "orders", title: "Đơn hàng: thông báo qua Google Chat", hint: "Webhook riêng từng sạp hoặc chung" },
   { id: "auction", title: "Đấu giá", hint: "Tài khoản nhận tiền, nối tiếp tự động, thông báo" },
   { id: "tarot", title: "Thầy Tarot AI", hint: "AI viết lời giải theo câu hỏi của khách" },
@@ -283,7 +283,7 @@ function useSettingForm<K extends "donation">(key: K) {
 function DonationCard({ imageBase }: { imageBase: string }) {
   const { form, msg, setMsg, busy, setBusy, edit, save } = useSettingForm("donation");
   const hook = useSettingKey("donationWebhook");
-  if (!form) return html`<div class="card"><h3>Hòm công đức</h3><p class=${msg ? "err" : "muted"}>${msg?.text ?? "Đang tải…"}</p></div>`;
+  if (!form) return html`<div class="card"><h3>Ủng hộ quỹ</h3><p class=${msg ? "err" : "muted"}>${msg?.text ?? "Đang tải…"}</p></div>`;
   const pay = form.payment ?? { bank: BANKS[0].bin, account: "", name: "" };
   const editPay = (p: Partial<PaymentInfo>) => {
     const next = { ...pay, ...p };
@@ -292,11 +292,11 @@ function DonationCard({ imageBase }: { imageBase: string }) {
   const canEnable = !!form.image || !!form.payment;
   return html`
     <form class="card" onSubmit=${save}>
-      <h3>Hòm công đức (ủng hộ quỹ)</h3>
-      <p class="muted"><small>Bật thì trong chợ có hai hòm công đức lớn (cạnh sân khấu, đối diện bàn thờ Thần Tài ở cổng) và bảng
+      <h3>Ủng hộ quỹ (quyên góp)</h3>
+      <p class="muted"><small>Bật thì trong chợ có bảng QR ủng hộ cạnh sân khấu và thùng ủng hộ hình hộp quà đối diện bàn thờ Thần Tài ở cổng và bảng
         "Quỹ thiện nguyện" ở góc phải. <b>Khai tài khoản nhận</b> để người ủng hộ được tạo mã QR riêng (số tiền + nội dung UH…),
         bấm "Tôi đã chuyển khoản", rồi admin / cộng tác viên xác nhận ở tab <b>Ủng hộ</b> → tên lên bảng vinh danh
-        (hoặc "Người ẩn danh") và chạy chữ cảm ơn trên thanh trên cùng. Không khai tài khoản thì hòm chỉ hiện ảnh QR tĩnh,
+        (hoặc "Người ẩn danh") và chạy chữ cảm ơn trên thanh trên cùng. Không khai tài khoản thì chỉ hiện ảnh QR tĩnh,
         không có bảng vinh danh theo tên.</small></p>
       <div class="field"><b>Tài khoản nhận ủng hộ</b> <small class="muted">(nên là tài khoản riêng của quỹ)</small></div>
       <label>Ngân hàng
@@ -326,7 +326,7 @@ function DonationCard({ imageBase }: { imageBase: string }) {
       <label class="check">
         <input type="checkbox" checked=${form.enabled} disabled=${!canEnable && !form.enabled}
           onChange=${(e: Event) => edit({ enabled: (e.currentTarget as HTMLInputElement).checked })} />
-        Bật hòm công đức trong chợ ${!canEnable && html`<small class="muted">(cần tài khoản hoặc ảnh QR)</small>`}
+        Bật ủng hộ quỹ trong chợ ${!canEnable && html`<small class="muted">(cần tài khoản hoặc ảnh QR)</small>`}
       </label>
       <div class="row"><button class="primary" disabled=${busy}>Lưu</button></div>
       ${msg && html`<p class=${msg.ok ? "ok" : "err"}>${msg.text}</p>`}

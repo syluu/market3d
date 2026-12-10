@@ -21,6 +21,8 @@ export const DONATION_PRESETS = [20_000, 50_000, 100_000, 200_000, 500_000] as c
 /** Bảng vinh danh: chừng này lượt gần nhất. */
 export const BOARD_RECENT = 20;
 export const ANON_NAME = "Người ẩn danh";
+/** Tên trên lượt ủng hộ (cột display_name, giới hạn trong DB). */
+export const DONOR_NAME_MAX = 40;
 export const REJECT_REASON_MAX = 200;
 
 /** cancelled = người ủng hộ tự hủy mã chưa chuyển, hoặc mã chờ quá DONATION_PENDING_TTL_HOURS (lý do ở rejectReason). */

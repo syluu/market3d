@@ -1,10 +1,10 @@
 import type { Sql } from "../db/index.ts";
 import { ConflictError, NotFoundError } from "../admin/errors.ts";
-import { ValidationError, asObject } from "../validate.ts";
+import { ValidationError, asObject, normEmail } from "../validate.ts";
 import type { PaymentInfo } from "../../shared/orders.ts";
 import { formatVnd } from "../../shared/money.ts";
 import {
-  BOARD_RECENT, DONATION_CANCEL_EXPIRED, DONATION_CANCEL_SELF, DONATION_FILTERS, DONATION_MAX, DONATION_MIN, DONATION_OPEN_MAX,
+  BOARD_RECENT, DONOR_NAME_MAX, DONATION_CANCEL_EXPIRED, DONATION_CANCEL_SELF, DONATION_FILTERS, DONATION_MAX, DONATION_MIN, DONATION_OPEN_MAX,
   DONATION_PENDING_TTL_HOURS, REJECT_REASON_MAX, donationCode,
   type AdminDonation, type BoardVisibility, type DonationBoard, type DonationFilter, type DonationStatus, type DonationView,
 } from "../../shared/donations.ts";
@@ -37,6 +37,18 @@ export function parseDonationInput(body: unknown): DonationInput {
   const anonymous = b.anonymous ?? false;
   if (typeof anonymous !== "boolean") throw new ValidationError("Ẩn danh phải là true/false");
   return { amount, anonymous };
+}
+
+export interface ManualDonationInput { name: string; email: string | null; amount: number; anonymous: boolean }
+
+/** Ủng hộ nhập tay: tên (bắt buộc), email (có thể bỏ trống), số tiền, ẩn danh. */
+export function parseManualDonation(body: unknown): ManualDonationInput {
+  const b = asObject(body);
+  const { amount, anonymous } = parseDonationInput(b);
+  const name = typeof b.name === "string" ? b.name.replace(/\s+/g, " ").trim() : "";
+  if (!name || name.length > DONOR_NAME_MAX) throw new ValidationError(`Tên người ủng hộ cần 1–${DONOR_NAME_MAX} ký tự`);
+  const email = b.email == null || (typeof b.email === "string" && !b.email.trim()) ? null : normEmail(b.email);
+  return { name, email, amount, anonymous };
 }
 
 export function parseRejectReason(body: unknown): string {
@@ -76,7 +88,7 @@ export async function createDonation(
     }
     const [r] = await tx<Row[]>`
       insert into donations (user_id, display_name, anonymous, amount)
-      values (${user.id}, ${user.displayName.slice(0, 40)}, ${input.anonymous}, ${input.amount}) returning *`;
+      values (${user.id}, ${user.displayName.slice(0, DONOR_NAME_MAX)}, ${input.anonymous}, ${input.amount}) returning *`;
     return toView(r, payment);
   });
 }
@@ -125,9 +137,9 @@ export async function listAdmin(sql: Sql, filter: DonationFilter, q = ""): Promi
   const statuses = DONATION_FILTERS[filter];
   const like = `%${q.replace(/[%_\\]/g, (c) => "\\" + c)}%`;
   const rows = await sql<Row[]>`
-    select d.*, u.email from donations d left join users u on u.id = d.user_id
+    select d.*, coalesce(u.email, d.email) as email from donations d left join users u on u.id = d.user_id
     where ${statuses ? sql`d.status = any(${statuses as unknown as string[]})` : sql`true`}
-      and (${q === ""} or ('UH' || d.id) ilike ${like} or d.display_name ilike ${like} or coalesce(u.email, '') ilike ${like})
+      and (${q === ""} or ('UH' || d.id) ilike ${like} or d.display_name ilike ${like} or coalesce(u.email, d.email, '') ilike ${like})
     order by (d.status = 'claimed') desc, d.id desc limit 300`;
   return rows.map((r) => ({ ...toView(r, null), email: r.email ?? null }));
 }
@@ -151,7 +163,20 @@ export async function decideDonation(
     throw new ConflictError(action === "confirm" ? "Lượt này đã được xác nhận hoặc đã bị từ chối" : "Lượt này đã bị từ chối");
   }
   const [u] = r.user_id ? await sql<{ email: string }[]>`select email from users where id = ${r.user_id}` : [];
-  return { ...toView(r, null), email: u?.email ?? null };
+  return { ...toView(r, null), email: u?.email ?? r.email ?? null };
+}
+
+/**
+ * Admin / cộng tác viên thêm tay lượt ủng hộ (người chuyển qua QR mà không tạo mã / không bấm "đã chuyển"): vào thẳng trạng
+ * thái đã xác nhận. Email trùng tài khoản trong chợ thì gắn vào tài khoản đó (người ấy thấy trong "Lượt ủng hộ của tôi").
+ */
+export async function createManualDonation(sql: Sql, input: ManualDonationInput, actorId: string): Promise<AdminDonation> {
+  const [u] = input.email ? await sql<{ id: string }[]>`select id from users where lower(email) = ${input.email} limit 1` : [];
+  const [r] = await sql<Row[]>`
+    insert into donations (user_id, display_name, anonymous, amount, email, status, decided_at, decided_by)
+    values (${u?.id ?? null}, ${input.name}, ${input.anonymous}, ${input.amount}, ${input.email}, 'confirmed', now(), ${actorId})
+    returning *`;
+  return { ...toView(r, null), email: input.email };
 }
 
 /**

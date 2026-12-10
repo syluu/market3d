@@ -7,9 +7,9 @@ import { RateLimiter, rateLimit } from "../rateLimit.ts";
 import { handle } from "./handle.ts";
 import { chatLink, notifyChat, plain, publicOrigin, type FetchFn } from "../notify/chat.ts";
 import {
-  cancelDonation, claimDonation, createDonation, decideDonation, listAdmin, listMine, loadBoard, parseDonationInput, parseRejectReason,
+  cancelDonation, claimDonation, createDonation, createManualDonation, decideDonation, listAdmin, listMine, loadBoard, parseDonationInput, parseManualDonation, parseRejectReason,
 } from "../donations/donations.ts";
-import { DONATION_FILTERS, type DonationBoard, type DonationFilter, type DonationMsg, type DonationView } from "../../shared/donations.ts";
+import { DONATION_FILTERS, type AdminDonation, type DonationBoard, type DonationFilter, type DonationMsg, type DonationView } from "../../shared/donations.ts";
 import { formatVnd } from "../../shared/notify.ts";
 
 export interface DonationDeps {
@@ -85,14 +85,24 @@ export function adminDonationRoutes(r: Router, d: { sql: Sql; onChanged?: (m: Do
     const search = typeof q.q === "string" ? q.q.trim().slice(0, 80) : "";
     res.json({ donations: await listAdmin(d.sql, status, search), board: await loadBoard(d.sql, (await loadSettings(d.sql)).donation, true) });
   }));
-  const decide = (action: "confirm" | "reject") => handle(async (req, res) => {
-    const reason = action === "reject" ? parseRejectReason(req.body) : "";
-    const row = await decideDonation(d.sql, idOf(req), action, userOf(req).id, reason);
+  // Bảng vinh danh đổi → room gửi cho mọi người (kèm lời cảm ơn khi có lượt vừa được xác nhận).
+  const broadcast = async (row: AdminDonation, thanks: boolean) => {
     invalidateBoard();
     const vis = (await loadSettings(d.sql)).donation;
     const board = await loadBoard(d.sql, vis);
     const thank = { name: row.anonymous ? null : row.name, amount: vis.showAmounts ? row.amount : null };
-    d.onChanged?.({ board, ...(action === "confirm" ? { thank } : {}) });
+    d.onChanged?.({ board, ...(thanks ? { thank } : {}) });
+  };
+  // Thêm tay (người chuyển qua QR mà không tạo mã trong chợ): vào thẳng "Đã xác nhận".
+  r.post("/donations", handle(async (req, res) => {
+    const row = await createManualDonation(d.sql, parseManualDonation(req.body), userOf(req).id);
+    await broadcast(row, true);
+    res.status(201).json(row);
+  }));
+  const decide = (action: "confirm" | "reject") => handle(async (req, res) => {
+    const reason = action === "reject" ? parseRejectReason(req.body) : "";
+    const row = await decideDonation(d.sql, idOf(req), action, userOf(req).id, reason);
+    await broadcast(row, action === "confirm");
     res.json(row);
   });
   r.post("/donations/:id/confirm", decide("confirm"));

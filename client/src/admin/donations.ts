@@ -3,11 +3,12 @@ import { errMsg, html, val } from "./html.ts";
 import { api } from "../api.ts";
 import { formatVnd } from "../../../shared/notify.ts";
 import {
-  DONATION_STATUS_LABEL, type AdminDonation, type DonationBoard, type DonationFilter,
+  DONATION_MAX, DONATION_MIN, DONATION_STATUS_LABEL, DONOR_NAME_MAX, type AdminDonation, type DonationBoard, type DonationFilter,
 } from "../../../shared/donations.ts";
 
 const FILTERS: [DonationFilter, string][] = [["open", "Chờ xác nhận"], ["confirmed", "Đã xác nhận"], ["rejected", "Không xác nhận"], ["all", "Tất cả"]];
 const POLL_MS = 15_000;
+const EMPTY_FORM = { name: "", email: "", amount: "", anonymous: false };
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" }) : "");
 
 /**
@@ -54,6 +55,30 @@ export function DonationsTab() {
     setBusy(null);
   };
 
+  // Thêm tay: người chuyển qua QR mà không tạo mã / không bấm "đã chuyển" → vào thẳng "Đã xác nhận".
+  const [form, setForm] = useState<typeof EMPTY_FORM | null>(null);
+  const [formErr, setFormErr] = useState("");
+  const [saving, setSaving] = useState(false);
+  const addManual = async (e: Event) => {
+    e.preventDefault();
+    if (!form) return;
+    const amount = Number(form.amount.replace(/[.,\s]/g, ""));
+    if (!form.name.trim()) { setFormErr("Nhập tên người ủng hộ"); return; }
+    if (!Number.isInteger(amount) || amount < DONATION_MIN || amount > DONATION_MAX) {
+      setFormErr(`Số tiền từ ${formatVnd(DONATION_MIN)} đến ${formatVnd(DONATION_MAX)}`); return;
+    }
+    if (!confirm(`Thêm ${formatVnd(amount)} của ${form.name.trim()} (đã chuyển khoản)? Tên lên bảng vinh danh và cả chợ thấy lời cảm ơn.`)) return;
+    setSaving(true); setFormErr("");
+    try {
+      await api("/api/admin/donations", { method: "POST",
+        body: JSON.stringify({ name: form.name.trim(), email: form.email.trim(), amount, anonymous: form.anonymous }) });
+      setForm(null);
+      await load();
+    } catch (e) { setFormErr(errMsg(e)); }
+    setSaving(false);
+  };
+  const patch = (p: Partial<typeof EMPTY_FORM>) => setForm((f) => (f ? { ...f, ...p } : f));
+
   return html`
     ${board && html`<div class="cards">
       <div><small class="muted">Đã quyên góp</small><b>${formatVnd(board.total ?? 0)}</b>${board.goal > 0 && html`<small class="muted">/ ${formatVnd(board.goal)}</small>`}</div>
@@ -67,7 +92,29 @@ export function DonationsTab() {
         onKeyDown=${(e: KeyboardEvent) => { if (e.key === "Enter") setQ(text.trim()); }} />
       <button type="button" onClick=${() => setQ(text.trim())}>Tìm</button>
       <button type="button" onClick=${() => { void load(); }}>Tải lại</button>
+      <button type="button" class="primary" onClick=${() => { setForm(form ? null : { ...EMPTY_FORM }); setFormErr(""); }}>
+        ${form ? "Đóng" : "+ Thêm ủng hộ"}</button>
     </div>
+    ${form && html`<form class="card" onSubmit=${addManual}>
+      <h3>Thêm ủng hộ thủ công</h3>
+      <p class="muted"><small>Cho người đã chuyển khoản qua QR mà không tạo mã / không bấm "Tôi đã chuyển khoản". Lượt thêm ở đây
+        có trạng thái <b>Đã xác nhận</b> ngay. Email trùng tài khoản trong chợ thì người đó thấy lượt này trong mục ủng hộ của mình.</small></p>
+      <div class="row wrap">
+        <input placeholder="Tên người ủng hộ" maxLength=${DONOR_NAME_MAX} value=${form.name} required
+          onInput=${(e: Event) => patch({ name: val(e) })} style="flex:1;min-width:180px" />
+        <input type="email" placeholder="Email (không bắt buộc)" value=${form.email}
+          onInput=${(e: Event) => patch({ email: val(e) })} style="flex:1;min-width:200px" />
+        <input inputmode="numeric" placeholder="Số tiền (đ)" value=${form.amount} required
+          onInput=${(e: Event) => patch({ amount: val(e) })} style="width:140px" />
+      </div>
+      <div class="row wrap">
+        <label><input type="checkbox" checked=${form.anonymous}
+          onChange=${(e: Event) => patch({ anonymous: (e.target as HTMLInputElement).checked })} /> Ẩn danh trên bảng vinh danh</label>
+        <span class="muted"><small>Trạng thái: <b>Đã chuyển khoản (đã xác nhận)</b></small></span>
+        <button class="primary" disabled=${saving}>${saving ? "Đang lưu…" : "Thêm"}</button>
+      </div>
+      ${formErr && html`<p class="err">${formErr}</p>`}
+    </form>`}
     ${err && html`<p class="err">${err}</p>`}
     ${!rows ? html`<p class="muted">Đang tải…</p>` : !rows.length ? html`<p class="muted">Không có lượt ủng hộ nào.</p>` : html`
       <div class="table-wrap"><table>

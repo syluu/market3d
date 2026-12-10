@@ -167,6 +167,31 @@ describe("báo đã chuyển → admin xác nhận → bảng vinh danh", () => 
     expect(admin).toMatchObject({ total: 250_000, goal: 1_000_000, recent: [{ amount: 250_000 }] });
   });
 
+  it("thêm tay: chỉ staff; vào thẳng đã xác nhận, lên bảng + lời cảm ơn; email trùng tài khoản thì gắn vào người đó; tìm được theo email", async () => {
+    const body = { name: "  Cô   Lan ", email: "Lan@Gmail.com", amount: 500_000 };
+    expect((await call("an", "POST", "/api/admin/donations", body)).status).toBe(403);
+    for (const bad of [{ ...body, name: " " }, { ...body, name: "x".repeat(41) }, { ...body, email: "khong-phai-email" }, { ...body, amount: 999 }, { ...body, anonymous: "y" }]) {
+      expect((await call("admin", "POST", "/api/admin/donations", bad)).status).toBe(400);
+    }
+    const r = await json(await call("admin", "POST", "/api/admin/donations", body));
+    expect(r.status).toBe(201);
+    expect(r.body).toMatchObject({ name: "Cô Lan", email: "lan@gmail.com", amount: 500_000, status: "confirmed", anonymous: false });
+    expect(msgs.at(-1)).toMatchObject({ board: { total: 500_000, count: 1 }, thank: { name: "Cô Lan", amount: 500_000 } });
+    const list = (await json(await call("admin", "GET", "/api/admin/donations?status=all&q=lan@gmail"))).body.donations;
+    expect(list).toMatchObject([{ id: r.body.id, email: "lan@gmail.com" }]);
+    // không email, ẩn danh
+    const anon = await json(await call("admin", "POST", "/api/admin/donations", { name: "Chú Ba", email: "", amount: 50_000, anonymous: true }));
+    expect(anon.body).toMatchObject({ email: null, anonymous: true, status: "confirmed" });
+    expect(msgs.at(-1)!.thank).toEqual({ name: null, amount: 50_000 });
+    // email của tài khoản trong chợ → người đó thấy trong "của tôi"
+    await call("an", "GET", "/api/donations/mine"); // bảo đảm đã có user an
+    const linked = (await json(await call("admin", "POST", "/api/admin/donations", { name: "An", email: "an@x.vn", amount: 20_000 }))).body;
+    expect((await json(await call("an", "GET", "/api/donations/mine"))).body.donations.map((x: { id: number }) => x.id)).toEqual([linked.id]);
+    // nhật ký
+    const [log] = await db.sql<{ action: string; target: string }[]>`select action, target from admin_audit where action = 'donation.create' order by id desc limit 1`;
+    expect(log).toEqual({ action: "donation.create", target: `UH${linked.id}` });
+  });
+
   it("tìm theo mã / tên / email; bộ lọc", async () => {
     const a = await give("an"); const b = await give("binh");
     await call("admin", "POST", `/api/admin/donations/${b.id}/confirm`);

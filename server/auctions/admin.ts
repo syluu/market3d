@@ -63,12 +63,15 @@ export async function updateLot(sql: Sql, id: number, patch: Partial<LotInput>, 
   return adminView(sql, id);
 }
 
-/** Xóa: món nháp, hoặc món đã kết thúc / hủy mà không có người thắng. Món có người thắng giữ lại (theo dõi thanh toán). */
+/**
+ * Xóa hẳn món (kèm mọi lượt trả giá): mọi trạng thái trừ đang đấu (đang đấu thì "Hủy phiên" trước). Món đã có người thắng
+ * cũng xóa được (dọn dữ liệu thử trước khi mở chợ) — món rời giỏ của người thắng, không gửi thông báo.
+ */
 export async function deleteLot(sql: Sql, id: number): Promise<void> {
-  const r = await mustGet(sql, id);
-  const ok = r.status === "draft" || ((r.status === "ended" || r.status === "cancelled") && !r.winner_id);
-  if (!ok) throw new ConflictError(r.winner_id ? "Món đã có người thắng, không xóa được" : "Chỉ xóa được món nháp hoặc món đã kết thúc");
-  await sql`delete from auction_lots where id = ${id}`;
+  const r = await sql`delete from auction_lots where id = ${id} and status <> 'live' returning id`;
+  if (r.length) return;
+  await mustGet(sql, id);
+  throw new ConflictError("Món đang đấu giá — hủy phiên trước rồi mới xóa");
 }
 
 /** Lên lịch / đổi giờ / Bắt đầu ngay (startsAt ≤ bây giờ). Món nháp hoặc đã lên lịch. */

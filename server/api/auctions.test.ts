@@ -143,6 +143,10 @@ describe("thắng → giỏ → báo chuyển khoản → admin xác nhận", ()
     expect((await call("admin", "PUT", `/api/admin/auctions/${id}/pay`, { status: "lost" })).status).toBe(400);
     const bids = await json(await call("admin", "GET", `/api/admin/auctions/${id}/bids`));
     expect(bids.body.bids).toEqual([expect.objectContaining({ email: "an@x.vn", amount: 260_000 })]);
+    // Món đã có người thắng (đã thanh toán) vẫn xóa được — dọn dữ liệu thử: rời giỏ người thắng, mất cả lượt trả giá.
+    expect((await call("admin", "DELETE", `/api/admin/auctions/${id}`)).status).toBe(204);
+    expect((await json(await call("an", "GET", "/api/auctions/won"))).body.lots).toEqual([]);
+    expect(await db.sql`select 1 from auction_bids where lot_id = ${id}`).toHaveLength(0);
   });
 
   it("có webhook: người thắng báo đã chuyển khoản → gửi đúng một tin Google Chat", async () => {
@@ -232,9 +236,12 @@ describe("admin", () => {
     expect(pub.upcoming).toHaveLength(1);
     expect(pub.upcoming[0]).toMatchObject({ startPrice: null, step: null });
     expect((await json(await call("none", "GET", `/api/auctions/${created.body.id}`))).body).toMatchObject({ startPrice: null, step: null });
-    await call("admin", "DELETE", `/api/admin/auctions/${created.body.id}`).then((r) => expect(r.status).toBe(409));
-
     const id = await startLot();
+    expect((await call("admin", "DELETE", `/api/admin/auctions/${id}`)).status).toBe(409); // đang đấu → hủy phiên trước
+    expect((await call("admin", "DELETE", `/api/admin/auctions/${created.body.id}`)).status).toBe(204); // đã lên lịch xóa được
+    expect((await json(await call("none", "GET", "/api/auctions"))).body.upcoming).toEqual([]);
+    expect((await call("admin", "DELETE", `/api/admin/auctions/${created.body.id}`)).status).toBe(404);
+
     const c = await json(await call("admin", "POST", `/api/admin/auctions/${id}/cancel`, { reason: "Hết hàng" }));
     expect(c.body).toMatchObject({ status: "cancelled", cancelReason: "Hết hàng" });
     expect(msgs.at(-1)?.event).toEqual({ type: "cancel", lotId: id });

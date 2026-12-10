@@ -246,7 +246,11 @@ export function AuctionsTab(p: { imageBase: string }) {
     if (reason !== null) void post(l.id, "cancel", { reason });
   };
   const remove = (l: AdminLot) => {
-    if (confirm(`Xóa "${l.title}"?`)) void run(() => api(`/api/admin/auctions/${l.id}`, { method: "DELETE" }));
+    const msg = l.winner
+      ? `Xóa hẳn "${l.title}"? Món này đã có người thắng (${l.winner.name}, ${formatVnd(l.finalPrice ?? 0)}).\n`
+        + "Món và mọi lượt trả giá bị xóa vĩnh viễn, rời giỏ của người thắng (không gửi thông báo). Chỉ nên dùng để dọn dữ liệu thử."
+      : `Xóa hẳn "${l.title}"${l.bidCount ? ` cùng ${l.bidCount} lượt trả giá` : ""}? Không khôi phục được.`;
+    if (confirm(msg)) void run(() => api(`/api/admin/auctions/${l.id}`, { method: "DELETE" }));
   };
   const setPay = (l: AdminLot, status: PayStatus) =>
     run(() => api(`/api/admin/auctions/${l.id}/pay`, { method: "PUT", body: JSON.stringify({ status }) }));
@@ -306,6 +310,7 @@ export function AuctionsTab(p: { imageBase: string }) {
           <button disabled=${busy || draft !== null} onClick=${() => setDraft(fromLot(l))}>Sửa</button>
           <button disabled=${busy} onClick=${() => { void post(l.id, "unschedule"); }}>Về nháp</button>
           <button class="danger" disabled=${busy} onClick=${() => cancel(l)}>Hủy</button>
+          <button class="danger" disabled=${busy} onClick=${() => remove(l)}>Xóa</button>
         </td></tr>`)}
     </tbody></table>`}
 
@@ -347,8 +352,8 @@ export function AuctionsTab(p: { imageBase: string }) {
             title="Người thắng không thanh toán" onClick=${() => voidResult(l)}>Hủy kết quả</button>`}
           ${l.result === "void" && l.bidCount > 0 && html`<button disabled=${busy} onClick=${() => offer(l)}>Mời người giá cao thứ hai</button>`}
           ${bidsToggle(l)}
-          ${!l.winner && html`<button disabled=${busy} onClick=${() => { void post(l.id, "relist"); }}>Đấu lại</button>
-            <button class="danger" disabled=${busy} onClick=${() => remove(l)}>Xóa</button>`}
+          ${!l.winner && html`<button disabled=${busy} onClick=${() => { void post(l.id, "relist"); }}>Đấu lại</button>`}
+          <button class="danger" disabled=${busy} onClick=${() => remove(l)}>Xóa</button>
         </td></tr>`)}
     </tbody></table>`}
     <p class="muted"><small>${LOT_STATUS_LABEL.scheduled}: tự mở đúng giờ, mỗi lúc một món; món chốt xong thì màn hình sân khấu hiện người thắng

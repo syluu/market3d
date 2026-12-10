@@ -1,5 +1,5 @@
 import type * as THREE from "three";
-import { POSE_INCENSE, POSE_SIT, POSE_STAND, WALK_SPEED, type Look } from "../../shared/config.ts";
+import { MAX_CLIENTS, POSE_INCENSE, POSE_SIT, POSE_STAND, WALK_SPEED, type Look } from "../../shared/config.ts";
 import { DANCE_BPM, emoteById } from "../../shared/emotes.ts";
 import type { AvatarStyle } from "../../shared/settings.ts";
 import { incenseStep, type IncenseStep } from "../../shared/incense.ts";
@@ -20,8 +20,8 @@ import { ChibiRenderer } from "./avatarChibi.ts";
  * góc khớp tính trong emotePose.ts, dùng chung cho cả hai kiểu.
  */
 
-/** MAX_CLIENTS (250, khi tắt AOI) + người ngồi tĩnh ở các sạp vắng. */
-const CAPACITY = 400;
+/** MAX_CLIENTS (khi tắt AOI thì thấy hết) + người ngồi tĩnh ở các sạp vắng. */
+const CAPACITY = MAX_CLIENTS + 150;
 /** Đi nhanh hơn chừng này (m/s) thì động tác ngắn dừng lại. */
 const EMOTE_CANCEL_SPEED = 0.5;
 const FAR_DIST = 32;

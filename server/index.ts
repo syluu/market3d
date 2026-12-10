@@ -147,7 +147,10 @@ const server = defineServer({
     if (auth && sql) {
       adminApiRoutes(app, {
         auth, sql, catalog, images, imageBase: IMG_BASE, auctionHub: auctionHub!, onDonations: donationsChanged,
-        stats: async () => ({ online: await ccu(), visibleAvg: roomStats.aoiVisibleAvg }),
+        stats: async () => ({
+          online: await ccu(), visibleAvg: roomStats.aoiVisibleAvg,
+          crowd: { crowded: roomStats.crowded, botsPaused: roomStats.botsPaused, aoiMax: roomStats.aoiMax },
+        }),
       });
       const seller = sellerApiRoutes(app, { auth, sql, catalog, images });
       orderApiRoutes(app, { auth, sql, seller, onOrder: purchased, onNotice: orderNotice, onPaymentChanged: () => catalog.reload() });

@@ -20,7 +20,12 @@ export const WALK_SPEED = 4.2; // m/s
 /** Tốc độ tối đa server chấp nhận (có dung sai cho jitter mạng). */
 export const MAX_SPEED = 7.5;
 
-export const MAX_CLIENTS = 250;
+/**
+ * Tối đa người trong MỘT room "market". Vượt số này thì joinOrCreate mở room thứ hai và chợ bị tách đôi (hai nhóm không
+ * thấy nhau, không tự gộp lại khi vắng) → đặt cao hơn hẳn số người dự kiến lúc đông nhất (~300 khi mở chợ). Nhờ AOI,
+ * băng thông mỗi người không tăng theo số người trong room (shared/crowd.ts tự giảm tầm nhìn khi đông).
+ */
+export const MAX_CLIENTS = 600;
 
 // ---- AOI (interest management): mỗi người chỉ nhận dữ liệu của người ở gần ----
 /** Vào tầm nhìn khi gần hơn AOI_ENTER (m)… */
@@ -126,7 +131,7 @@ export const LAWN_INNER_X = 11.6;
 /** Nửa bề ngang nền lát đi được (chừa 0.3 m trước viền đá của thảm cỏ). */
 export const PAVED_HALF_W = LAWN_INNER_X - 0.3;
 /** Nền lát ngoài cổng đi được tới z này (mặt đất kéo tới GATE_Z − 30). */
-export const OUTSIDE_GATE_Z = GATE_Z - 26;
+export const OUTSIDE_GATE_Z = GATE_Z - 28;
 
 /** Vùng đi mặc định (MIN_ROWS hàng). Server/client dùng boundsForRows(catalog.rows) khi đã có catalog. */
 export const BOUNDS: Bounds = boundsForRows(MIN_ROWS);
@@ -289,8 +294,15 @@ export function clamp(v: number, lo: number, hi: number) {
  * nên người mới vào thấy trọn cổng chào rồi mới đi vào.
  */
 export function randomSpawn(): { x: number; z: number } {
-  return { x: (Math.random() - 0.5) * 4, z: GATE_Z - 21 + Math.random() * 1.5 };
+  return { x: (Math.random() - 0.5) * 2 * SPAWN_HALF_W, z: GATE_Z - 26 + Math.random() * 9 };
 }
+/**
+ * Nửa bề ngang sân xuất hiện ngoài cổng: rải rộng (≈ 18 × 9 m, cách cổng 17–26 m) để lúc mở chợ hàng trăm người vào cùng lúc không dồn
+ * một chỗ. Client quay camera về giữa cổng (spawnCamYaw) nên đứng lệch hai bên vẫn thấy trọn cổng.
+ */
+export const SPAWN_HALF_W = 9;
+/** Hướng camera lúc mới xuất hiện ở (x, z): nhìn về giữa cổng chào. */
+export const spawnCamYaw = (x: number, z: number) => Math.atan2(0 - x, GATE_Z - z);
 
 // ---- Mã lỗi khi server từ chối vào phòng (onAuth) ----
 /** Chưa đăng nhập / phiên hỏng / tài khoản bị khóa → client hiện lại nút đăng nhập, không thử lại. */

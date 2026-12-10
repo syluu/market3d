@@ -39,7 +39,7 @@ export interface AdminDeps {
   /** URL gốc của bucket public-images (để admin xem banner đang hiện). */
   imageBase?: string;
   /** Số người online và số người mỗi người thấy trung bình (từ room) */
-  stats: () => Promise<{ online: number; visibleAvg: number }>;
+  stats: () => Promise<{ online: number; visibleAvg: number; crowd?: AoiStatus["crowd"] }>;
   /** Test truyền giới hạn riêng. Mặc định: 30 vé upload ảnh sân khấu / phút, 10 vé upload nhạc / phút mỗi admin. */
   limits?: { stageUploads?: RateLimiter; stageAudioUploads?: RateLimiter; auctionUploads?: RateLimiter };
   /** Test thay fetch khi gửi thử Google Chat. */
@@ -83,7 +83,7 @@ export function adminApiRoutes(app: Application, d: AdminDeps) {
 
   const aoiStatus = async (): Promise<AoiStatus> => {
     const s = await d.stats();
-    return { settings: { ...aoiSettings }, limits: AOI_LIMITS, online: s.online, visibleAvg: Math.round(s.visibleAvg * 10) / 10 };
+    return { settings: { ...aoiSettings }, limits: AOI_LIMITS, online: s.online, visibleAvg: Math.round(s.visibleAvg * 10) / 10, crowd: s.crowd };
   };
 
   const stallLabel = (s: { code: string; name: string }) => `${s.code} · ${s.name}`;

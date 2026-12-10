@@ -74,6 +74,8 @@ export interface AoiStatus {
   limits: { max: { min: number; max: number }; radius: { min: number; max: number } };
   online: number;
   visibleAvg: number;
+  /** Chế độ chợ đông (shared/crowd.ts): đang tự giảm tầm nhìn / đang cho bot rút. */
+  crowd?: { crowded: boolean; botsPaused: boolean; aoiMax: number };
 }
 
 /** POST /api/admin/banners/:id/approve (và reject, kèm reason): đúng bản admin đang xem. */

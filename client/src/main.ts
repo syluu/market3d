@@ -4,7 +4,7 @@ import * as THREE from "three";
 import {
   INTERP_DELAY_MS, JOIN_AUTH_REJECTED, JOIN_REPLACED, LOOK_KEYS, MSG_REPLACED, NAME_MAX_LEN, NO_STALL, POSE_INCENSE, POSE_SIT, POSE_STAND,
   POS_SCALE, PURCHASE_SOUND_RADIUS, ROOM_NAME, SEND_HZ, SERVER_PORT, WALK_SPEED,
-  ALTAR_NOOK, ALTAR_Z, ENTRANCE_PATH, GATE_Z, boundsForRows, clamp, isDancePose, type ChatMsg, type CorrectMsg, type DanceMsg, type EmoteMsg, type Look, type PongMsg, type PurchaseMsg,
+  ALTAR_NOOK, ALTAR_Z, ENTRANCE_PATH, GATE_Z, boundsForRows, clamp, spawnCamYaw, isDancePose, type ChatMsg, type CorrectMsg, type DanceMsg, type EmoteMsg, type Look, type PongMsg, type PurchaseMsg,
 } from "../../shared/config.ts";
 import {
   EMOTES, EMOTE_CHEER, EMOTE_COOLDOWN_MS, EMOTE_KEYS, EMOTE_LAUGH, REACTIONS, REACT_COOLDOWN_MS, emoteById, emoteFromCommand, isRestPose, type Emote,
@@ -1085,8 +1085,8 @@ async function join() {
   joined = true;
   // Vào lại phòng (server khởi động lại): sạp có thể đã đổi trong lúc mất kết nối.
   if (opts.x !== undefined) scheduleCatalogReload();
-  // Vào chợ lần đầu: xuất hiện ngoài cổng (randomSpawn), camera sau lưng nhìn về phía chợ, hơi ngẩng lên để thấy trọn cổng.
-  else { camYaw = 0; camPitch = SPAWN_CAM_PITCH; }
+  // Vào chợ lần đầu: xuất hiện ngoài cổng (randomSpawn) → camera nhìn về giữa cổng, hơi ngẩng lên (đặt khi có vị trí, onAdd).
+  const firstJoin = opts.x === undefined;
   myKey = room.sessionId;
   $("meBadge").textContent = name.slice(0, 1).toUpperCase();
   renderMenuHead();
@@ -1109,6 +1109,7 @@ async function join() {
       me = a;
       my.x = p.x / POS_SCALE;
       my.z = p.z / POS_SCALE;
+      if (firstJoin) { camYaw = spawnCamYaw(my.x, my.z); camPitch = SPAWN_CAM_PITCH; }
       // Tên do server quyết định (người đăng nhập: tên trong DB).
       myName = p.name || myName;
       myStall = p.stall ?? NO_STALL;

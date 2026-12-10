@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { errMsg, html, val } from "./html.ts";
 import { api } from "../api.ts";
+import { BOTS_OFF_AT, BOTS_ON_AT, CROWD_AOI_MAX, CROWD_OFF, CROWD_ON } from "../../../shared/crowd.ts";
 import { ImageField } from "./imageField.ts";
 import type { AoiStatus } from "../../../shared/admin.ts";
 import {
@@ -609,5 +610,10 @@ function AoiCard() {
       <p class="muted"><small>Có hiệu lực sau ≤ 0.25 giây. Chỉ lưu trong RAM: server khởi động lại sẽ về giá trị biến môi trường AOI_*.</small></p>
       ${msg && html`<p class=${msg.ok ? "ok" : "err"}>${msg.text}</p>`}
     </form>
-    <p>Đang online: <b>${st.online}</b> · Mỗi người thấy trung bình: <b>${st.visibleAvg}</b> người</p>`;
+    <p>Đang online: <b>${st.online}</b> · Mỗi người thấy trung bình: <b>${st.visibleAvg}</b> người</p>
+    ${st.crowd?.crowded && html`<p class="ok"><small>Chợ đông: server đang tự giới hạn mỗi người thấy tối đa <b>${st.crowd.aoiMax}</b> người gần nhất
+      (vắng lại thì tự trả về số bạn đặt ở trên).</small></p>`}
+    ${st.crowd?.botsPaused && html`<p class="muted"><small>Đã đủ người thật: bot dạo chợ tạm rút, vắng lại thì tự quay lại.</small></p>`}
+    <p class="muted"><small>Tự động khi đông: từ ${CROWD_ON} người mỗi người thấy tối đa ${CROWD_AOI_MAX} người (dưới ${CROWD_OFF} thì trả lại);
+      từ ${BOTS_OFF_AT} người thật thì bot rút (dưới ${BOTS_ON_AT} thì quay lại).</small></p>`;
 }

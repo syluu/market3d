@@ -16,6 +16,7 @@ import { onTossBoard, recordToss, tossBoard } from "./ringToss.ts";
 import { counterFrontMid, standPosition } from "../shared/seat.ts";
 import { clampWalk, walkSegment } from "../shared/stage.ts";
 import { AOI_HYSTERESIS, aoiSettings } from "./aoiSettings.ts";
+import { CrowdMode } from "../shared/crowd.ts";
 import { onAuctionChanged, onCatalogChanged, onDonationsChanged, onOrderNotice, onPurchase, onRenamed, onSellerOnline, onUserNotice, stallSlots, world, type Purchase } from "./world.ts";
 import type { OrderNoticeMsg } from "../shared/notify.ts";
 import { authorizeJoin, JoinRejectedError, type JoinIdentity } from "./joinAuth.ts";
@@ -33,7 +34,9 @@ function isIdentity(v: unknown): v is JoinIdentity {
  */
 export const REST_GRACE_MS = 350;
 /** Bộ đếm dùng cho log hiệu năng ở server/index.ts */
-export const roomStats = { msgsIn: 0, corrections: 0, chats: 0, aoiVisibleAvg: 0 };
+export const roomStats = { msgsIn: 0, corrections: 0, chats: 0, aoiVisibleAvg: 0, crowded: false, botsPaused: false, aoiMax: 0 };
+/** Chế độ chợ đông (shared/crowd.ts): một room "market" nên một object chung. */
+const crowd = new CrowdMode();
 
 /** Chống spam chat: mỗi người tối đa 1 tin / CHAT_COOLDOWN_MS; cùng nội dung trong CHAT_DUP_MS bị bỏ. */
 export const CHAT_COOLDOWN_MS = 1500;
@@ -660,7 +663,8 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     const now = performance.now();
     const dt = Math.min((now - this.botAt) / 1000, 0.5);
     this.botAt = now;
-    const want = world.bots.enabled ? world.bots.count : 0;
+    // Chợ đã đủ người thật thì bot rút (crowd.botsPaused), vắng lại thì quay lại.
+    const want = world.bots.enabled && !crowd.botsPaused ? world.bots.count : 0;
     if (want === this.bots.size && !want) return;
     const w: BotWorld = { bounds: world.bounds, walk: world.walk, rows: world.rows, slots: [...stallSlots.values()] };
     let changed = false;
@@ -715,6 +719,10 @@ export class MarketRoom extends Room<{ state: MarketState }> {
   }
 
   private aoiTick() {
+    crowd.update(this.clients.length);
+    roomStats.crowded = crowd.crowded;
+    roomStats.botsPaused = crowd.botsPaused;
+    roomStats.aoiMax = crowd.aoiMax(aoiSettings.max);
     let total = 0;
     for (const c of this.clients) total += this.aoiFor(c);
     roomStats.aoiVisibleAvg = this.clients.length ? total / this.clients.length : 0;
@@ -732,7 +740,8 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     const me = this.tracks.get(c.sessionId);
     const vis = this.visible.get(c.sessionId);
     if (!me || !vis || !c.view) return 0;
-    const { enabled, max, radius } = aoiSettings;
+    const { enabled, radius } = aoiSettings;
+    const max = crowd.aoiMax(aoiSettings.max); // chợ đông: tự giảm
     const enter = radius, exit = radius + AOI_HYSTERESIS;
     const cands: { id: string; score: number }[] = [];
     for (const [id, o] of this.tracks) {

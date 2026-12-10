@@ -45,7 +45,7 @@ export function OrderFilterBar(p: {
 export const truncatedNote = (n: number | undefined) => n !== undefined && n >= ORDER_LIST_LIMIT
   && html`<p class="muted"><small>Chỉ hiện ${ORDER_LIST_LIMIT} đơn gần nhất — lọc hẹp hơn (ngày, từ khóa) hoặc xuất CSV để xem hết.</small></p>`;
 
-export function OrdersTab() {
+export function OrdersTab(p: { canDelete: boolean }) {
   const staff = useMemo(() => staffApi("/api/admin"), []);
   const [q, setQ] = useState<OrderQuery>({ status: "open" });
   const [stalls, setStalls] = useState<AdminStall[]>([]);
@@ -69,7 +69,7 @@ export function OrdersTab() {
     <${OrderFilterBar} q=${q} onChange=${setQ} stalls=${stalls} onReload=${() => { void load(); }}
       onCsv=${() => { downloadOrdersCsv(q).catch((e) => setErr(errMsg(e))); }} />
     ${err && html`<p class="err">${err}</p>`}
-    ${!orders ? html`<p class="muted">Đang tải…</p>` : html`<${OrderTable} orders=${orders} staff=${staff} showStall=${true} onChanged=${() => { void load(); }} />`}
+    ${!orders ? html`<p class="muted">Đang tải…</p>` : html`<${OrderTable} orders=${orders} staff=${staff} showStall=${true} canDelete=${p.canDelete} onChanged=${() => { void load(); }} />`}
     ${truncatedNote(orders?.length)}
     <p class="muted"><small>Đơn "Chờ người bán xác nhận" quá 24 giờ được tô đỏ.</small></p>`;
 }

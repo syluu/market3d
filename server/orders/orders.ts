@@ -207,6 +207,25 @@ export async function transition(
   return view;
 }
 
+// ---- Xóa (dọn dữ liệu thử) ----
+/**
+ * Admin xóa hẳn đơn (mọi trạng thái, kèm order_items). Đơn còn giữ hàng (chờ chuyển / đã báo chuyển / đã trả tiền) thì trả
+ * kho trước khi xóa; đơn đã giao / đã hủy / hết hạn không đụng kho. Trả về mã đơn và sạp (cho nhật ký, xóa cache tồn kho).
+ */
+export async function deleteOrder(sql: Sql, id: number): Promise<{ code: string; stallId: number; status: OrderStatus }> {
+  const r = await sql.begin(async (tx) => {
+    const [o] = await tx<{ code: string; stall_id: number; status: OrderStatus }[]>`
+      select code, stall_id, status from orders where id = ${id} for update`;
+    if (!o) return null;
+    if (o.status === "pending" || o.status === "claimed" || o.status === "paid") await restoreStock(tx, [id]);
+    await tx`delete from orders where id = ${id}`;
+    return { code: o.code, stallId: o.stall_id, status: o.status };
+  });
+  if (!r) throw new NotFoundError("Không có đơn này");
+  invalidateStockCache(r.stallId);
+  return r;
+}
+
 // ---- Hết hạn ----
 /** pending quá expires_at → expired và trả kho. Trả về số đơn đã xử lý. */
 export async function expireOrders(sql: Sql): Promise<number> {

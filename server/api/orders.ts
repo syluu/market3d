@@ -1,9 +1,9 @@
 import express, { type Application, type Request, type Router } from "express";
-import { requireStall, type Auth, type AuthedRequest } from "../auth.ts";
+import { requireRole, requireStall, type Auth, type AuthedRequest } from "../auth.ts";
 import type { Sql } from "../db/index.ts";
 import { parseId } from "../validate.ts";
 import { vnToday } from "../../shared/orders.ts";
-import { createOrder, getOrder, listBuyerOrders, transition, type Action, type Scope } from "../orders/orders.ts";
+import { createOrder, deleteOrder, getOrder, listBuyerOrders, transition, type Action, type Scope } from "../orders/orders.ts";
 import { cachedStallStock, getPayment, setPayment, setStock } from "../orders/payment.ts";
 import { adminStats, listOrders, ordersCsv, sellerStats } from "../orders/reports.ts";
 import {
@@ -15,6 +15,7 @@ import type { OrderView } from "../../shared/orders.ts";
 import { notifyChat, orderClaimedText, publicOrigin, sendTest, type FetchFn } from "../notify/chat.ts";
 import { getStallWebhook, setStallWebhook, stallNotifyTarget, userGoogleId } from "../notify/store.ts";
 import { ForbiddenError } from "../admin/errors.ts";
+import { setAudit } from "../admin/audit.ts";
 import { loadSettings } from "../settings.ts";
 import { ValidationError } from "../validate.ts";
 import type { UserNotice } from "../../shared/userNotice.ts";
@@ -161,6 +162,12 @@ export function adminOrderRoutes(r: Router, sql: Sql, notifyBuyer?: BuyerNoticeF
     res.send(ordersCsv(orders));
   }));
   staffActions(r, sql, () => ({ admin: true }), notifyBuyer);
+  // Xóa hẳn đơn (dọn đơn thử): chỉ admin, mọi trạng thái; đơn còn giữ hàng thì trả kho.
+  r.delete("/orders/:id", requireRole("admin"), handle(async (req, res) => {
+    const o = await deleteOrder(sql, idOf(req));
+    setAudit(res, { target: o.code, detail: { status: o.status } });
+    res.status(204).end();
+  }));
   r.get("/stats", handle(async (req, res) => { res.json(await adminStats(sql, parseRange(queryOf(req)))); }));
 }
 

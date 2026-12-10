@@ -15,7 +15,7 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("vi-VN"
  * Tab "Ủng hộ" (admin + cộng tác viên): lượt người ủng hộ báo đã chuyển khoản → mở app ngân hàng tìm nội dung UH… đúng số
  * tiền → Xác nhận (tên lên bảng vinh danh, cả chợ thấy lời cảm ơn) hoặc Từ chối. Tự tải lại mỗi 15 giây.
  */
-export function DonationsTab() {
+export function DonationsTab(p: { canDelete: boolean }) {
   const [status, setStatus] = useState<DonationFilter>("open");
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
@@ -52,6 +52,15 @@ export function DonationsTab() {
       await api(`/api/admin/donations/${d.id}/${action}`, { method: "POST", body: JSON.stringify(action === "reject" ? { reason } : {}) });
       await load();
     } catch (e) { setErr(errMsg(e)); }
+    setBusy(null);
+  };
+
+  /** Admin: xóa hẳn (dọn dữ liệu thử). */
+  const remove = async (d: AdminDonation) => {
+    if (!confirm(`Xóa hẳn lượt ${d.code} (${formatVnd(d.amount)}, ${d.name})? Không khôi phục được.`
+      + (d.status === "confirmed" ? "\nTên rời bảng vinh danh, tổng quỹ giảm." : "") + "\nChỉ nên dùng để dọn dữ liệu thử.")) return;
+    setBusy(d.id);
+    try { await api(`/api/admin/donations/${d.id}`, { method: "DELETE" }); await load(); } catch (e) { setErr(errMsg(e)); }
     setBusy(null);
   };
 
@@ -127,6 +136,7 @@ export function DonationsTab() {
           <td class="act">
             ${(d.status === "pending" || d.status === "claimed") && html`<button class="primary" disabled=${busy === d.id} onClick=${() => { void act(d, "confirm"); }}>Xác nhận</button>`}
             ${d.status !== "rejected" && html`<button class="danger" disabled=${busy === d.id} onClick=${() => { void act(d, "reject"); }}>Từ chối</button>`}
+            ${p.canDelete && html`<button class="danger" disabled=${busy === d.id} title="Xóa hẳn (dọn dữ liệu thử)" onClick=${() => { void remove(d); }}>Xóa</button>`}
           </td>
         </tr>`)}</tbody>
       </table></div>`}

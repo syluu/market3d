@@ -192,6 +192,22 @@ describe("báo đã chuyển → admin xác nhận → bảng vinh danh", () => 
     expect(log).toEqual({ action: "donation.create", target: `UH${linked.id}` });
   });
 
+  it("admin xóa hẳn lượt ủng hộ (mọi trạng thái): lượt đã xác nhận rời bảng vinh danh, không có lời cảm ơn; người ủng hộ không thấy nữa", async () => {
+    const a = await give("an", 100_000);
+    await call("admin", "POST", `/api/admin/donations/${a.id}/confirm`);
+    const b = await give("an", 20_000);
+    expect((await call("an", "DELETE", `/api/admin/donations/${a.id}`)).status).toBe(403);
+    msgs.length = 0;
+    expect((await call("admin", "DELETE", `/api/admin/donations/${a.id}`)).status).toBe(204);
+    expect(msgs).toEqual([{ board: { total: 0, count: 0, goal: 1_000_000, recent: [] } }]);
+    expect((await call("admin", "DELETE", `/api/admin/donations/${b.id}`)).status).toBe(204);
+    expect(msgs).toHaveLength(1); // lượt chưa xác nhận: bảng không đổi, không phát
+    expect((await json(await call("an", "GET", "/api/donations/mine"))).body.donations).toEqual([]);
+    expect((await call("admin", "DELETE", `/api/admin/donations/${a.id}`)).status).toBe(404);
+    const [log] = await db.sql`select action, target from admin_audit where action = 'donation.remove' order by id desc limit 1`;
+    expect(log).toEqual({ action: "donation.remove", target: `UH${b.id}` });
+  });
+
   it("tìm theo mã / tên / email; bộ lọc", async () => {
     const a = await give("an"); const b = await give("binh");
     await call("admin", "POST", `/api/admin/donations/${b.id}/confirm`);

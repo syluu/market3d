@@ -36,6 +36,8 @@ export const staffApi = (base: "/api/seller" | "/api/admin") => ({
   confirm: (id: number) => post<OrderView>(`${base}/orders/${id}/confirm`),
   complete: (id: number) => post<OrderView>(`${base}/orders/${id}/complete`),
   reject: (id: number, reason: string) => post<OrderView>(`${base}/orders/${id}/reject`, { reason }),
+  /** Chỉ admin (/api/admin): xóa hẳn đơn. */
+  remove: (id: number) => api<void>(`${base}/orders/${id}`, { method: "DELETE" }),
 });
 export type StaffApi = ReturnType<typeof staffApi>;
 

@@ -177,6 +177,25 @@ describe("luồng mua hàng", () => {
     expect((await call("PUT", `/api/seller/products/${m.tea}/stock`, "seller", { stock: -1 })).status).toBe(400);
   });
 
+  it("admin xóa hẳn đơn (mọi trạng thái): đơn còn giữ hàng thì trả kho, đơn đã giao thì không; người mua không thấy nữa; người bán 403", async () => {
+    const open = await buyTea(2);
+    expect((await json("GET", `/api/stalls/${m.stall1}/stock`)).stock[m.tea]).toBe(3);
+    expect((await call("DELETE", `/api/admin/orders/${open.id}`, "seller")).status).toBe(403);
+    expect((await call("DELETE", `/api/admin/orders/${open.id}`, "admin")).status).toBe(204);
+    expect((await json("GET", `/api/stalls/${m.stall1}/stock`)).stock[m.tea]).toBe(5);
+    expect((await call("DELETE", `/api/admin/orders/${open.id}`, "admin")).status).toBe(404);
+
+    const done = await buyTea(1);
+    await call("POST", `/api/admin/orders/${done.id}/confirm`, "admin");
+    await call("POST", `/api/admin/orders/${done.id}/complete`, "admin");
+    expect((await call("DELETE", `/api/admin/orders/${done.id}`, "admin")).status).toBe(204);
+    expect((await json("GET", `/api/stalls/${m.stall1}/stock`)).stock[m.tea]).toBe(4); // đã giao: hàng đã đi, không cộng lại
+    expect((await json("GET", "/api/orders", "buyer")).orders).toEqual([]);
+    expect((await json("GET", "/api/admin/orders?status=all", "admin")).orders).toEqual([]);
+    const [log] = await db.sql`select action, target from admin_audit where action = 'order.remove' order by id desc limit 1`;
+    expect(log).toEqual({ action: "order.remove", target: done.code });
+  });
+
   it("admin lọc theo sạp, xác nhận thay người bán", async () => {
     const o = await buyTea();
     expect((await json("GET", `/api/admin/orders?stallId=${m.stall2}`, "admin")).orders).toEqual([]);

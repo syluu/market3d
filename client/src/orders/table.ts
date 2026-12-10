@@ -8,7 +8,7 @@ const STALE_CLAIM_MS = 24 * 3600_000;
 const isOpen = (o: OrderView) => o.status === "pending" || o.status === "claimed";
 
 /** Bảng đơn cho người bán và admin, có nút Đã nhận tiền / Đã giao / Hủy. */
-export function OrderTable(p: { orders: OrderView[]; staff: StaffApi; showStall: boolean; onChanged: () => void }) {
+export function OrderTable(p: { orders: OrderView[]; staff: StaffApi; showStall: boolean; onChanged: () => void; canDelete?: boolean }) {
   const [busy, setBusy] = useState<number | null>(null);
   const [err, setErr] = useState("");
 
@@ -26,6 +26,14 @@ export function OrderTable(p: { orders: OrderView[]; staff: StaffApi; showStall:
       : `Lý do hủy đơn ${o.code}:`;
     const reason = prompt(ask)?.trim();
     if (reason) void run(o, () => p.staff.reject(o.id, reason));
+  };
+
+  /** Admin: xóa hẳn đơn (dọn đơn thử). Đơn còn giữ hàng thì kho được cộng lại. */
+  const remove = (o: OrderView) => {
+    const holds = isOpen(o) || o.status === "paid";
+    if (confirm(`Xóa hẳn đơn ${o.code} (${formatVnd(o.total)}, ${o.buyer.name})? Không khôi phục được.\n`
+      + `Đơn biến mất khỏi lịch sử của người mua, doanh thu và CSV.${holds ? " Số hàng trong đơn được cộng lại vào kho." : ""}\n`
+      + "Chỉ nên dùng để dọn đơn thử.")) void run(o, () => p.staff.remove(o.id));
   };
 
   if (!p.orders.length) return html`<p class="muted">Không có đơn nào.</p>`;
@@ -48,6 +56,7 @@ export function OrderTable(p: { orders: OrderView[]; staff: StaffApi; showStall:
             ${isOpen(o) && html`<button class="primary" disabled=${busy === o.id} onClick=${() => confirmPaid(o)}>Đã nhận tiền</button>`}
             ${o.status === "paid" && html`<button class="primary" disabled=${busy === o.id} onClick=${() => { void run(o, () => p.staff.complete(o.id)); }}>Đã giao</button>`}
             ${(isOpen(o) || o.status === "paid") && html`<button class="danger" disabled=${busy === o.id} onClick=${() => reject(o)}>Hủy</button>`}
+            ${p.canDelete && html`<button class="danger" disabled=${busy === o.id} title="Xóa hẳn (dọn đơn thử)" onClick=${() => remove(o)}>Xóa</button>`}
           </td>
         </tr>`;
       })}</tbody>

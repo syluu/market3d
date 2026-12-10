@@ -1,13 +1,14 @@
 import express, { type Application, type Request, type Router } from "express";
-import { bidDeniedMessage, canBid, type Auth, type AuthedRequest } from "../auth.ts";
+import { bidDeniedMessage, canBid, requireRole, type Auth, type AuthedRequest } from "../auth.ts";
 import type { Sql } from "../db/index.ts";
 import { parseId, ValidationError } from "../validate.ts";
 import { loadSettings } from "../settings.ts";
 import { RateLimiter, rateLimit } from "../rateLimit.ts";
 import { handle } from "./handle.ts";
+import { setAudit } from "../admin/audit.ts";
 import { chatLink, notifyChat, plain, publicOrigin, type FetchFn } from "../notify/chat.ts";
 import {
-  cancelDonation, claimDonation, createDonation, createManualDonation, decideDonation, listAdmin, listMine, loadBoard, parseDonationInput, parseManualDonation, parseRejectReason,
+  cancelDonation, claimDonation, createDonation, createManualDonation, decideDonation, deleteDonation, listAdmin, listMine, loadBoard, parseDonationInput, parseManualDonation, parseRejectReason,
 } from "../donations/donations.ts";
 import { DONATION_FILTERS, type AdminDonation, type DonationBoard, type DonationFilter, type DonationMsg, type DonationView } from "../../shared/donations.ts";
 import { formatVnd } from "../../shared/notify.ts";
@@ -105,6 +106,13 @@ export function adminDonationRoutes(r: Router, d: { sql: Sql; onChanged?: (m: Do
     await broadcast(row, action === "confirm");
     res.json(row);
   });
+  // Xóa hẳn (dọn dữ liệu thử): chỉ admin, mọi trạng thái; lượt đã xác nhận thì bảng vinh danh cập nhật (không có lời cảm ơn).
+  r.delete("/donations/:id", requireRole("admin"), handle(async (req, res) => {
+    const row = await deleteDonation(d.sql, idOf(req));
+    setAudit(res, { target: row.code, detail: { name: row.name, email: row.email, amount: row.amount, status: row.status } });
+    if (row.status === "confirmed") await broadcast(row, false);
+    res.status(204).end();
+  }));
   r.post("/donations/:id/confirm", decide("confirm"));
   r.post("/donations/:id/reject", decide("reject"));
 }

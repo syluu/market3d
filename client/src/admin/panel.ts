@@ -34,13 +34,13 @@ export function AdminTabView(p: { tab: AdminTab; meId: string; imageBase: string
   switch (p.tab) {
     case "stalls": return html`<${StallsTab} staff=${p.staff} />`;
     case "rentals": return html`<${RentalsTab} />`;
-    case "orders": return html`<${OrdersTab} />`;
+    case "orders": return html`<${OrdersTab} canDelete=${p.staff === "admin"} />`;
     case "revenue": return html`<${RevenueTab} />`;
     case "users": return html`<${UsersTab} meId=${p.meId} staff=${p.staff} />`;
     case "banners": return html`<${BannersTab} />`;
     case "stage": return html`<${StageTab} imageBase=${p.imageBase} />`;
     case "auctions": return html`<${AuctionsTab} imageBase=${p.imageBase} />`;
-    case "donations": return html`<${DonationsTab} />`;
+    case "donations": return html`<${DonationsTab} canDelete=${p.staff === "admin"} />`;
     case "announcements": return html`<${AnnouncementsTab} imageBase=${p.imageBase} /><${StreetBannersCard} imageBase=${p.imageBase} />`;
     case "events": return html`<${EventsTab} />`;
     case "settings": return html`<${SettingsTab} imageBase=${p.imageBase} />`;

@@ -166,6 +166,13 @@ export async function decideDonation(
   return { ...toView(r, null), email: u?.email ?? r.email ?? null };
 }
 
+/** Admin xóa hẳn lượt ủng hộ (dọn dữ liệu thử), mọi trạng thái. Trả về lượt vừa xóa (để biết có cần cập nhật bảng vinh danh). */
+export async function deleteDonation(sql: Sql, id: number): Promise<AdminDonation> {
+  const [r] = await sql<Row[]>`delete from donations where id = ${id} returning *`;
+  if (!r) throw new NotFoundError("Không có lượt ủng hộ này");
+  return { ...toView(r, null), email: r.email ?? null };
+}
+
 /**
  * Admin / cộng tác viên thêm tay lượt ủng hộ (người chuyển qua QR mà không tạo mã / không bấm "đã chuyển"): vào thẳng trạng
  * thái đã xác nhận. Email trùng tài khoản trong chợ thì gắn vào tài khoản đó (người ấy thấy trong "Lượt ủng hộ của tôi").

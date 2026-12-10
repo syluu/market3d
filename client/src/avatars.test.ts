@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { ACC_CAT_EARS, ACC_GLASSES, POSE_DANCE, BAG_NONE, BAG_SUITCASE, CLOTH_COLORS, HAIR_BALD, SKIN_COLORS, sanitizeLook, POSE_SIT, POSE_STAND, TOP_ROBE, TOP_SET, TOP_SUIT, randomLook } from "../../shared/config.ts";
+import { ACC_CAT_EARS, ACC_GLASSES, POSE_DANCE, BAG_NONE, BAG_SUITCASE, CLOTH_COLORS, HAIR_BALD, HAIR_STYLES, SKIN_COLORS, sanitizeLook, POSE_SIT, POSE_STAND, TOP_ROBE, TOP_SET, TOP_SUIT, randomLook } from "../../shared/config.ts";
 import { EMOTE_LAUGH } from "../../shared/emotes.ts";
 import { SEAT_TOP, SIT_DROP } from "../../shared/seat.ts";
 import { AvatarSystem } from "./avatars.ts";
@@ -92,6 +92,45 @@ describe("AvatarSystem: kiểu nhân vật", () => {
     expect(hair3.at.has(a.slot)).toBe(true);
     sys.remove(a);
     expect(skirt.at.size + hair3.at.size).toBe(0);
+  });
+});
+
+describe("AvatarSystem: kiểu tóc", () => {
+  it("chibi: mỗi kiểu (trừ trọc) có đúng một mesh tóc riêng, kể cả các kiểu thêm sau Trọc", () => {
+    const sys = new AvatarSystem(new THREE.Scene(), "chibi");
+    const r = (sys as any).renderer;
+    const hairs = r.parts.filter((p: any) => p.slot === "hair");
+    expect(hairs.length).toBe(HAIR_STYLES.length - 1);
+    const a = sys.add(0, 0, { ...randomLook(), hairStyle: 0 });
+    HAIR_STYLES.forEach((_, i) => {
+      sys.setLook(a, { ...a.look, hairStyle: i });
+      const on = hairs.filter((p: any) => p.at.has(a.slot));
+      expect(on.length).toBe(i === HAIR_BALD ? 0 : 1);
+      if (i !== HAIR_BALD) expect(on[0]).toBe(hairs[i < HAIR_BALD ? i : i - 1]);
+    });
+  });
+
+  it("hình hộp: kiểu mới hiện ở mesh của nó, đổi kiểu thì mesh cũ về 0", () => {
+    const sys = new AvatarSystem(new THREE.Scene(), "box");
+    const r = (sys as any).renderer;
+    expect(r.hair.length).toBe(HAIR_STYLES.length);
+    expect(r.hair[HAIR_BALD]).toBeUndefined();
+    const a = sys.add(0, 0, { ...randomLook(), hairStyle: 0 });
+    a.grow = 1;
+    const scaleOf = (i: number) => { const m = new THREE.Matrix4(); r.hair[i].mesh.getMatrixAt(a.slot, m); return m.getMaxScaleOnAxis(); };
+    for (let i = HAIR_BALD + 1; i < HAIR_STYLES.length; i++) {
+      sys.setLook(a, { ...a.look, hairStyle: i });
+      sys.update(0, 0, 0);
+      expect(scaleOf(i)).toBeGreaterThan(0.5);
+      if (i > HAIR_BALD + 1) expect(scaleOf(i - 1)).toBe(0);
+    }
+  });
+
+  it("randomLook không ra đầu trọc nhưng có ra các kiểu sau Trọc", () => {
+    const seen = new Set<number>();
+    for (let k = 0; k < 2000; k++) seen.add(randomLook().hairStyle);
+    expect(seen.has(HAIR_BALD)).toBe(false);
+    expect(seen.has(HAIR_STYLES.length - 1)).toBe(true);
   });
 });
 

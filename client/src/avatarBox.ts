@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
-  BAG_BACKPACK, BAG_CHEST, BAG_CROSS, BAG_SUITCASE, CLOTH_COLORS, HAIR_BALD, HAIR_COLORS, POSE_KNEEL, SHOE_COLORS, SKIN_COLORS, TOP_DRESS, TOP_ROBE, TOP_SET, TOP_SUIT,
+  BAG_BACKPACK, BAG_CHEST, BAG_CROSS, BAG_SUITCASE, CLOTH_COLORS, HAIR_BALD, HAIR_COLORS, HAIR_STYLES, POSE_KNEEL, SHOE_COLORS, SKIN_COLORS, TOP_DRESS, TOP_ROBE, TOP_SET, TOP_SUIT,
 } from "../../shared/config.ts";
 import type { BodyPose } from "./emotePose.ts";
 import type { Avatar } from "./avatars.ts";
@@ -48,7 +48,8 @@ const _hand = new THREE.Vector3();
 const _hand0 = new THREE.Vector3();
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
-function hairGeometries(): THREE.BufferGeometry[] {
+/** Mesh tóc theo chỉ số HAIR_STYLES; null = đầu trọc (không có mesh). */
+function hairGeometries(): (THREE.BufferGeometry | null)[] {
   const cap = () => {
     const g = new THREE.SphereGeometry(0.335, 9, 6, 0, Math.PI * 2, 0, Math.PI * 0.52);
     g.translate(0, 1.6, -0.03);
@@ -58,9 +59,39 @@ function hairGeometries(): THREE.BufferGeometry[] {
   const bun = mergeGeometries([cap(), new THREE.SphereGeometry(0.15, 8, 6).translate(0, 1.95, -0.12)])!;
   const curly = new THREE.IcosahedronGeometry(0.39, 1).scale(1, 0.86, 0.9).translate(0, 1.72, -0.1);
   const buzz = new THREE.SphereGeometry(0.318, 9, 5, 0, Math.PI * 2, 0, Math.PI * 0.42).translate(0, 1.58, -0.02);
-  const list = [cap(), long, bun, curly, buzz];
-  // Đầu trọc (HAIR_BALD, kiểu cuối) không có mesh tóc.
-  if (list.length !== HAIR_BALD) throw new Error("Số geometry tóc không khớp HAIR_STYLES");
+  const merge = (gs: THREE.BufferGeometry[]) => mergeGeometries(gs.map((g) => (g.index ? g.toNonIndexed() : g)))!;
+  const ball = (r: number, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1) =>
+    new THREE.IcosahedronGeometry(r, 0).scale(sx, sy, sz).translate(x, y, z);
+  // Đuôi gà: chun buộc cao sau đầu, đuôi rủ xuống gáy.
+  const ponytail = merge([cap(), ball(0.07, 0, 1.78, -0.31), new THREE.BoxGeometry(0.16, 0.42, 0.13).translate(0, 1.5, -0.4)]);
+  // Tết đuôi sam: chuỗi múi so le nhỏ dần xuống giữa lưng.
+  const braid = merge([cap(), ...Array.from({ length: 5 }, (_, i) => ball(0.08 - i * 0.006, (i % 2 ? 1 : -1) * 0.02, 1.52 - i * 0.12, -0.36, 1, 1.2, 0.9))]);
+  // Undercut: hai bên cắt sát, đỉnh dày hất ra trước.
+  const undercut = merge([
+    new THREE.SphereGeometry(0.322, 9, 3, 0, Math.PI * 2, 0, Math.PI * 0.28).translate(0, 1.58, -0.02),
+    ball(0.25, 0, 1.79, 0.03, 1.05, 0.5, 1.2),
+  ]);
+  // Mào gà: đầu cắt sát + hàng gai nhọn dọc giữa đỉnh đầu.
+  const crest: THREE.BufferGeometry[] = [buzz.clone()];
+  for (let i = 0; i < 5; i++) {
+    const a = 0.55 - i * 0.4, n = new THREE.Vector3(0, Math.cos(a), Math.sin(a));
+    crest.push(new THREE.ConeGeometry(0.07, 0.22, 4).translate(0, 0.11, 0)
+      .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n))
+      .translate(n.x * 0.28, 1.56 + n.y * 0.28, n.z * 0.28));
+  }
+  const mohawk = merge(crest);
+  // Hói: vành lọn tóc quanh hai bên và sau gáy (chừa mặt), đỉnh đầu trống.
+  const balding = merge(Array.from({ length: 7 }, (_, k) => {
+    const ang = Math.PI * (0.5 + k / 6); // từ bên này vòng qua sau gáy sang bên kia
+    return ball(0.1, Math.sin(ang) * 0.29, 1.6, Math.cos(ang) * 0.29, 1, 1.3, 1);
+  }));
+  // Xoăn dài: kiểu "Xù" + các lọn tròn phủ sau gáy xuống vai.
+  const longCurly = merge([curly.clone(), ...[0, 1].flatMap((row) => Array.from({ length: 5 }, (_, k) => {
+    const ang = Math.PI * (0.45 + (k + row * 0.5) * 0.25);
+    return ball(0.12, Math.sin(ang) * 0.32, 1.45 - row * 0.15, Math.cos(ang) * 0.32);
+  }))]);
+  const list = [cap(), long, bun, curly, buzz, null, ponytail, braid, undercut, mohawk, balding, longCurly];
+  if (list.length !== HAIR_STYLES.length || list[HAIR_BALD] !== null) throw new Error("Số geometry tóc không khớp HAIR_STYLES");
   return list;
 }
 
@@ -68,7 +99,7 @@ export class BoxRenderer implements AvatarRenderer {
   private parts: Part[] = [];
   private torso: Part; private skirt: Part; private robe: Part; private shirt: Part; private tie: Part;
   private head: Part; private eyes: Part;
-  private hair: Part[]; private sleeves: Part; private forearms: Part;
+  private hair: (Part | undefined)[]; private sleeves: Part; private forearms: Part;
   private thighs: Part; private shins: Part; private shoes: Part;
   private bag: Part; private chestBag: Part; private backpack: Part; private suitcase: Part; private shadow: Part;
   /** Kiểu tóc đang vẽ của từng slot (để xóa ở mesh kiểu cũ khi đổi). */
@@ -131,7 +162,7 @@ export class BoxRenderer implements AvatarRenderer {
     this.tie = make(tieGeo, flat(0xffffff), 1, true, false);
     this.head = make(headGeo, flat(0xffffff), 1, true);
     this.eyes = make(eyesGeo, new THREE.MeshBasicMaterial({ color: 0x2a2420 }), 1, false, false);
-    this.hair = hairGeometries().map((g) => make(g, flat(0xffffff), 1, true));
+    this.hair = hairGeometries().map((g) => (g ? make(g, flat(0xffffff), 1, true) : undefined));
     this.sleeves = make(sleeveGeo, flat(0xffffff), 2, true);
     this.forearms = make(forearmGeo, flat(0xffffff), 2, true);
     this.thighs = make(thighGeo, pattern(), 2, true);

@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import {
-  ACC_BOW, ACC_CAT_EARS, ACC_GLASSES, BAG_BACKPACK, BAG_CHEST, BAG_CROSS, BAG_SUITCASE, CLOTH_COLORS, HAIR_BALD, HAIR_COLORS, MOUTH_OPEN, POSE_GROUND,
+  ACC_BOW, ACC_CAT_EARS, ACC_GLASSES, BAG_BACKPACK, BAG_CHEST, BAG_CROSS, BAG_SUITCASE, CLOTH_COLORS, HAIR_BALD, HAIR_COLORS, HAIR_STYLES, MOUTH_OPEN, POSE_GROUND,
   POSE_SIT, SHOE_COLORS, SKIN_COLORS, TOP_DRESS, TOP_ROBE, TOP_SET, TOP_SUIT, type Look,
 } from "../../shared/config.ts";
 import type { BodyPose } from "./emotePose.ts";
@@ -66,7 +66,17 @@ const merge = (gs: THREE.BufferGeometry[]) => mergeGeometries(gs.map((g) => {
   return n;
 }))!;
 
-function hairGeometries(): THREE.BufferGeometry[] {
+/** Gai nhọn (nón) mọc từ mặt đầu theo hướng `dir` (từ tâm đầu), dài `h`, gốc rộng `r`. */
+const spike = (dir: THREE.Vector3, r: number, h: number, d = 0.33) => {
+  const n = dir.clone().normalize();
+  return new THREE.ConeGeometry(r, h, 7)
+    .translate(0, h / 2, 0)
+    .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n))
+    .translate(n.x * d, HY + n.y * d, n.z * d);
+};
+
+/** Mesh tóc theo chỉ số HAIR_STYLES; null = đầu trọc (không có mesh). */
+function hairGeometries(): (THREE.BufferGeometry | null)[] {
   const cap = (theta = 0.45) => new THREE.SphereGeometry(0.385, 18, 8, 0, Math.PI * 2, 0, Math.PI * theta).translate(0, HY + 0.02, -0.015);
   const swoop = merge([
     cap(),
@@ -93,9 +103,60 @@ function hairGeometries(): THREE.BufferGeometry[] {
   }
   const curly = merge(curls);
   const buzz = cap(0.4).scale(0.96, 0.96, 0.96);
-  const list = [swoop, long, bun, curly, buzz];
-  // Đầu trọc (HAIR_BALD, kiểu cuối) không có mesh tóc.
-  if (list.length !== HAIR_BALD) throw new Error("Số kiểu tóc chibi không khớp HAIR_STYLES");
+  // Mái trước (dùng chung cho đuôi gà / tết).
+  const fringe = () => sphere(0.16, 0.07, HY + 0.27, 0.17, 1.5, 0.75, 1);
+  // Đuôi gà: buộc cao sau đầu, đuôi rủ xuống gáy.
+  const ponytail = merge([
+    cap(), fringe(),
+    sphere(0.07, 0, HY + 0.2, -0.33),
+    sphere(0.1, 0, HY + 0.1, -0.43, 1, 1.5, 0.9),
+    sphere(0.085, 0, HY - 0.08, -0.45, 1, 1.6, 0.9),
+    sphere(0.06, 0, HY - 0.24, -0.42, 1, 1.4, 0.9),
+  ]);
+  // Tết đuôi sam: chuỗi múi nhỏ dần so le trái phải xuống giữa lưng, chùm nhỏ ở đuôi.
+  const braidBeads: THREE.BufferGeometry[] = [cap(), fringe()];
+  for (let i = 0; i < 6; i++) {
+    const r = 0.085 - i * 0.006;
+    braidBeads.push(sphere(r, (i % 2 ? 1 : -1) * 0.018, HY - 0.02 - i * 0.1, -0.37 + i * 0.008, 1, 1.25, 0.9));
+  }
+  braidBeads.push(sphere(0.05, 0, HY - 0.63, -0.33, 1, 1.5, 1));
+  const braid = merge(braidBeads);
+  // Undercut: hai bên + gáy cắt sát (lớp mỏng), phần đỉnh dày hất lên ra trước.
+  const undercut = merge([
+    cap(0.3),
+    sphere(0.22, 0, HY + 0.25, -0.01, 1.3, 0.75, 1.45),
+    sphere(0.15, 0.05, HY + 0.3, 0.17, 1.45, 0.72, 1),
+  ]);
+  // Mào gà: đầu cắt sát, một hàng gai nhọn chạy dọc giữa đỉnh đầu từ trán ra gáy.
+  // Dải tóc nền hẹp dọc giữa đỉnh (hai bên cạo, lộ da) để gai mọc ra.
+  const crest: THREE.BufferGeometry[] = [sphere(0.37, 0, HY + 0.02, -0.03, 0.32, 1, 1)];
+  for (let i = 0; i < 6; i++) {
+    const a = 0.75 - i * 0.4; // từ trước trán (+z) qua đỉnh ra sau gáy
+    const h = 0.3 - Math.abs(i - 2) * 0.035;
+    crest.push(spike(new THREE.Vector3(0, Math.cos(a), Math.sin(a)), 0.085, h, 0.34));
+  }
+  const mohawk = merge(crest);
+  // Hói: đỉnh đầu trống, vành lọn tóc tròn từ trên tai này vòng qua gáy sang tai kia (chừa mặt).
+  const fringeRing: THREE.BufferGeometry[] = [];
+  for (let k = 0; k <= 8; k++) {
+    const ang = Math.PI * (0.5 + k * 0.125); // 0.5π (bên này) → 1.5π (bên kia) qua sau gáy
+    fringeRing.push(sphere(0.1, Math.sin(ang) * 0.335, HY + 0.03, Math.cos(ang) * 0.335, 1, 1.3, 1));
+  }
+  const balding = merge(fringeRing);
+  // Xoăn dài: đỉnh xù như kiểu "Xù", thêm các lọn tròn phủ sau gáy và hai bên xuống tới vai.
+  const longCurls: THREE.BufferGeometry[] = [...curls, sphere(0.2, 0, HY - 0.14, -0.19, 1.7, 1.9, 0.8)];
+  for (let row = 0; row < 3; row++) {
+    const y = HY - 0.05 - row * 0.14;
+    const rr = 0.34 + row * 0.02;
+    for (let k = 0; k < 7; k++) {
+      // Góc quanh trục đứng (0 = trước mặt): 0.35π..1.65π → từ bên này vòng qua sau gáy sang bên kia, chừa mặt; hàng lệch nửa bước.
+      const ang = Math.PI * (0.35 + (k + (row % 2) * 0.5) * 0.2);
+      longCurls.push(sphere(0.11 - row * 0.01, Math.sin(ang) * rr, y, Math.cos(ang) * rr));
+    }
+  }
+  const longCurly = merge(longCurls);
+  const list: (THREE.BufferGeometry | null)[] = [swoop, long, bun, curly, buzz, null, ponytail, braid, undercut, mohawk, balding, longCurly];
+  if (list.length !== HAIR_STYLES.length || list[HAIR_BALD] !== null) throw new Error("Số kiểu tóc chibi không khớp HAIR_STYLES");
   return list;
 }
 
@@ -285,7 +346,7 @@ function partDefs(): PartDef[] {
     { geo: merge([sphere(0.075, -0.35, HY - 0.02, 0), sphere(0.075, 0.35, HY - 0.02, 0)]), slot: "skin", joints: ["neck"], smooth: true },
     ...faceParts(eye, mouth),
     ...accessoryParts(),
-    ...hairGeometries().map((geo, i): PartDef => ({ geo, slot: "hair", joints: ["neck"], show: (l: Look) => l.hairStyle === i, smooth: true })),
+    ...hairGeometries().flatMap((geo, i): PartDef[] => geo ? [{ geo, slot: "hair", joints: ["neck"], show: (l: Look) => l.hairStyle === i, smooth: true }] : []),
     // Tay: tay áo + bắp tay theo vai, cẳng tay + bàn tay theo khuỷu
     { geo: capsule(0.095, 0.05, -0.06), slot: "top", joints: ["shoulderL", "shoulderR"] },
     { geo: capsule(0.055, 0.1, -0.13), slot: "upperArm", joints: ["shoulderL", "shoulderR"] },

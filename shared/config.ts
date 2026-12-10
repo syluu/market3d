@@ -146,9 +146,9 @@ export const CLOTH_COLORS = [
 export const PASTEL_FROM = 15;
 export const SHOE_COLORS = [0xffffff, 0x2b2f36, 0x8a5a2b, 0xe84d4d, 0x4f8fe8, 0xf2b33d];
 // Chỉ thêm vào CUỐI các bảng: chỉ số đã lưu (DB, localStorage) giữ nguyên nghĩa.
-export const HAIR_STYLES = ["Ngắn", "Dài", "Búi", "Xù", "Đầu đinh", "Trọc"];
-/** Đầu trọc: không có mesh tóc (luôn là kiểu cuối). */
-export const HAIR_BALD = HAIR_STYLES.length - 1;
+export const HAIR_STYLES = ["Ngắn", "Dài", "Búi", "Xù", "Đầu đinh", "Trọc", "Đuôi gà", "Tết đuôi sam", "Undercut", "Mào gà", "Hói", "Xoăn dài"];
+/** Đầu trọc: kiểu duy nhất không có mesh tóc. Cố định số 5 (các kiểu thêm sau nằm sau nó, chỉ số đã lưu giữ nguyên nghĩa). */
+export const HAIR_BALD = 5;
 export const TOP_TYPES = ["Áo", "Váy", "Vest", "Bộ đồ", "Áo tu"];
 export const TOP_SHIRT = 0;
 export const TOP_DRESS = 1;
@@ -240,7 +240,8 @@ export function randomLook(): Look {
   for (const k of LOOK_KEYS) look[k] = r(LOOK_LIMITS[k]);
   // Ngẫu nhiên chỉ áo / váy thường và có tóc (vest, áo tu, đầu trọc để người chơi tự chọn hoặc chọn set).
   look.topType = r(2);
-  look.hairStyle = r(HAIR_BALD);
+  look.hairStyle = r(HAIR_STYLES.length - 1);
+  if (look.hairStyle >= HAIR_BALD) look.hairStyle++;
   // Đa số mặc đồ trơn cho tự nhiên.
   if (Math.random() < 0.55) look.pattern = 0;
   if (look.patternColor === look.topColor) look.patternColor = (look.topColor + 1) % CLOTH_COLORS.length;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { STALL_SPACING } from "../../shared/config.ts";
-import { STAGE_AUDIENCE_DEPTH, STAGE_PLAZA_HALF_W, stageLayout, walkRects } from "../../shared/stage.ts";
+import { STALL_SPACING, boundsForRows } from "../../shared/config.ts";
+import { STAGE_AUDIENCE_DEPTH, STAGE_PLAZA_HALF_W, stageLayout, walkArea, walkable } from "../../shared/stage.ts";
 import { DEFAULT_STREET_BANNERS, type BannerSlot, type StreetBanners } from "../../shared/settings.ts";
 import { BANNER_H, BANNER_Y } from "./bannerLayout.ts";
 import { FOLLOW_CAM } from "./stallLayout.ts";
@@ -41,12 +41,11 @@ describe("bannerPlacements", () => {
   });
 
   it("nóc dãy sạp (vải): cao hơn banner của sạp và camera, ngoài lối đi, quay vào lối đi, dài ≤ 3 sạp, treo trên 3 sào", () => {
-    const aisle = walkRects(5)[0];
     for (const rows of [5, 6, 8, 12]) {
       for (const p of bannerPlacements(on("rowA", "rowB"), rows, ROOF)) {
         expect(p.y - p.h / 2 - CLOTH_SAG).toBeGreaterThan(BANNER_Y + BANNER_H / 2 + 0.3);
         expect(p.y - p.h / 2 - CLOTH_SAG).toBeGreaterThan(FOLLOW_CAM.height);
-        expect(Math.abs(p.x)).toBeGreaterThan(aisle.maxX);
+        expect(Math.abs(p.x)).toBeGreaterThan(boundsForRows(rows).maxX); // trên dãy sạp, không trên lối đi
         expect(normal(p.rotY).x * Math.sign(p.x)).toBeCloseTo(-1);
         expect(p.w).toBeLessThanOrEqual(ROW_MAX_W);
         expect(Math.sign(p.x)).toBe(p.slot === "rowB" ? 1 : -1);
@@ -56,6 +55,7 @@ describe("bannerPlacements", () => {
         for (const q of [poles[0], poles[2]]) {
           expect(((q.z - STALL_SPACING / 2) / STALL_SPACING) % 1).toBeCloseTo(0);
           expect(q.fromY).toBe(0);
+          expect(walkable(walkArea(rows), q.x, q.z)).toBe(false); // sào dựng ở khe sạp: không ai đi xuyên
         }
         expect(poles[0].z).toBeLessThan(p.z - p.w / 2);
         expect(poles[2].z).toBeGreaterThan(p.z + p.w / 2);

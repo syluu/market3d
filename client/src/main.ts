@@ -25,7 +25,7 @@ import { mountTicker } from "./ticker.ts";
 import { applyDonationMsg, donationBoard, honorSlide, loadDonationBoard, mountDonationBoard, onBoardChange, openDonationPopup, tickerText } from "./donations.ts";
 import type { DonationMsg } from "../../shared/donations.ts";
 import { api, ApiError, getConfig, loadCatalog } from "./api.ts";
-import { clampWalk, donationStageSpot, groundHeight, nextWaypoint, stageCameraClip, stageLayout, walkRects } from "../../shared/stage.ts";
+import { clampWalk, detour, donationStageSpot, groundHeight, nextWaypoint, stageCameraClip, stageLayout, walkArea } from "../../shared/stage.ts";
 import { mountEvents } from "./events.ts";
 import { createRingToss } from "./ringToss.ts";
 import type { TossBoard, TossLaneMsg, TossResMsg } from "../../shared/ringToss.ts";
@@ -189,7 +189,7 @@ const slidesKey = (s: PublicSettings) => JSON.stringify([s.stageSlides, s.stageS
 let gateJson = gateKey(catalog.settings);
 let slidesJson = slidesKey(catalog.settings);
 /** Vùng đi = lối đi chợ + sân trước + bậc + sàn sân khấu (shared/stage.ts), như server. */
-let walk = walkRects(catalog.rows);
+let walk = walkArea(catalog.rows);
 let market = await buildMarket(scene, catalog);
 /** Cổng chào ở lối vào (gate.ts): dựng lại riêng khi admin đổi chủ đề / tên cổng. buildMarket đã chờ font. */
 let gate: Gate | null = buildGate(catalog.settings, detailOf(quality));
@@ -464,7 +464,7 @@ async function reloadCatalog() {
   stallCache.prune(next.stalls); // sạp đổi version hoặc bị gỡ → lần bấm sau tải lại
   forgetHover();
   approach = null; // vật đang đi tới thuộc cảnh cũ
-  walk = walkRects(next.rows);
+  walk = walkArea(next.rows);
   applyDonation(catalog.settings, next.rows);
   applyStreetBanners(catalog.settings, next.rows);
   applyQuality();
@@ -1085,6 +1085,8 @@ async function join() {
   joined = true;
   // Vào lại phòng (server khởi động lại): sạp có thể đã đổi trong lúc mất kết nối.
   if (opts.x !== undefined) scheduleCatalogReload();
+  // Vào chợ lần đầu: xuất hiện ngoài cổng (randomSpawn), camera sau lưng nhìn về phía chợ, hơi ngẩng lên để thấy trọn cổng.
+  else { camYaw = 0; camPitch = SPAWN_CAM_PITCH; }
   myKey = room.sessionId;
   $("meBadge").textContent = name.slice(0, 1).toUpperCase();
   renderMenuHead();
@@ -1503,6 +1505,8 @@ addEventListener("pointerdown", (e) => {
 let camYaw = 0;
 /** Góc nhìn lên / xuống (kéo dọc), giới hạn trong cameraZoom.ts (PITCH_MIN..PITCH_MAX). */
 let camPitch = 0;
+/** Góc nhìn lúc mới vào chợ (âm = ngẩng lên): thấy trọn cổng chào từ chỗ xuất hiện ngoài cổng. */
+const SPAWN_CAM_PITCH = -0.3;
 let moveTarget: { x: number; z: number } | null = null;
 let drag: { x: number; y: number; moved: number } | null = null;
 
@@ -1934,6 +1938,8 @@ const perf = { fps: 0, frameP95: 0, drawCalls: 0, triangles: 0, ping: NaN, playe
   get sitting() { return sitting; },
   /** Hướng camera (rad); gán để xoay camera như khi kéo chuột. */
   get camYaw() { return camYaw; },
+  get camPitch() { return camPitch; },
+  set camPitch(v: number) { camPitch = clampPitch(v); },
   set camYaw(v: number) { camYaw = v; },
   /** Mức zoom camera (1 = mặc định); gán như khi cuộn chuột. */
   get zoom() { return zoomTarget; },
@@ -2077,7 +2083,9 @@ function frame(now: number) {
       vz = (fz * iz - fx * ix) * sp;
     } else if (moveTarget) {
       // Đích trên sân khấu mà đang ở dưới (hoặc ngược lại): đi qua bậc (nextWaypoint).
-      const w = nextWaypoint(catalog.rows, my.x, my.z, moveTarget.x, moveTarget.z);
+      // Đường thẳng cắt sạp / bàn thờ / lều…: đi vòng qua góc (detour).
+      const ww = nextWaypoint(catalog.rows, my.x, my.z, moveTarget.x, moveTarget.z);
+      const w = detour(walk, my.x, my.z, ww.x, ww.z);
       const dx = w.x - my.x, dz = w.z - my.z;
       const d = Math.hypot(dx, dz);
       if (d < 0.1 && w.x === moveTarget.x && w.z === moveTarget.z) { arrivedAt = moveTarget; moveTarget = null; }
@@ -2218,6 +2226,8 @@ function frame(now: number) {
   const st = nearestStall(market.slots, my.x, my.z);
   const where = stage && my.z > stage.layout.z0
     ? (groundAt(my.x, my.z) > 0 ? "Trên sân khấu" : "Trước sân khấu")
+    : my.z < GATE_Z ? "Ngoài cổng chợ"
+    : my.z < -6 ? "Đầu chợ"
     : `Gần ${st.name} (${st.code})`; // giữ đúng tên người bán nhập (không ép viết hoa chữ đầu)
   if (where !== lastWhere) { $("where").textContent = where; lastWhere = where; showWhere(); }
 

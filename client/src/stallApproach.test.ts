@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { slotPosition } from "../../shared/catalog.ts";
-import { clampWalk, walkRects } from "../../shared/stage.ts";
+import { clampWalk, walkArea } from "../../shared/stage.ts";
 import { MIN_ROWS, STREET_HALF_WIDTH } from "../../shared/config.ts";
 import {
   FINAL_STEP, OCCUPIED_R, VIEW_ROW_GAP, VIEW_SIDE_GAP, VIEW_X, atStall, chooseViewSpot, faceStallYaw, preSpot, viewSpots,
@@ -26,7 +26,7 @@ describe("chỗ đứng xem hàng", () => {
     expect(p).toEqual({ x: VIEW_X, z: 1.2 });
     expect(p.x).toBeLessThan(STREET_HALF_WIDTH);
     expect(viewSpots(A0, 0)[0].x).toBe(-VIEW_X);
-    const rects = walkRects(MIN_ROWS);
+    const rects = walkArea(MIN_ROWS);
     for (const s of [A0, B0, A1]) for (const q of viewSpots(s, s.z + 9)) {
       expect(clampWalk(rects, q.x, q.z)).toEqual(q);
       expect(clampWalk(rects, preSpot(s, q).x, q.z)).toEqual(preSpot(s, q));

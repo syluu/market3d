@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ALTAR_NOOK, ALTAR_X, ALTAR_Z, MIN_ROWS } from "./config.ts";
 import { INCENSE_CENTER, INCENSE_DUR, INCENSE_KNEEL_SPAN, INCENSE_PLANT_T, INCENSE_SLOTS, incenseStep, pickIncenseSlot } from "./incense.ts";
-import { walkRects, walkSegment } from "./stage.ts";
+import { walkArea, walkSegment } from "./stage.ts";
 
 describe("thắp hương: chỗ quỳ", () => {
   it("chỗ quỳ nằm trong chỗ trước bàn thờ, không trùng nhau, cách nhau đủ rộng", () => {
@@ -38,7 +38,7 @@ describe("thắp hương: chỗ quỳ", () => {
   });
 
   it("đi được từ lối qua cổng vào chỗ quỳ (trước đây hở 1 m giữa lối đi và chỗ trước bàn thờ)", () => {
-    const rects = walkRects(MIN_ROWS);
+    const rects = walkArea(MIN_ROWS);
     for (const s of INCENSE_SLOTS) expect(walkSegment(rects, 0, ALTAR_Z, s.x, s.z)).toEqual({ x: s.x, z: s.z });
   });
 });

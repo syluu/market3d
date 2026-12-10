@@ -5,7 +5,7 @@ import { seatPosition, standPosition } from "../shared/seat.ts";
 import { EMOTE_BAR, EMOTE_BECKON, EMOTE_COOLDOWN_MS, EMOTE_DANCE, EMOTE_HIPHOP, EMOTE_GROUND, EMOTE_KNEEL, EMOTE_LIE, EMOTE_WAVE } from "../shared/emotes.ts";
 import { SIT_NOT_OWNER, SIT_NO_STALL, SIT_TOO_FAR, SellerHeartbeats } from "./presence.ts";
 import { startRoomServer } from "./test/roomServer.ts";
-import { clampWalk, stageLayout, STAGE_RAIL_GAP, walkRects } from "../shared/stage.ts";
+import { clampWalk, stageLayout, STAGE_RAIL_GAP, walkArea } from "../shared/stage.ts";
 import { catalogChanged, purchased, renamed, sellerPing, setRows, setStallOwners, setStallSlots, world, type StallOwner } from "./world.ts";
 import { CHAT_COOLDOWN_MS, MSG_CHAT_DUPLICATE, MSG_CHAT_TOO_FAST, MSG_INCENSE_FULL, MSG_TOSS_FULL, REST_GRACE_MS, kickUser } from "./MarketRoom.ts";
 import { INCENSE_SLOTS } from "../shared/incense.ts";
@@ -426,7 +426,7 @@ describe("MarketRoom: dãy dài ra / ngắn lại theo số hàng", () => {
     // 5 hàng: z cũ (77.5 m) nằm sau cả sân khấu của dãy 5 hàng → về mép sau sàn sân khấu.
     setRows(MIN_ROWS);
     catalogChanged();
-    const to = clampWalk(walkRects(MIN_ROWS), 1, boundsForRows(12).maxZ);
+    const to = clampWalk(walkArea(MIN_ROWS), 1, boundsForRows(12).maxZ);
     expect(to.z).toBeLessThan(stageLayout(MIN_ROWS).screenZ);
     await until(() => last(far.msgs, "correct"));
     expect(last(far.msgs, "correct")).toEqual({ x: 1, z: to.z, pose: POSE_LIE });
@@ -438,7 +438,7 @@ describe("MarketRoom: dãy dài ra / ngắn lại theo số hàng", () => {
   it("vào phòng với vị trí cũ ngoài vùng đi hiện tại thì bị kẹp vào trong", async () => {
     const a = await join({ x: 0, z: 200 });
     await until(() => a.me());
-    expect(a.me().z).toBe(Math.round(clampWalk(walkRects(MIN_ROWS), 0, 200).z * POS_SCALE));
+    expect(a.me().z).toBe(Math.round(clampWalk(walkArea(MIN_ROWS), 0, 200).z * POS_SCALE));
   });
 
   it("đi được vào sân trước sân khấu (rộng hơn lối đi), không bước thẳng từ mặt đất lên sàn", async () => {

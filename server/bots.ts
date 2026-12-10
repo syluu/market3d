@@ -1,6 +1,6 @@
 import type { Bounds } from "../shared/config.ts";
 import { slotPosition } from "../shared/catalog.ts";
-import { stageLayout, walkSegment } from "../shared/stage.ts";
+import { stageLayout, walkSegment, type Walk } from "../shared/stage.ts";
 
 /**
  * Bot dạo chợ (admin bật trong Cài đặt): người chơi "giả" do server điều khiển, trông như người thật (tên, trang phục
@@ -54,7 +54,7 @@ export interface BotBrain {
 /** Những gì bot cần biết về chợ: lối đi chính, vùng đi được, số hàng, ô của các sạp có thật. */
 export interface BotWorld {
   bounds: Bounds;
-  walk: readonly Bounds[];
+  walk: Walk;
   rows: number;
   slots: readonly number[];
 }

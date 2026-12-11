@@ -84,7 +84,7 @@ describe("ordersCsv", () => {
       buyer: { id: "x", name: '=HYPERLINK("x")', email: "a@x.vn" }, seller: null,
       items: [{ productId: 1, name: "Trà", price: 30000, qty: 2 }],
       total: 60000, note: "", payment: { bank: "970436", account: "1", name: "A" },
-      createdAt: "2026-11-20T17:30:00.000Z", expiresAt: "2026-11-20T17:45:00.000Z",
+      createdAt: "2026-11-20T17:30:00.000Z",
       claimedAt: null, paidAt: "2026-11-20T17:35:00.000Z", completedAt: null, cancelledAt: null, cancelReason: null,
     };
     const csv = ordersCsv([o]);
@@ -101,7 +101,7 @@ describe("ordersCsv", () => {
       buyer: { id: "x", name: "\t=1+1", email: "a@x.vn" }, seller: null,
       items: [{ productId: 1, name: "Trà", price: 30000, qty: 2 }],
       total: 60000, note: "", payment: { bank: "970436", account: "1", name: "A" },
-      createdAt: "2026-11-20T17:30:00.000Z", expiresAt: "2026-11-20T17:45:00.000Z",
+      createdAt: "2026-11-20T17:30:00.000Z",
       claimedAt: null, paidAt: null, completedAt: null, cancelledAt: null, cancelReason: null,
     };
     expect(ordersCsv([o])).toContain(",'\t=1+1,a@x.vn,");

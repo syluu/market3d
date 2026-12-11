@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../test/db.ts";
 import { BUYER, BUYER2, SELLER, seedMarket, type Market } from "../test/orders.ts";
-import { createOrder, expireOrders, getOrder, listBuyerOrders, transition } from "./orders.ts";
+import { createOrder, getOrder, listBuyerOrders, transition } from "./orders.ts";
 import { ConflictError, NotFoundError } from "../admin/errors.ts";
 import { ValidationError } from "../validate.ts";
 import { MAX_OPEN_ORDERS } from "../../shared/orders.ts";
@@ -15,7 +15,6 @@ beforeEach(async () => { m = await seedMarket(db.sql); });
 const stockOf = async (id: number) => (await db.sql<{ stock: number }[]>`select stock from products where id = ${id}`)[0].stock;
 const order = (buyer: string, items: [number, number][], stallId = m.stall1) =>
   createOrder(db.sql, buyer, { stallId, items: items.map(([productId, qty]) => ({ productId, qty })), note: "" });
-const expireNow = (id: number) => db.sql`update orders set expires_at = now() - interval '1 second' where id = ${id}`;
 
 describe("createOrder", () => {
   it("trừ kho, tính tổng theo giá trong DB, chép tài khoản nhận tiền", async () => {
@@ -32,7 +31,7 @@ describe("createOrder", () => {
       { productId: m.tea, name: "Trà sữa", price: 30000, qty: 2 },
       { productId: m.bread, name: "Bánh mì", price: 20000, qty: 1 },
     ]);
-    expect(Date.parse(o.expiresAt) - Date.parse(o.createdAt)).toBe(15 * 60_000);
+    expect(o).not.toHaveProperty("expiresAt");
     expect(await stockOf(m.tea)).toBe(3);
     expect(await stockOf(m.bread)).toBe(0);
   });
@@ -116,10 +115,17 @@ describe("transition", () => {
     await expect(transition(db.sql, { admin: true }, o.id, "complete", { actorId: SELLER })).rejects.toThrow(/Chờ chuyển khoản/);
   });
 
-  it("báo đã chuyển sau khi hết hạn → 409 'hết hạn'", async () => {
+  it("đơn không tự hết hạn: để lâu vẫn báo đã chuyển được, kho vẫn giữ", async () => {
     const o = await order(BUYER, [[m.tea, 1]]);
-    await expireNow(o.id);
-    await expect(transition(db.sql, { buyerId: BUYER }, o.id, "claim", { actorId: BUYER })).rejects.toThrow(/hết hạn/);
+    await db.sql`update orders set created_at = now() - interval '30 days' where id = ${o.id}`;
+    expect((await transition(db.sql, { buyerId: BUYER }, o.id, "claim", { actorId: BUYER })).status).toBe("claimed");
+    expect(await stockOf(m.tea)).toBe(4);
+  });
+
+  it("người bán xác nhận đơn chưa báo chuyển khoản (trả khi nhận hàng / giao dịch ngoài)", async () => {
+    const o = await order(BUYER, [[m.tea, 1]]);
+    expect((await transition(db.sql, { stallId: m.stall1 }, o.id, "confirm", { actorId: SELLER })).status).toBe("paid");
+    expect(await stockOf(m.tea)).toBe(4);
   });
 
   it("người mua hủy → trả kho; hủy lần hai → 409", async () => {
@@ -158,46 +164,9 @@ describe("transition", () => {
     expect(await stockOf(m.tea)).toBe(4);
   });
 
-  it("xác nhận đơn đã hết hạn (sau expireOrders) → ConflictError, kho không đổi", async () => {
-    const o = await order(BUYER, [[m.tea, 2]]);
-    await expireNow(o.id);
-    expect(await expireOrders(db.sql)).toBe(1);
-    expect(await stockOf(m.tea)).toBe(5);
-    await expect(transition(db.sql, { stallId: m.stall1 }, o.id, "confirm", { actorId: SELLER })).rejects.toBeInstanceOf(ConflictError);
-    expect(await stockOf(m.tea)).toBe(5);
-  });
-
-  it("claim tranh với expireOrders trên đơn đã quá hạn → expired, trả kho đúng một lần", async () => {
-    const o = await order(BUYER, [[m.tea, 2]]);
-    await expireNow(o.id);
-    const [c] = await Promise.allSettled([
-      transition(db.sql, { buyerId: BUYER }, o.id, "claim", { actorId: BUYER }),
-      expireOrders(db.sql),
-    ]);
-    expect(c.status).toBe("rejected");
-    expect((c as PromiseRejectedResult).reason).toBeInstanceOf(ConflictError);
-    expect((await getOrder(db.sql, { buyerId: BUYER }, o.id)).status).toBe("expired");
-    expect(await stockOf(m.tea)).toBe(5);
-  });
-
   it("người mua không được tự xác nhận (lỗi lập trình)", async () => {
     const o = await order(BUYER, [[m.tea, 1]]);
     await expect(transition(db.sql, { buyerId: BUYER }, o.id, "confirm", { actorId: BUYER })).rejects.toThrow(/không được/);
-  });
-});
-
-describe("expireOrders", () => {
-  it("pending quá hạn → expired + trả kho; claimed không bị đụng", async () => {
-    const a = await order(BUYER, [[m.tea, 2]]);
-    const b = await order(BUYER, [[m.tea, 1]]);
-    await transition(db.sql, { buyerId: BUYER }, b.id, "claim", { actorId: BUYER });
-    await expireNow(a.id);
-    await expireNow(b.id);
-    expect(await expireOrders(db.sql)).toBe(1);
-    expect((await getOrder(db.sql, { buyerId: BUYER }, a.id)).status).toBe("expired");
-    expect((await getOrder(db.sql, { buyerId: BUYER }, b.id)).status).toBe("claimed");
-    expect(await stockOf(m.tea)).toBe(4);
-    expect(await expireOrders(db.sql)).toBe(0);
   });
 });
 

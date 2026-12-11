@@ -17,7 +17,7 @@ import { BUYER_ORDERS_REFRESH, type UserNotice } from "../../shared/userNotice.t
  *  - chip "🧾 Đơn chờ (N)" trên thanh trên cùng: đơn của mình đang chờ chuyển khoản / chờ người bán xác nhận → "Đơn của tôi".
  */
 
-/** Chip tự tải lại số đơn chờ mỗi chừng này ms khi đang có đơn chờ (đơn hết hạn giữ hàng sau 15 phút). */
+/** Chip tự tải lại số đơn chờ mỗi chừng này ms khi đang có đơn chờ (người bán xác nhận / từ chối ở trang khác). */
 const REFRESH_MS = 60_000;
 
 const openWon = (lotId: number) => { void loadWon(true).then(() => openAuctionPayment(lotId)); };

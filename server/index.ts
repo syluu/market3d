@@ -16,7 +16,6 @@ import { Auth, keycloakJwks, remoteJwks } from "./auth.ts";
 import { publicRoutes, apiFallbacks } from "./api/public.ts";
 import { adminApiRoutes } from "./api/admin.ts";
 import { orderApiRoutes } from "./api/orders.ts";
-import { expireOrders } from "./orders/orders.ts";
 import { SupabaseImageStore, type ImageStore } from "./imageStore.ts";
 import { S3ImageStore, s3ImageBaseUrl } from "./s3ImageStore.ts";
 import { sellerApiRoutes } from "./api/seller.ts";
@@ -185,16 +184,6 @@ const server = defineServer({
 await server.listen(port);
 console.log(`[server] Chợ 3D đang chạy trên cổng ${port} (room "${ROOM_NAME}")` +
   (existsSync(clientDist) ? " — phục vụ client từ client/dist" : " — chưa build client (dev: dùng Vite)"));
-
-// Đơn quá 15 phút chưa thanh toán → expired, trả kho. Chỉ chạy sau khi migration xong.
-if (sql) {
-  setInterval(() => {
-    if (!migrated) return;
-    expireOrders(sql)
-      .then((n) => { if (n) console.log(`[orders] ${n} đơn quá hạn → expired, đã trả kho`); })
-      .catch((e) => console.warn("[orders] Lỗi xử lý đơn hết hạn:", (e as Error).message));
-  }, 60_000).unref();
-}
 
 // ---- Log hiệu năng mỗi 5 giây ----
 const INTERVAL = 5000;

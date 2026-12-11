@@ -7,7 +7,7 @@ export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
-// Lệch đồng hồ: giờ server (header Date) trừ giờ máy. Hạn giữ hàng do server tính nên so theo giờ server.
+// Lệch đồng hồ: giờ server (header Date) trừ giờ máy. Mốc giờ do server tính (lịch sự kiện, đấu giá…) nên so theo giờ server.
 let clockOffset = 0;
 
 /** Giờ hiện tại theo server (ms), bù lệch đồng hồ máy người dùng. */

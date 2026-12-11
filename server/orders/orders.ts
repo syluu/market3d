@@ -3,7 +3,7 @@ import type postgres from "postgres";
 import type { Sql } from "../db/index.ts";
 import { slotPosition } from "../../shared/catalog.ts";
 import {
-  MAX_OPEN_ORDERS, MAX_ORDER_TOTAL, ORDER_STATUS_LABEL, ORDER_TTL_MIN, acceptsOrders, formatVnd,
+  MAX_OPEN_ORDERS, MAX_ORDER_TOTAL, ORDER_STATUS_LABEL, acceptsOrders, formatVnd,
   type OrderItemView, type OrderStatus, type OrderView,
 } from "../../shared/orders.ts";
 import { ConflictError, NotFoundError } from "../admin/errors.ts";
@@ -42,7 +42,7 @@ export function newOrderCode(): string {
 export interface OrderRow {
   id: number; code: string; status: OrderStatus; total: number; note: string;
   pay_bank: string; pay_account: string; pay_name: string;
-  created_at: Date; expires_at: Date; claimed_at: Date | null; paid_at: Date | null;
+  created_at: Date; claimed_at: Date | null; paid_at: Date | null;
   completed_at: Date | null; cancelled_at: Date | null; cancel_reason: string | null;
   stall_id: number; stall_slot: number; stall_name: string;
   buyer_id: string; buyer_name: string; buyer_email: string;
@@ -53,7 +53,7 @@ export interface OrderRow {
 /** `select … from orders o join stalls s join users u` — nối thêm `where …` phía sau. */
 export const orderSelect = (q: Q) => q`
   select o.id, o.code, o.status, o.total, o.note, o.pay_bank, o.pay_account, o.pay_name,
-    o.created_at, o.expires_at, o.claimed_at, o.paid_at, o.completed_at, o.cancelled_at, o.cancel_reason,
+    o.created_at, o.claimed_at, o.paid_at, o.completed_at, o.cancelled_at, o.cancel_reason,
     s.id as stall_id, s.slot as stall_slot, s.name as stall_name,
     u.id as buyer_id, u.display_name as buyer_name, u.email as buyer_email,
     su.display_name as seller_name, coalesce(su.email, s.seller_email) as seller_email,
@@ -73,7 +73,7 @@ export function toView(r: OrderRow): OrderView {
     seller: r.seller_email ? { name: r.seller_name ?? "", email: r.seller_email } : null,
     items: r.items, total: r.total, note: r.note,
     payment: { bank: r.pay_bank, account: r.pay_account, name: r.pay_name },
-    createdAt: r.created_at.toISOString(), expiresAt: r.expires_at.toISOString(),
+    createdAt: r.created_at.toISOString(),
     claimedAt: iso(r.claimed_at), paidAt: iso(r.paid_at), completedAt: iso(r.completed_at),
     cancelledAt: iso(r.cancelled_at), cancelReason: r.cancel_reason,
   };
@@ -145,9 +145,9 @@ async function insertOrder(tx: Tx, buyerId: string, input: OrderInput, code: str
   if (total > MAX_ORDER_TOTAL) throw new ValidationError(`Tổng đơn tối đa ${formatVnd(MAX_ORDER_TOTAL)}`);
 
   const [{ id }] = await tx<{ id: number }[]>`
-    insert into orders (code, buyer_id, stall_id, total, note, pay_bank, pay_account, pay_name, expires_at)
+    insert into orders (code, buyer_id, stall_id, total, note, pay_bank, pay_account, pay_name)
     values (${code}, ${buyerId}, ${input.stallId}, ${total}, ${input.note},
-      ${stall.pay_bank}, ${stall.pay_account}, ${stall.pay_name}, now() + ${`${ORDER_TTL_MIN} minutes`}::interval)
+      ${stall.pay_bank}, ${stall.pay_account}, ${stall.pay_name})
     returning id`;
   for (const it of input.items) {
     const p = byId.get(it.productId)!;
@@ -174,10 +174,9 @@ export async function createOrder(sql: Sql, buyerId: string, input: OrderInput):
 // ---- Chuyển trạng thái ----
 /** UPDATE không khớp dòng nào → giải thích vì sao (404 hoặc 409). */
 async function explain(q: Q, scope: Scope, id: number): Promise<never> {
-  const [o] = await q<{ status: OrderStatus; expired: boolean }[]>`
-    select o.status, o.expires_at <= now() as expired from orders o where o.id = ${id} and ${scopeCond(q, scope)}`;
+  const [o] = await q<{ status: OrderStatus }[]>`
+    select o.status from orders o where o.id = ${id} and ${scopeCond(q, scope)}`;
   if (!o) throw new NotFoundError("Không có đơn");
-  if (o.status === "pending" && o.expired) throw new ConflictError("Đơn đã hết hạn giữ hàng");
   throw new ConflictError(`Đơn đang ở trạng thái "${ORDER_STATUS_LABEL[o.status]}"`);
 }
 
@@ -195,7 +194,6 @@ export async function transition(
         confirmed_by = coalesce(${action === "confirm" ? opts.actorId : null}::uuid, confirmed_by),
         cancel_reason = coalesce(${opts.reason ?? null}::text, cancel_reason)
       where o.id = ${id} and ${scopeCond(tx, scope)} and o.status = any(${rule.from})
-        ${action === "claim" ? tx`and o.expires_at > now()` : tx``}
       returning o.id`;
     if (!rows.length) return false;
     if (rule.restock) await restoreStock(tx, [id]);
@@ -224,17 +222,4 @@ export async function deleteOrder(sql: Sql, id: number): Promise<{ code: string;
   if (!r) throw new NotFoundError("Không có đơn này");
   invalidateStockCache(r.stallId);
   return r;
-}
-
-// ---- Hết hạn ----
-/** pending quá expires_at → expired và trả kho. Trả về số đơn đã xử lý. */
-export async function expireOrders(sql: Sql): Promise<number> {
-  return sql.begin(async (tx) => {
-    const rows = await tx<{ id: number }[]>`
-      update orders set status = 'expired', cancelled_at = now()
-      where id in (select id from orders where status = 'pending' and expires_at <= now() for update skip locked)
-      returning id`;
-    await restoreStock(tx, rows.map((r) => r.id));
-    return rows.length;
-  }).finally(() => invalidateStockCache());
 }

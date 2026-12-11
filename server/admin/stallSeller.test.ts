@@ -38,9 +38,11 @@ describe("đổi người bán", () => {
     await updateStall(db.sql, m.stall1, { name: "TÊN MỚI", sellerEmail: "ban@x.vn" });
   });
 
-  it("đơn chờ chuyển khoản đã quá hạn không tính", async () => {
+  it("đơn chờ chuyển khoản để lâu vẫn tính (không tự hết hạn); người bán từ chối thì hết", async () => {
     const o = await order();
-    await db.sql`update orders set expires_at = now() - interval '1 minute' where id = ${o.id}`;
+    await db.sql`update orders set created_at = now() - interval '30 days' where id = ${o.id}`;
+    expect(await openOrderCount(db.sql, m.stall1)).toBe(1);
+    await transition(db.sql, { stallId: m.stall1 }, o.id, "reject", { actorId: SELLER, reason: "Đơn treo" });
     expect(await openOrderCount(db.sql, m.stall1)).toBe(0);
   });
 

@@ -1,11 +1,11 @@
 /** Đơn hàng: kiểu dữ liệu API, giới hạn, ngân hàng, ngày giờ VN. Dùng chung server và client. */
 
-export const ORDER_TTL_MIN = 15;
 export const MAX_ORDER_ITEMS = 20;
 export const MAX_QTY = 99;
 /**
- * Số đơn chưa xong ("pending" + "claimed") tối đa một người mua được giữ cùng lúc. Đơn đã báo chuyển khoản chờ người bán xác
- * nhận không tự hết hạn — 3 thì người mua nhiều sạp bị chặn khi người bán chưa kịp xác nhận, nên để 10.
+ * Số đơn chưa xong ("pending" + "claimed") tối đa một người mua được giữ cùng lúc. Đơn không tự hết hạn (người mua có thể
+ * thanh toán sau: chuyển khoản lúc khác, giao dịch ngoài, trả khi nhận hàng) nên đây là giới hạn duy nhất số hàng một người
+ * giữ được; đơn treo lâu thì người bán / admin từ chối để trả kho.
  */
 export const MAX_OPEN_ORDERS = 10;
 export const MAX_ORDER_TOTAL = 50_000_000;
@@ -61,7 +61,6 @@ export interface OrderView {
   note: string;
   payment: PaymentInfo;
   createdAt: string;
-  expiresAt: string;
   claimedAt: string | null;
   paidAt: string | null;
   completedAt: string | null;

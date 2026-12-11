@@ -53,6 +53,6 @@ export function SellerRevenueTab() {
         </tr>`)}</tbody>
       </table></div>
       <p class="muted"><small>
-        "Còn bán được" đã trừ hàng đang giữ cho đơn chưa thanh toán. Đơn bị hủy hoặc hết hạn sẽ tự cộng lại.
+        "Còn bán được" đã trừ hàng đang giữ cho đơn chưa thanh toán. Đơn bị hủy sẽ tự cộng lại (đơn chờ chuyển khoản không tự hết hạn).
       </small></p>`}`;
 }

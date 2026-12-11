@@ -37,7 +37,7 @@ export async function stallStock(sql: Sql, stallId: number): Promise<Record<numb
 }
 
 // Memo 2 giây cho API công khai: nhiều khách mở popup cùng sạp không đập DB mỗi lần.
-// Mọi thao tác đổi kho đi qua code (đặt/chuyển trạng thái/hết hạn đơn, setStock) đều xóa memo.
+// Mọi thao tác đổi kho đi qua code (đặt/chuyển trạng thái/xóa đơn, setStock) đều xóa memo.
 const STOCK_CACHE_MS = 2000;
 const stockCache = new Map<number, { at: number; stock: Promise<Record<number, number>> }>();
 

@@ -40,11 +40,11 @@ const toAdminStall = (r: Row): AdminStall => ({
 });
 
 /**
- * Đơn chưa xong của sạp: chờ chuyển khoản (chưa hết hạn), người mua đã báo chuyển khoản, hoặc đã trả tiền nhưng chưa giao.
+ * Đơn chưa xong của sạp: chờ chuyển khoản (đơn không tự hết hạn: người bán / admin từ chối để dọn), người mua đã báo chuyển khoản, hoặc đã trả tiền nhưng chưa giao.
  * Tiền của các đơn này vào tài khoản của người bán hiện tại → không đổi người bán / gỡ sạp khi còn đơn.
  */
 const OPEN_ORDERS = `(select count(*)::int from orders o where o.stall_id = s.id
-  and (o.status in ('claimed', 'paid') or (o.status = 'pending' and o.expires_at > now())))`;
+  and o.status in ('pending', 'claimed', 'paid'))`;
 
 export async function openOrderCount(q: Sql | Tx, stallId: number): Promise<number> {
   const [r] = await q<{ n: number }[]>`select ${q.unsafe(OPEN_ORDERS)} as n from stalls s where s.id = ${stallId}`;

@@ -3,6 +3,7 @@ import { html } from "../admin/html.ts";
 import { App } from "./app.ts";
 import { connectAuctionStream } from "./streamClient.ts";
 import { getConfig, getMe } from "../api.ts";
+import { configureUploads } from "../ui/upload.ts";
 import { initAuth, onAuthChange, signIn } from "../auth.ts";
 import { configureAuctionUi } from "../auction/lotModal.ts";
 import { applyAuctionMessage, loadAuction, loadWon, onAuctionEvent } from "../auction/store.ts";
@@ -11,6 +12,7 @@ import "./page.css";
 
 async function start() {
   const cfg = await getConfig();
+  configureUploads(cfg.supabaseAnonKey);
   try { await initAuth(cfg); } catch (e) { console.warn("[auction] Khởi tạo đăng nhập lỗi:", e); }
   const me = await getMe();
   const meId = me?.id ?? null;

@@ -10,7 +10,9 @@ import {
   upcomingTotal, vnd, wonLots,
 } from "../auction/store.ts";
 import { thumbPath } from "../../../shared/seller.ts";
-import { UPCOMING_MAX, type LotPublic } from "../../../shared/auction.ts";
+import { UPCOMING_MAX, type LotPublic, type MySubmission } from "../../../shared/auction.ts";
+import { SubmitForm } from "./submitForm.ts";
+import { MySubmissions } from "./mySubmissions.ts";
 
 /** Dựng lại khi trạng thái / món thắng đổi, và mỗi giây (đồng hồ, nhãn "sau 3:05") theo giờ server. */
 function useAuctionData() {
@@ -69,6 +71,27 @@ function WonList() {
   return html`<div ref=${box}></div>`;
 }
 
+/** Đăng ký món + "Món tôi đăng ký" (chỉ người đã đăng nhập). 403 từ server (không đủ quyền) → ẩn nút, hiện lý do một lần. */
+function Submissions(p: { imageBase: string }) {
+  const [form, setForm] = useState<MySubmission | "new" | null>(null);
+  const [rev, setRev] = useState(0);
+  const [denied, setDenied] = useState("");
+  const deny = (msg: string) => { setDenied(msg); setForm(null); };
+  const changed = () => { setForm(null); setRev((n) => n + 1); };
+  return html`
+    <section id="ap-submit">
+      <h2>Đăng ký món</h2>
+      ${denied ? html`<p class="ap-err" role="alert">${denied}</p>`
+        : form ? html`<${SubmitForm} key=${form === "new" ? "new" : form.id} lot=${form === "new" ? null : form} imageBase=${p.imageBase}
+            onDone=${changed} onCancel=${() => setForm(null)} onDenied=${deny} />`
+        : html`<button class="ap-ghost" onClick=${() => setForm("new")}>+ Đăng ký món</button>`}
+    </section>
+    <section id="ap-mine">
+      <h2>Món tôi đăng ký</h2>
+      <${MySubmissions} imageBase=${p.imageBase} rev=${rev} onEdit=${setForm} onChanged=${changed} onDenied=${deny} />
+    </section>`;
+}
+
 /** Trang /auction: xem và trả giá (popup món / danh sách / thanh toán dùng lại của chợ). */
 export function App(p: { imageBase: string; meId: string | null }) {
   useAuctionData();
@@ -110,9 +133,6 @@ export function App(p: { imageBase: string; meId: string | null }) {
       ${won.length ? html`<${WonList} />` : html`<p class="ap-empty">Bạn chưa thắng món nào.</p>`}
     </section>` : null}
 
-    <!-- Task 8: "Đăng ký món" (form gửi món) -->
-    <section id="ap-submit"></section>
-    <!-- Task 8: "Món tôi đăng ký" (danh sách món mình gửi) -->
-    <section id="ap-mine"></section>
+    ${p.meId ? html`<${Submissions} imageBase=${p.imageBase} />` : null}
   </div>`;
 }

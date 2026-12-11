@@ -14,9 +14,10 @@ import { loadAuctionCatalog, loadLotPublic } from "../auctions/state.ts";
 import { claimLot, listWon } from "../auctions/buyer.ts";
 import {
   approveSubmission, cancelLot, createLot, deleteLot, listAdminLots, listLotBids, offerRunnerUp, parseCancelReason, parsePayStatus, parseRejectReason, parseVoidReason,
-  rejectSubmission, relistLot, reorderLots, scheduleLot, setOwnerPaid, setPayStatus, unscheduleLot, updateLot, voidResult,
+  rejectSubmission, relistLot, reorderLots, scheduleLot, setOwnerPaid, setOwnerPayout, setPayStatus, unscheduleLot, updateLot, voidResult,
 } from "../auctions/admin.ts";
 import { lotNotice, sendNotice, type NoticeFn } from "../auctions/notify.ts";
+import { parsePaymentInfo } from "../../shared/orders.ts";
 import { setAudit } from "../admin/audit.ts";
 import { parseLotInput, parseSubmissionInput, payCode, type AdminLot, type AuctionMessage, type AuctionCatalog, type LotInput, type LotPublic, type SubmissionInput } from "../../shared/auction.ts";
 import { createSubmission, deleteSubmission, listMine, updateSubmission } from "../auctions/submissions.ts";
@@ -186,7 +187,7 @@ export function auctionApiRoutes(app: Application, d: AuctionDeps) {
   };
   app.get("/api/auctions/mine", d.auth.required, handle(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
-    res.json({ lots: await listMine(d.sql, userOf(req).id) });
+    res.json({ lots: await listMine(d.sql, userOf(req).id), canSubmit: canBid(userOf(req).email, d.bidDomains) });
   }));
   app.post("/api/auctions/submissions", ...submitJson, mayBid, submitLimit, handle(async (req, res) => {
     const user = userOf(req);
@@ -203,7 +204,7 @@ export function auctionApiRoutes(app: Application, d: AuctionDeps) {
   app.patch("/api/auctions/submissions/:id", ...submitJson, mayBid, submitLimit, handle(async (req, res) => {
     res.json(await updateSubmission(d.sql, userOf(req).id, idOf(req), submissionInput(req.body, "update"), now()));
   }));
-  app.delete("/api/auctions/submissions/:id", d.auth.required, mayBid, handle(async (req, res) => {
+  app.delete("/api/auctions/submissions/:id", d.auth.required, handle(async (req, res) => {
     await deleteSubmission(d.sql, userOf(req).id, idOf(req));
     res.status(204).end();
   }));
@@ -321,6 +322,18 @@ export function adminAuctionRoutes(r: Router, d: AdminAuctionDeps) {
     if (typeof paid !== "boolean") throw new ValidationError("Thiếu paid (true / false)");
     const lot = await setOwnerPaid(d.sql, idOf(req), paid, actor(req), now());
     setAudit(res, { target: auditTarget(lot), detail: { paid, owner: lot.submittedBy?.email ?? null } });
+    res.json(lot);
+  }));
+  a.put("/:id/owner-payout", handle(async (req, res) => {
+    const v = (req.body as { payout?: unknown } | undefined)?.payout;
+    let payout = null;
+    if (v !== null) {
+      const r = parsePaymentInfo(v, "Tài khoản nhận tiền");
+      if (!r.ok) throw new ValidationError(r.error);
+      payout = r.value;
+    }
+    const lot = await setOwnerPayout(d.sql, idOf(req), payout, now());
+    setAudit(res, { target: auditTarget(lot), detail: { owner: lot.submittedBy?.email ?? null, cleared: payout === null } });
     res.json(lot);
   }));
   a.get("/:id/bids", handle(async (req, res) => { res.json({ bids: await listLotBids(d.sql, idOf(req)) }); }));

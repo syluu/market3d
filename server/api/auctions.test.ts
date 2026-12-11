@@ -282,6 +282,15 @@ describe("đăng ký món của người dùng", () => {
       expect(r.status).toBe(403);
       expect(r.body.error).toContain("smartosc.com");
       expect((await call("an", "POST", "/api/auctions/uploads", {})).status).toBe(403);
+      expect((await json(await call("an", "GET", "/api/auctions/mine"))).body.canSubmit).toBe(false);
+    } finally { apiDeps.bidDomains = undefined; }
+  });
+
+  it("rút món không cần còn quyền đăng ký (chỉ cần là chủ món)", async () => {
+    const id = (await json(await call("an", "POST", "/api/auctions/submissions", SUB))).body.id as number;
+    apiDeps.bidDomains = new Set(["smartosc.com"]);
+    try {
+      expect((await call("an", "DELETE", `/api/auctions/submissions/${id}`)).status).toBe(204);
     } finally { apiDeps.bidDomains = undefined; }
   });
 
@@ -294,6 +303,7 @@ describe("đăng ký món của người dùng", () => {
     expect(mine.body.lots).toHaveLength(1);
     expect(mine.body.lots[0]).toMatchObject({ id: r.body.id, payout: PAY_NORM });
     expect((await json(await call("binh", "GET", "/api/auctions/mine"))).body.lots).toEqual([]);
+    expect(mine.body.canSubmit).toBe(true);
     expect((await call("none", "GET", `/api/auctions/${r.body.id}`)).status).toBe(404);
     expect(JSON.stringify((await json(await call("none", "GET", "/api/auctions/catalog"))).body)).not.toContain("Tai nghe cũ");
     await vi.waitFor(() => expect(chat.sent).toHaveLength(1));
@@ -328,7 +338,7 @@ describe("admin duyệt / từ chối món đăng ký", () => {
 
   it("người thường → 403; cộng tác viên và admin gọi được", async () => {
     const id = await submit();
-    for (const [m, p, b] of [["POST", "approve", {}], ["POST", "reject", { reason: "x" }], ["PUT", "owner-paid", { paid: true }]] as const) {
+    for (const [m, p, b] of [["POST", "approve", {}], ["POST", "reject", { reason: "x" }], ["PUT", "owner-paid", { paid: true }], ["PUT", "owner-payout", { payout: null }]] as const) {
       expect((await call("an", m, `/api/admin/auctions/${id}/${p}`, b)).status).toBe(403);
     }
     await call("admin", "PUT", "/api/admin/settings", { collaborators: ["binh@x.vn"] });
@@ -359,5 +369,19 @@ describe("admin duyệt / từ chối món đăng ký", () => {
     await db.sql`update auction_lots set status = 'ended', result = 'sold', winner_id = ${BINH}, final_price = 160000, pay_status = 'paid' where id = ${id}`;
     expect((await json(await call("admin", "PUT", url, { paid: true }))).body.ownerPaidAt).toEqual(expect.any(String));
     expect((await json(await call("admin", "PUT", url, { paid: false }))).body.ownerPaidAt).toBeNull();
+  });
+
+  it("sửa tài khoản nhận tiền của chủ món: mọi trạng thái; 400 sai ngân hàng; 409 món không có chủ; null xóa", async () => {
+    const id = await submit();
+    const url = `/api/admin/auctions/${id}/owner-payout`;
+    const NEW = { bank: "970422", account: "123456789", name: "Nguyen Van B" };
+    expect((await call("admin", "PUT", url, { payout: { ...NEW, bank: "000000" } })).status).toBe(400);
+    expect((await call("admin", "PUT", url, {})).status).toBe(400);
+    expect((await json(await call("admin", "PUT", url, { payout: NEW }))).body.ownerPayout).toEqual({ ...NEW, name: "NGUYEN VAN B" });
+    await db.sql`update auction_lots set status = 'ended', result = 'sold', winner_id = ${BINH}, final_price = 160000, pay_status = 'paid' where id = ${id}`;
+    expect((await json(await call("admin", "PUT", url, { payout: PAY }))).body.ownerPayout).toMatchObject({ bank: PAY.bank });
+    expect((await json(await call("admin", "PUT", url, { payout: null }))).body.ownerPayout).toBeNull();
+    const own = (await json(await call("admin", "POST", "/api/admin/auctions", LOT))).body.id as number;
+    expect((await call("admin", "PUT", `/api/admin/auctions/${own}/owner-payout`, { payout: PAY })).status).toBe(409);
   });
 });

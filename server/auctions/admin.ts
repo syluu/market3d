@@ -4,6 +4,7 @@ import {
 } from "../../shared/auction.ts";
 import { ConflictError, NotFoundError } from "../admin/errors.ts";
 import { ValidationError } from "../validate.ts";
+import type { PaymentInfo } from "../../shared/orders.ts";
 import { getLotRow, lotJoin, lotSelect, toAdmin, type LotRow } from "./rows.ts";
 
 const EDITABLE = ["pending", "draft", "scheduled"];
@@ -284,5 +285,15 @@ export async function setOwnerPaid(sql: Sql, id: number, paid: boolean, actor: s
       owner_paid_at = ${paid ? now : null}, owner_paid_by = ${paid ? actor : null}
     where id = ${id} and result = 'sold' and submitted_by is not null and pay_status in ('paid','delivered') returning id`;
   if (!rows.length) { await mustGet(sql, id); throw new ConflictError("Chỉ đánh dấu được khi người thắng đã thanh toán"); }
+  return adminView(sql, id);
+}
+
+/** Admin sửa / xóa tài khoản nhận tiền của chủ món (bất cứ lúc nào, kể cả sau khi bán). Món không có chủ → 409. */
+export async function setOwnerPayout(sql: Sql, id: number, payout: PaymentInfo | null, nowMs = Date.now()): Promise<AdminLot> {
+  const rows = await sql`
+    update auction_lots set updated_at = ${new Date(nowMs)},
+      owner_payout = ${payout === null ? null : sql.json(payout as never)}
+    where id = ${id} and submitted_by is not null returning id`;
+  if (!rows.length) { await mustGet(sql, id); throw new ConflictError("Món này không có chủ món (không phải món người dùng đăng ký)"); }
   return adminView(sql, id);
 }

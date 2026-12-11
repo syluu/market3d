@@ -14,7 +14,7 @@ import { musicLinkProblem, parseYouTubeId, youTubeWatchUrl } from "./musicLink.t
 import {
   isStageAudioPath, STAGE_AUDIO_MAX_BYTES, STAGE_TRACK_DURATION_MAX, STAGE_TRACK_TITLE_MAX, STAGE_TRACKS_MAX, type StageTrack,
 } from "./stageAudio.ts";
-import { BANKS, parsePaymentInfo, type PaymentInfo } from "./orders.ts";
+import { parsePaymentInfo, type PaymentInfo } from "./orders.ts";
 import { CHAIN_GAP_SEC, RESULT_SEC } from "./auction.ts";
 import { parseChatWebhook } from "./notify.ts";
 import { parseEvents, type MarketEvent } from "./events.ts";

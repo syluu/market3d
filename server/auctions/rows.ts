@@ -1,4 +1,5 @@
 import type { Sql } from "../db/index.ts";
+import type { PaymentInfo } from "../../shared/orders.ts";
 import {
   RECENT_BIDS, type AdminLot, type BidView, type LotPublic, type LotResult, type LotStatus, type PayStatus,
 } from "../../shared/auction.ts";
@@ -40,13 +41,26 @@ export interface LotRow {
   leader_name: string | null;
   winner_name: string | null;
   winner_email: string | null;
+  submitted_by: string | null;
+  owner_payout: PaymentInfo | null;
+  reject_reason: string | null;
+  submitted_at: Date | null;
+  reviewed_at: Date | null;
+  owner_paid_at: Date | null;
+  submitter_name: string | null;
+  submitter_email: string | null;
 }
+
+/** Trạng thái không bao giờ công khai: nháp và món người dùng gửi chưa được duyệt / bị từ chối. */
+export const HIDDEN_STATUSES: readonly LotStatus[] = ["draft", "pending", "rejected"];
 
 /** `select <LOT_SELECT> from auction_lots l <LOT_JOIN>` */
 export const lotSelect = (sql: Sql) =>
-  sql`l.*, lu.display_name as leader_name, wu.display_name as winner_name, wu.email as winner_email`;
+  sql`l.*, lu.display_name as leader_name, wu.display_name as winner_name, wu.email as winner_email,
+    su.display_name as submitter_name, su.email as submitter_email`;
 export const lotJoin = (sql: Sql) =>
-  sql`left join users lu on lu.id = l.leader_id left join users wu on wu.id = l.winner_id`;
+  sql`left join users lu on lu.id = l.leader_id left join users wu on wu.id = l.winner_id
+    left join users su on su.id = l.submitted_by`;
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
@@ -80,6 +94,9 @@ export function toAdmin(r: LotRow, recentBids: BidView[] = []): AdminLot {
     claimedAt: iso(r.claimed_at), paidAt: iso(r.paid_at), deliveredAt: iso(r.delivered_at),
     createdAt: r.created_at.toISOString(),
     voidReason: r.void_reason, voidedAt: iso(r.voided_at), voidCount: r.void_user_ids?.length ?? 0,
+    submittedBy: r.submitted_by ? { id: r.submitted_by, name: r.submitter_name ?? "?", email: r.submitter_email ?? "" } : null,
+    ownerPayout: r.owner_payout, rejectReason: r.reject_reason, submittedAt: iso(r.submitted_at),
+    ownerPaidAt: iso(r.owner_paid_at),
   };
 }
 

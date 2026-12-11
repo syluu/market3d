@@ -1,5 +1,6 @@
 import type { Sql } from "../db/index.ts";
-import { checkBid, extendEnd } from "../../shared/auction.ts";
+import { checkBid, extendEnd, type LotStatus } from "../../shared/auction.ts";
+import { HIDDEN_STATUSES } from "./rows.ts";
 import { ConflictError, NotFoundError } from "../admin/errors.ts";
 import { ValidationError } from "../validate.ts";
 
@@ -22,12 +23,12 @@ export interface BidOutcome {
 export async function placeBid(sql: Sql, lotId: number, userId: string, amount: unknown, nowMs = Date.now()): Promise<BidOutcome> {
   return sql.begin(async (tx) => {
     const [l] = await tx<{
-      status: string; ends_at: Date | null; start_price: number; step: number; current_price: number | null;
+      status: LotStatus; ends_at: Date | null; start_price: number; step: number; current_price: number | null;
       bid_count: number; extend_window_sec: number; extend_sec: number;
     }[]>`
       select status, ends_at, start_price, step, current_price, bid_count, extend_window_sec, extend_sec
       from auction_lots where id = ${lotId} for update`;
-    if (!l || l.status === "draft") throw new NotFoundError("Không có món đấu giá này");
+    if (!l || HIDDEN_STATUSES.includes(l.status)) throw new NotFoundError("Không có món đấu giá này");
     if (l.status === "scheduled") throw new ConflictError("Món này chưa bắt đầu đấu giá");
     if (l.status !== "live" || !l.ends_at || nowMs >= l.ends_at.getTime()) throw new ConflictError("Phiên đấu giá đã kết thúc");
     const c = checkBid({ startPrice: l.start_price, step: l.step, currentPrice: l.current_price, bidCount: l.bid_count }, amount);

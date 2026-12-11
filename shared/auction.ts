@@ -381,6 +381,12 @@ export interface AdminLot extends LotPublic {
   voidReason: string | null;
   voidedAt: string | null;
   voidCount: number;
+  /** Món do người dùng đăng ký (null nếu admin tạo). */
+  submittedBy: { id: string; name: string; email: string } | null;
+  ownerPayout: PaymentInfo | null;
+  rejectReason: string | null;
+  submittedAt: string | null;
+  ownerPaidAt: string | null;
 }
 
 export interface AdminBidView { id: number; userId: string; name: string; email: string; amount: number; at: string }

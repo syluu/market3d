@@ -2,7 +2,7 @@ import type { Sql } from "../db/index.ts";
 import {
   CATALOG_PAST_MAX, CATALOG_UPCOMING_MAX, UPCOMING_MAX, type AuctionCatalog, type AuctionPublic, type LotPublic,
 } from "../../shared/auction.ts";
-import { getLotRow, lotJoin, lotSelect, recentBids, toPublic, type LotRow } from "./rows.ts";
+import { getLotRow, HIDDEN_STATUSES, lotJoin, lotSelect, recentBids, toPublic, type LotRow } from "./rows.ts";
 
 /**
  * Trạng thái đấu giá cho mọi người (GET /api/auctions và tin "auction" gửi vào room):
@@ -33,7 +33,7 @@ export async function loadAuctionPublic(sql: Sql, resultSec: number, nowMs: numb
 /** Một món kèm 50 lượt trả gần nhất (popup của người chơi). Nháp không công khai → null. */
 export async function loadLotPublic(sql: Sql, id: number): Promise<LotPublic | null> {
   const r = await getLotRow(sql, id);
-  if (!r || r.status === "draft") return null;
+  if (!r || HIDDEN_STATUSES.includes(r.status)) return null;
   return toPublic(r, await recentBids(sql, id, 50));
 }
 

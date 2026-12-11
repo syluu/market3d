@@ -11,6 +11,7 @@ import { claimLot, listWon } from "./buyer.ts";
 import { AuctionHub } from "./hub.ts";
 import { BID_GRACE_MS, type AuctionMessage, type LotInput } from "../../shared/auction.ts";
 import { lotWonText } from "./notify.ts";
+import { pendingCounts } from "../admin/pending.ts";
 
 const ADMIN = "00000000-0000-0000-0000-00000000a0c1";
 const AN = "00000000-0000-0000-0000-00000000a0c2";
@@ -417,5 +418,57 @@ describe("hub", () => {
     expect(text).toContain("An");
     expect(text).not.toContain("*xịn*");
     expect(text).not.toContain("<");
+  });
+});
+
+/** Chèn thẳng một dòng do người dùng AN gửi. */
+async function submitted(status: "pending" | "rejected" | "draft" = "pending") {
+  const [r] = await db.sql<{ id: number }[]>`
+    insert into auction_lots (title, start_price, step, duration_sec, status, submitted_by, owner_payout, submitted_at, reject_reason)
+    values ('Món của An', 100000, 10000, 300, ${status}, ${AN}, ${db.sql.json(PAY)}, now(),
+      ${status === "rejected" ? "Ảnh mờ" : null}) returning id`;
+  return r.id;
+}
+
+describe("món người dùng đăng ký không công khai", () => {
+  it("pending / rejected không có trong trạng thái, catalog, chi tiết; không trả giá được", async () => {
+    const p = await submitted("pending"), r = await submitted("rejected");
+    const pub = await loadAuctionPublic(db.sql, 20, T0);
+    const cat = await loadAuctionCatalog(db.sql);
+    const ids = [pub.live, ...pub.upcoming, pub.lastResult, ...cat.upcoming, ...cat.past].map((l) => l?.id);
+    expect(ids).not.toContain(p); expect(ids).not.toContain(r);
+    expect(await loadLotPublic(db.sql, p)).toBeNull();
+    expect(await loadLotPublic(db.sql, r)).toBeNull();
+    await expect(placeBid(db.sql, p, BINH, 100_000, T0)).rejects.toThrow(/Không có món/);
+    await expect(placeBid(db.sql, r, BINH, 100_000, T0)).rejects.toThrow(/Không có món/);
+  });
+  it("LotPublic không bao giờ có danh tính chủ món / tài khoản nhận tiền", async () => {
+    const id = await submitted("pending");
+    await db.sql`update auction_lots set status = 'scheduled', starts_at = ${new Date(T0)} where id = ${id}`;
+    await auctionTick(db.sql, CFG, T0);
+    await placeBid(db.sql, id, BINH, 100_000, T0 + S);
+    const lot = await loadLotPublic(db.sql, id);
+    expect(lot?.status).toBe("live");
+    expect(JSON.stringify(lot)).not.toMatch(/owner|submitted|0011001234567|an@x\.vn/);
+  });
+  it("admin thấy món chờ duyệt kèm người gửi", async () => {
+    const p = await submitted("pending");
+    expect((await listAdminLots(db.sql)).find((l) => l.id === p))
+      .toMatchObject({ status: "pending", submittedBy: { id: AN, name: "An", email: "an@x.vn" }, ownerPayout: PAY });
+  });
+  it("đấu lại giữ chủ món và tài khoản nhận tiền", async () => {
+    const id = await submitted("pending");
+    await db.sql`update auction_lots set status = 'cancelled' where id = ${id}`;
+    const copy = await relistLot(db.sql, id, ADMIN);
+    expect(copy.submittedBy?.id).toBe(AN);
+    expect(copy.ownerPayout).toEqual(PAY);
+  });
+  it("pendingCounts.auctions cộng món chờ duyệt", async () => {
+    await submitted("pending");
+    expect((await pendingCounts(db.sql)).auctions).toBe(1);
+  });
+  it("từ chối bắt buộc có lý do", async () => {
+    await expect(db.sql`insert into auction_lots (title, start_price, step, duration_sec, status)
+      values ('x', 1, 1000, 300, 'rejected')`).rejects.toThrow();
   });
 });

@@ -193,9 +193,9 @@ export async function relistLot(sql: Sql, id: number, actor: string): Promise<Ad
   }
   const [n] = await sql<{ id: number }[]>`
     insert into auction_lots (title, description, images, start_price, step, reserve_price, duration_sec,
-      extend_window_sec, extend_sec, sort, created_by)
+      extend_window_sec, extend_sec, sort, created_by, submitted_by, owner_payout, submitted_at)
     select title, description, images, start_price, step, reserve_price, duration_sec, extend_window_sec, extend_sec,
-      (select coalesce(max(sort), 0) + 1 from auction_lots), ${actor}
+      (select coalesce(max(sort), 0) + 1 from auction_lots), ${actor}, submitted_by, owner_payout, submitted_at
     from auction_lots where id = ${id} returning id`;
   return adminView(sql, n.id);
 }

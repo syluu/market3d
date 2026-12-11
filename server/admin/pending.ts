@@ -9,6 +9,6 @@ export async function pendingCounts(sql: Sql): Promise<PendingCounts> {
       (select count(*)::int from stall_requests where status = 'pending') as rentals,
       (select count(*)::int from donations where status = 'claimed') as donations,
       (select count(*)::int from orders where status = 'claimed') as orders,
-      (select count(*)::int from auction_lots where pay_status = 'claimed') as auctions`;
+      (select count(*)::int from auction_lots where pay_status = 'claimed' or status = 'pending') as auctions`;
   return { banners: r.banners, rentals: r.rentals, donations: r.donations, orders: r.orders, auctions: r.auctions };
 }

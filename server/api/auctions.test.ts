@@ -321,3 +321,43 @@ describe("đăng ký món của người dùng", () => {
     expect((await call("an", "POST", "/api/auctions/uploads/confirm", { path: "x" })).status).toBe(503);
   });
 });
+
+describe("admin duyệt / từ chối món đăng ký", () => {
+  const SUB = { title: "Tai nghe cũ", description: "Còn tốt", images: ["auction/11111111-1111-4111-8111-111111111111.webp"], startPrice: 150_000, payout: PAY };
+  const submit = async () => (await json(await call("an", "POST", "/api/auctions/submissions", SUB))).body.id as number;
+
+  it("người thường → 403; cộng tác viên và admin gọi được", async () => {
+    const id = await submit();
+    for (const [m, p, b] of [["POST", "approve", {}], ["POST", "reject", { reason: "x" }], ["PUT", "owner-paid", { paid: true }]] as const) {
+      expect((await call("an", m, `/api/admin/auctions/${id}/${p}`, b)).status).toBe(403);
+    }
+    await call("admin", "PUT", "/api/admin/settings", { collaborators: ["binh@x.vn"] });
+    try {
+      expect((await call("binh", "POST", `/api/admin/auctions/${id}/reject`, {})).status).toBe(400);
+      expect((await json(await call("binh", "POST", `/api/admin/auctions/${id}/approve`, {}))).body.status).toBe("draft");
+    } finally { await call("admin", "PUT", "/api/admin/settings", { collaborators: [] }); }
+    expect((await call("admin", "POST", `/api/admin/auctions/${id}/approve`, {})).status).toBe(409);
+  });
+
+  it("từ chối cần lý do; chủ món thấy lý do; không phát tin công khai", async () => {
+    const id = await submit();
+    msgs.length = 0;
+    expect((await call("admin", "POST", `/api/admin/auctions/${id}/reject`, {})).status).toBe(400);
+    const r = await json(await call("admin", "POST", `/api/admin/auctions/${id}/reject`, { reason: "Ảnh mờ" }));
+    expect(r).toMatchObject({ status: 200, body: { status: "rejected", rejectReason: "Ảnh mờ" } });
+    const mine = await json(await call("an", "GET", "/api/auctions/mine"));
+    expect(mine.body.lots[0]).toMatchObject({ id, status: "rejected", rejectReason: "Ảnh mờ" });
+    await hub.idle();
+    expect(msgs).toEqual([]);
+  });
+
+  it("đã trả chủ món: 409 khi chưa thanh toán, 400 sai body, rồi đánh dấu / bỏ đánh dấu", async () => {
+    const id = await submit();
+    const url = `/api/admin/auctions/${id}/owner-paid`;
+    expect((await call("admin", "PUT", url, { paid: true })).status).toBe(409);
+    expect((await call("admin", "PUT", url, {})).status).toBe(400);
+    await db.sql`update auction_lots set status = 'ended', result = 'sold', winner_id = ${BINH}, final_price = 160000, pay_status = 'paid' where id = ${id}`;
+    expect((await json(await call("admin", "PUT", url, { paid: true }))).body.ownerPaidAt).toEqual(expect.any(String));
+    expect((await json(await call("admin", "PUT", url, { paid: false }))).body.ownerPaidAt).toBeNull();
+  });
+});

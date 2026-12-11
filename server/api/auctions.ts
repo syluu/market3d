@@ -12,8 +12,8 @@ import { placeBid } from "../auctions/bids.ts";
 import { loadAuctionCatalog, loadLotPublic } from "../auctions/state.ts";
 import { claimLot, listWon } from "../auctions/buyer.ts";
 import {
-  cancelLot, createLot, deleteLot, listAdminLots, listLotBids, offerRunnerUp, parseCancelReason, parsePayStatus, parseVoidReason,
-  relistLot, reorderLots, scheduleLot, setPayStatus, unscheduleLot, updateLot, voidResult,
+  approveSubmission, cancelLot, createLot, deleteLot, listAdminLots, listLotBids, offerRunnerUp, parseCancelReason, parsePayStatus, parseRejectReason, parseVoidReason,
+  rejectSubmission, relistLot, reorderLots, scheduleLot, setOwnerPaid, setPayStatus, unscheduleLot, updateLot, voidResult,
 } from "../auctions/admin.ts";
 import { lotNotice, sendNotice, type NoticeFn } from "../auctions/notify.ts";
 import { setAudit } from "../admin/audit.ts";
@@ -295,6 +295,25 @@ export function adminAuctionRoutes(r: Router, d: AdminAuctionDeps) {
     await changed();
     console.log(`[auction] Admin mời người giá cao kế tiếp mua món ${o.lot.id}`);
     res.json(o.lot);
+  }));
+  // Duyệt / từ chối món người dùng đăng ký: món chưa công khai nên không phát hub.changed().
+  a.post("/:id/approve", handle(async (req, res) => {
+    const lot = await approveSubmission(d.sql, idOf(req), actor(req), now());
+    setAudit(res, { target: auditTarget(lot), detail: { submittedBy: lot.submittedBy?.email ?? null } });
+    res.json(lot);
+  }));
+  a.post("/:id/reject", handle(async (req, res) => {
+    const reason = parseRejectReason(req.body);
+    const lot = await rejectSubmission(d.sql, idOf(req), reason, actor(req), now());
+    setAudit(res, { target: auditTarget(lot), detail: { reason, submittedBy: lot.submittedBy?.email ?? null } });
+    res.json(lot);
+  }));
+  a.put("/:id/owner-paid", handle(async (req, res) => {
+    const paid = (req.body as { paid?: unknown } | undefined)?.paid;
+    if (typeof paid !== "boolean") throw new ValidationError("Thiếu paid (true / false)");
+    const lot = await setOwnerPaid(d.sql, idOf(req), paid, actor(req), now());
+    setAudit(res, { target: auditTarget(lot), detail: { paid, owner: lot.submittedBy?.email ?? null } });
+    res.json(lot);
   }));
   a.get("/:id/bids", handle(async (req, res) => { res.json({ bids: await listLotBids(d.sql, idOf(req)) }); }));
   r.use("/auctions", a);

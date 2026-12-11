@@ -1,12 +1,12 @@
 import type { Sql } from "../db/index.ts";
 import {
-  CANCEL_REASON_MAX, PAY_STATUSES, VOID_REASON_MAX, payCode, reserveProblem, type AdminBidView, type AdminLot, type LotInput, type PayStatus,
+  CANCEL_REASON_MAX, PAY_STATUSES, REJECT_REASON_MAX, VOID_REASON_MAX, payCode, reserveProblem, type AdminBidView, type AdminLot, type LotInput, type PayStatus,
 } from "../../shared/auction.ts";
 import { ConflictError, NotFoundError } from "../admin/errors.ts";
 import { ValidationError } from "../validate.ts";
 import { getLotRow, lotJoin, lotSelect, toAdmin, type LotRow } from "./rows.ts";
 
-const EDITABLE = ["draft", "scheduled"];
+const EDITABLE = ["pending", "draft", "scheduled"];
 
 async function mustGet(sql: Sql, id: number): Promise<LotRow> {
   const r = await getLotRow(sql, id);
@@ -37,7 +37,7 @@ export async function createLot(sql: Sql, input: LotInput, actor: string): Promi
   return adminView(sql, r.id);
 }
 
-/** Sửa món chưa bắt đầu (nháp / đã lên lịch). */
+/** Sửa món chưa bắt đầu (chờ duyệt / nháp / đã lên lịch). */
 export async function updateLot(sql: Sql, id: number, patch: Partial<LotInput>, nowMs = Date.now()): Promise<AdminLot> {
   await sql.begin(async (tx) => {
     const [cur] = await tx<{ status: string; start_price: number; reserve_price: number | null }[]>`
@@ -243,4 +243,46 @@ export async function listLotBids(sql: Sql, id: number): Promise<AdminBidView[]>
     select b.id, b.user_id, u.display_name as name, u.email, b.amount, b.created_at
     from auction_bids b join users u on u.id = b.user_id where b.lot_id = ${id} order by b.id desc`;
   return rows.map((b) => ({ id: Number(b.id), userId: b.user_id, name: b.name, email: b.email, amount: b.amount, at: b.created_at.toISOString() }));
+}
+
+/** Lý do từ chối món đăng ký: bắt buộc (chủ món thấy lý do này trên /auction). */
+export function parseRejectReason(body: unknown): string {
+  const raw = body && typeof body === "object" ? (body as { reason?: unknown }).reason : undefined;
+  if (typeof raw !== "string") throw new ValidationError("Cần nhập lý do từ chối");
+  const r = raw.normalize("NFC").replace(/\s+/g, " ").trim();
+  if (!r) throw new ValidationError("Cần nhập lý do từ chối");
+  if ([...r].length > REJECT_REASON_MAX) throw new ValidationError(`Lý do tối đa ${REJECT_REASON_MAX} ký tự`);
+  return r;
+}
+
+/** Duyệt món đăng ký: chờ duyệt → nháp (xếp cuối danh sách), để admin lên lịch như món thường. */
+export async function approveSubmission(sql: Sql, id: number, actor: string, nowMs = Date.now()): Promise<AdminLot> {
+  const now = new Date(nowMs);
+  const rows = await sql`
+    update auction_lots set status = 'draft', reviewed_at = ${now}, reviewed_by = ${actor}, updated_at = ${now},
+      sort = (select coalesce(max(sort), 0) + 1 from auction_lots)
+    where id = ${id} and status = 'pending' returning id`;
+  if (!rows.length) { await mustGet(sql, id); throw new ConflictError("Chỉ duyệt được món đang chờ duyệt"); }
+  return adminView(sql, id);
+}
+
+/** Từ chối món đăng ký (kèm lý do): chờ duyệt → rejected. Món vẫn nằm trong "Món của tôi" của chủ món. */
+export async function rejectSubmission(sql: Sql, id: number, reason: string, actor: string, nowMs = Date.now()): Promise<AdminLot> {
+  const now = new Date(nowMs);
+  const rows = await sql`
+    update auction_lots set status = 'rejected', reject_reason = ${reason}, reviewed_at = ${now}, reviewed_by = ${actor}, updated_at = ${now}
+    where id = ${id} and status = 'pending' returning id`;
+  if (!rows.length) { await mustGet(sql, id); throw new ConflictError("Chỉ từ chối được món đang chờ duyệt"); }
+  return adminView(sql, id);
+}
+
+/** Đánh dấu "Đã trả chủ món": món của người dùng đã bán và người thắng đã thanh toán. `paid = false` để bỏ đánh dấu. */
+export async function setOwnerPaid(sql: Sql, id: number, paid: boolean, actor: string, nowMs = Date.now()): Promise<AdminLot> {
+  const now = new Date(nowMs);
+  const rows = await sql`
+    update auction_lots set updated_at = ${now},
+      owner_paid_at = ${paid ? now : null}, owner_paid_by = ${paid ? actor : null}
+    where id = ${id} and result = 'sold' and submitted_by is not null and pay_status in ('paid','delivered') returning id`;
+  if (!rows.length) { await mustGet(sql, id); throw new ConflictError("Chỉ đánh dấu được khi người thắng đã thanh toán"); }
+  return adminView(sql, id);
 }

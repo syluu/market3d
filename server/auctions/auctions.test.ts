@@ -4,14 +4,15 @@ import { placeBid } from "./bids.ts";
 import { auctionTick, type TickConfig } from "./scheduler.ts";
 import { loadAuctionCatalog, loadAuctionPublic, loadLotPublic } from "./state.ts";
 import {
-  cancelLot, createLot, deleteLot, listAdminLots, listLotBids, offerRunnerUp, parseVoidReason, relistLot, reorderLots, scheduleLot,
-  setPayStatus, unscheduleLot, updateLot, voidResult,
+  approveSubmission, cancelLot, createLot, deleteLot, listAdminLots, listLotBids, offerRunnerUp, parseRejectReason, parseVoidReason, rejectSubmission,
+  relistLot, reorderLots, scheduleLot, setOwnerPaid, setPayStatus, unscheduleLot, updateLot, voidResult,
 } from "./admin.ts";
 import { claimLot, listWon } from "./buyer.ts";
 import { AuctionHub } from "./hub.ts";
 import { BID_GRACE_MS, type AuctionMessage, type LotInput } from "../../shared/auction.ts";
 import { lotWonText } from "./notify.ts";
 import { pendingCounts } from "../admin/pending.ts";
+import { listMine } from "./submissions.ts";
 
 const ADMIN = "00000000-0000-0000-0000-00000000a0c1";
 const AN = "00000000-0000-0000-0000-00000000a0c2";
@@ -470,5 +471,64 @@ describe("món người dùng đăng ký không công khai", () => {
   it("từ chối bắt buộc có lý do", async () => {
     await expect(db.sql`insert into auction_lots (title, start_price, step, duration_sec, status)
       values ('x', 1, 1000, 300, 'rejected')`).rejects.toThrow();
+  });
+});
+
+describe("duyệt / từ chối / đã trả chủ món", () => {
+  it("duyệt → nháp, lên lịch được; duyệt lần hai → lỗi", async () => {
+    const id = await submitted("pending");
+    const lot = await approveSubmission(db.sql, id, ADMIN, T0);
+    expect(lot.status).toBe("draft");
+    expect(lot.sort).toBeGreaterThan(0);
+    const [row] = await db.sql<{ reviewed_by: string; reviewed_at: Date }[]>`select reviewed_by, reviewed_at from auction_lots where id = ${id}`;
+    expect(row.reviewed_by).toBe(ADMIN);
+    expect(row.reviewed_at.getTime()).toBe(T0);
+    expect((await scheduleLot(db.sql, id, new Date(T0 + 60 * S), T0)).status).toBe("scheduled");
+    await expect(approveSubmission(db.sql, id, ADMIN, T0)).rejects.toThrow(/chờ duyệt/);
+    await expect(approveSubmission(db.sql, 999999, ADMIN, T0)).rejects.toThrow(/Không có món/);
+  });
+  it("scheduleLot không lên lịch được món chưa duyệt; updateLot sửa được món chờ duyệt", async () => {
+    const id = await submitted("pending");
+    await expect(scheduleLot(db.sql, id, new Date(T0), T0)).rejects.toThrow(/nháp/);
+    expect((await updateLot(db.sql, id, { title: "Sửa bởi admin" }, T0)).title).toBe("Sửa bởi admin");
+  });
+  it("từ chối: bắt buộc lý do ≤ 200 ký tự; chủ món thấy lý do; từ chối lần hai → lỗi", async () => {
+    expect(() => parseRejectReason({})).toThrow(/lý do/);
+    expect(() => parseRejectReason({ reason: "  " })).toThrow(/lý do/);
+    expect(() => parseRejectReason({ reason: "x".repeat(201) })).toThrow(/200/);
+    expect(parseRejectReason({ reason: "  Ảnh   mờ " })).toBe("Ảnh mờ");
+    const id = await submitted("pending");
+    const lot = await rejectSubmission(db.sql, id, "Ảnh mờ", ADMIN, T0);
+    expect(lot).toMatchObject({ status: "rejected", rejectReason: "Ảnh mờ" });
+    expect((await listMine(db.sql, AN)).find((m) => m.id === id)).toMatchObject({ status: "rejected", rejectReason: "Ảnh mờ" });
+    await expect(rejectSubmission(db.sql, id, "x", ADMIN, T0)).rejects.toThrow(/chờ duyệt/);
+    await expect(approveSubmission(db.sql, id, ADMIN, T0)).rejects.toThrow(/chờ duyệt/);
+    await deleteLot(db.sql, id);
+  });
+  it("đã trả chủ món: chỉ khi người thắng đã thanh toán; bỏ đánh dấu xóa mốc", async () => {
+    const id = await submitted("draft");
+    await scheduleLot(db.sql, id, new Date(T0), T0);
+    await auctionTick(db.sql, CFG, T0);
+    await placeBid(db.sql, id, BINH, 100_000, T0 + S);
+    await auctionTick(db.sql, CFG, T0 + 301 * S);
+    await expect(setOwnerPaid(db.sql, id, true, ADMIN, T0)).rejects.toThrow(/đã thanh toán/); // chưa claim: pay_status null
+    await setPayStatus(db.sql, id, "unpaid", ADMIN, T0 + 303 * S);
+    await expect(setOwnerPaid(db.sql, id, true, ADMIN, T0)).rejects.toThrow("Chỉ đánh dấu được khi người thắng đã thanh toán");
+    await setPayStatus(db.sql, id, "paid", ADMIN, T0 + 304 * S);
+    const on = await setOwnerPaid(db.sql, id, true, ADMIN, T0 + 305 * S);
+    expect(on.ownerPaidAt).toBe(new Date(T0 + 305 * S).toISOString());
+    // không hồi quy: đã thanh toán thì vẫn không hủy kết quả được
+    await expect(voidResult(db.sql, id, "x", ADMIN, T0 + 306 * S)).rejects.toThrow(/đã thanh toán/);
+    const off = await setOwnerPaid(db.sql, id, false, ADMIN, T0 + 307 * S);
+    expect(off.ownerPaidAt).toBeNull();
+    const [row] = await db.sql<{ owner_paid_by: string | null }[]>`select owner_paid_by from auction_lots where id = ${id}`;
+    expect(row.owner_paid_by).toBeNull();
+  });
+  it("món admin tự tạo (không chủ) không đánh dấu được", async () => {
+    const id = await liveLot();
+    await placeBid(db.sql, id, BINH, 100_000, T0 + S);
+    await auctionTick(db.sql, CFG, T0 + 301 * S);
+    await setPayStatus(db.sql, id, "paid", ADMIN, T0 + 302 * S);
+    await expect(setOwnerPaid(db.sql, id, true, ADMIN, T0 + 303 * S)).rejects.toThrow(/đã thanh toán/);
   });
 });

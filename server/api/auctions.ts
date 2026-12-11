@@ -17,9 +17,8 @@ import {
 } from "../auctions/admin.ts";
 import { lotNotice, sendNotice, type NoticeFn } from "../auctions/notify.ts";
 import { setAudit } from "../admin/audit.ts";
-import { parseLotInput, payCode, type AdminLot, type AuctionCatalog, type LotInput, type LotPublic } from "../../shared/auction.ts";
+import { parseLotInput, parseSubmissionInput, payCode, type AdminLot, type AuctionCatalog, type LotInput, type LotPublic, type SubmissionInput } from "../../shared/auction.ts";
 import { createSubmission, deleteSubmission, listMine, updateSubmission } from "../auctions/submissions.ts";
-import { parseSubmissionInput, type SubmissionInput } from "../../shared/auction.ts";
 import { confirmAuctionUpload, createAuctionUpload } from "../auctions/images.ts";
 import { lotClaimedText, lotSubmittedText, notifyChat, publicOrigin, type FetchFn } from "../notify/chat.ts";
 
@@ -184,10 +183,13 @@ export function auctionApiRoutes(app: Application, d: AuctionDeps) {
   app.post("/api/auctions/submissions", ...submitJson, mayBid, submitLimit, handle(async (req, res) => {
     const user = userOf(req);
     const lot = await createSubmission(d.sql, user.id, submissionInput(req.body, "create") as SubmissionInput, now());
-    const settings = await loadSettings(d.sql);
-    notifyChat(settings.auctionWebhook, lotSubmittedText({
-      id: lot.id, title: lot.title, startPrice: lot.startPrice, name: user.displayName, email: user.email,
-    }, publicOrigin(req), settings.gateTitle), d.fetch);
+    // Món đã lưu: lỗi khi báo Google Chat không được biến thành 500.
+    try {
+      const settings = await loadSettings(d.sql);
+      notifyChat(settings.auctionWebhook, lotSubmittedText({
+        id: lot.id, title: lot.title, startPrice: lot.startPrice, name: user.displayName, email: user.email,
+      }, publicOrigin(req), settings.gateTitle), d.fetch);
+    } catch (e) { console.error("[auction] Không báo được món mới:", (e as Error).message); }
     res.status(201).json(lot);
   }));
   app.patch("/api/auctions/submissions/:id", ...submitJson, mayBid, submitLimit, handle(async (req, res) => {

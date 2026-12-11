@@ -159,7 +159,7 @@ describe("thắng → giỏ → báo chuyển khoản → admin xác nhận", ()
     // Chốt có người thắng → một tin "đã chốt" cho admin.
     await vi.waitFor(() => expect(chat.sent).toHaveLength(1));
     expect(chat.sent[0].text).toContain("đã chốt");
-    expect(chat.sent[0].text).toContain("*an*");
+    expect(chat.sent[0].text).toContain("an@x.vn");
     await call("an", "POST", `/api/auctions/${id}/claim`);
     await call("an", "POST", `/api/auctions/${id}/claim`); // bấm lại: không gửi lần nữa
     await vi.waitFor(() => expect(chat.sent).toHaveLength(2));

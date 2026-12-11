@@ -13,9 +13,13 @@ async function start() {
   const cfg = await getConfig();
   try { await initAuth(cfg); } catch (e) { console.warn("[auction] Khởi tạo đăng nhập lỗi:", e); }
   const me = await getMe();
-  // Đăng nhập / đăng xuất (kể cả ở tab khác): tải lại như trong chợ.
-  onAuthChange(() => location.reload());
   const meId = me?.id ?? null;
+  // Đổi tài khoản (kể cả ở tab khác) → tải lại. SIGNED_IN còn phát khi làm mới phiên / quay lại tab: chỉ tải lại nếu người đổi.
+  onAuthChange(async (ev) => {
+    if (ev === "SIGNED_OUT") { if (meId !== null) location.reload(); return; }
+    const m = await getMe().catch(() => null);
+    if ((m?.id ?? null) !== meId) location.reload();
+  });
   configureAuctionUi({ imageBase: cfg.imageBaseUrl, meId: () => meId, signIn: () => { void signIn(); } });
 
   // Mình thắng món vừa chốt → tải lại danh sách món thắng + popup chúc mừng (như trong chợ).

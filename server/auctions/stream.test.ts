@@ -75,4 +75,22 @@ describe("AuctionStream", () => {
     expect(stream.size).toBe(0);
     expect(listeners.size).toBe(0);
   });
+
+  it("tin phát trong lúc state() đang đọc không bị mất (chỉ gửi tin có seq mới hơn state)", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const { url, listeners } = await setup({ state: async () => { await gate; return { ...state, seq: 7 } as AuctionPublic; } });
+    const ac = new AbortController();
+    const pending = fetch(url, { signal: ac.signal });
+    await until(() => listeners.size === 1);
+    const mk = (seq: number) => ({ state, event: { type: "x" }, seq }) as unknown as AuctionMessage;
+    [...listeners].forEach((f) => { f(mk(7)); f(mk(8)); });
+    release();
+    const reader = (await pending).body!.getReader();
+    const got = await readUntil(reader, /"seq":8\}\n\n/);
+    expect(got).toContain(`data: ${JSON.stringify({ state: { ...state, seq: 7 }, seq: 7 })}\n\n`);
+    expect(got).toContain(`data: ${JSON.stringify(mk(8))}\n\n`);
+    expect(got).not.toContain(`data: ${JSON.stringify(mk(7))}\n\n`);
+    ac.abort();
+  });
 });

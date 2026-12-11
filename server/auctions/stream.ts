@@ -51,7 +51,6 @@ export class AuctionStream {
         if (n <= 0) this.perIp.delete(ip); else this.perIp.set(ip, n);
         if (!res.writableEnded) res.end();
       };
-      req.on("close", close);
       res.on("close", close);
       res.on("error", close);
 
@@ -63,13 +62,23 @@ export class AuctionStream {
       });
       res.flushHeaders();
 
+      // Đăng ký trước khi chờ state(): tin phát trong lúc đọc được giữ lại, gửi sau khung đầu nếu seq mới hơn state.
+      const buffered: AuctionMessage[] = [];
+      let ready = false;
+      const send = (m: AuctionMessage) => { if (!closed) res.write(`data: ${JSON.stringify(m)}\n\n`); };
+      unsubscribe = this.o.subscribe((m) => { if (ready) send(m); else buffered.push(m); });
+
       this.o.state().then((state) => {
         if (closed) return;
         res.write(`data: ${JSON.stringify({ state, seq: state.seq })}\n\n`);
-        // Đăng ký sau khung đầu: tin đến trong lúc chờ state() đã nằm trong state đó (client lọc theo seq).
-        unsubscribe = this.o.subscribe((m) => { if (!closed) res.write(`data: ${JSON.stringify(m)}\n\n`); });
+        ready = true;
+        for (const m of buffered) if (m.seq === undefined || state.seq === undefined || m.seq > state.seq) send(m);
+        buffered.length = 0;
         timer = setInterval(() => { if (!closed) res.write(": ping\n\n"); }, this.pingMs);
-      }).catch(() => close());
+      }).catch((e) => {
+        console.warn("[auction] SSE: không đọc được trạng thái, đóng kết nối:", (e as Error).message);
+        close();
+      });
     };
   }
 }

@@ -85,11 +85,13 @@ export class AuctionHub {
   state(): Promise<AuctionPublic> {
     const t = this.now();
     if (this.cache && t < this.cache.until) return this.cache.p;
+    // seq chụp trước khi đọc DB: tin phát trong lúc đọc luôn có seq lớn hơn, người nhận không bỏ sót.
+    const seq = this.seq;
     const p = this.config()
       .then((c) => loadAuctionPublic(this.d.sql, c.resultSec, t))
       .then((s) => {
         if (this.cache?.p === p && s.resultUntil) this.cache.until = Date.parse(s.resultUntil);
-        s.seq = this.seq;
+        s.seq = seq;
         return s;
       });
     this.cache = { p, until: Infinity };

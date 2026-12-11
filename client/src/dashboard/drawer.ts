@@ -1,5 +1,5 @@
 import { render } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { html } from "../admin/html.ts";
 import { AdminTabView, adminTabsFor, isAdminTab, type AdminTab } from "../admin/panel.ts";
 import { SELLER_TABS, SellerTabView, useSellerData, type SellerTab } from "../seller/panel.ts";
@@ -124,18 +124,13 @@ function Drawer(p: { mode: DashMode; me: MeView; imageBase: string; focus: numbe
 }
 
 function Head<T extends string>(p: { title: string; tabs: [T, string][]; tab: T; setTab: (t: T) => void }) {
-  const nav = useRef<HTMLElement>(null);
-  // Hàng tab cuộn ngang một dòng: tab đang chọn luôn trong tầm nhìn (mở lại ngăn kéo ở tab cuối hàng).
-  useEffect(() => {
-    (nav.current?.querySelector("button.on") as HTMLElement | null)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [p.tab]);
   const pick = (id: T) => { if (id !== p.tab && confirmDiscard("Còn thay đổi chưa lưu, vẫn chuyển tab?")) p.setTab(id); };
   return html`
     <header class="top dash-head">
       <b>${p.title}</b>
       <span class="grow"></span>
       <button type="button" class="dash-x" aria-label="Đóng (Esc)" title="Đóng (Esc)" onClick=${() => { close(); }}>×</button>
-      <nav ref=${nav}>${p.tabs.map(([id, label]) => html`<button type="button" class=${p.tab === id ? "on" : ""} onClick=${() => pick(id)}>${label}</button>`)}</nav>
+      <nav>${p.tabs.map(([id, label]) => html`<button type="button" class=${p.tab === id ? "on" : ""} onClick=${() => pick(id)}>${label}</button>`)}</nav>
     </header>`;
 }
 

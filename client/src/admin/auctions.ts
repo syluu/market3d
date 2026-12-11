@@ -300,7 +300,7 @@ export function AuctionsTab(p: { imageBase: string }) {
     </div>`)}
 
     <h3>Sắp đấu giá</h3>
-    ${!scheduled.length ? html`<p class="muted">Chưa có món nào được lên lịch.</p>` : html`<table><tbody>
+    ${!scheduled.length ? html`<p class="muted">Chưa có món nào được lên lịch.</p>` : html`<table class="stack"><tbody>
       ${scheduled.map((l) => html`<tr key=${l.id}>
         <td class="pic">${thumb(l)}</td>
         <td><b>${l.title}</b><br />${prices(l)}</td>
@@ -315,7 +315,7 @@ export function AuctionsTab(p: { imageBase: string }) {
     </tbody></table>`}
 
     <h3>Nháp</h3>
-    ${!drafts.length ? html`<p class="muted">Không có món nháp.</p>` : html`<table><tbody>
+    ${!drafts.length ? html`<p class="muted">Không có món nháp.</p>` : html`<table class="stack"><tbody>
       ${drafts.map((l, i) => html`<tr key=${l.id}>
         <td class="pic">${thumb(l)}</td>
         <td><b>${l.title}</b><br />${prices(l)}</td>
@@ -334,7 +334,7 @@ export function AuctionsTab(p: { imageBase: string }) {
       <label class="check"><input type="checkbox" checked=${unpaidOnly} onChange=${(e: Event) => setUnpaidOnly((e.currentTarget as HTMLInputElement).checked)} /> Chưa thanh toán</label>
       <button type="button" disabled=${!sold.length} onClick=${() => downloadResults(sold)}>Xuất CSV</button>
     </div>
-    ${!shownDone.length ? html`<p class="muted">Chưa có kết quả.</p>` : html`<table><tbody>
+    ${!shownDone.length ? html`<p class="muted">Chưa có kết quả.</p>` : html`<table class="stack"><tbody>
       ${shownDone.map((l) => html`<tr key=${l.id} class=${l.payStatus === "claimed" ? "claimed" : ""}>
         <td class="pic">${thumb(l)}</td>
         <td><b>${l.title}</b><br /><small class="muted">${l.endedAt ? formatVnTime(l.endedAt) : ""}

@@ -17,15 +17,16 @@
 .dash input, .dash select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--text); width: 100%; }
 .dash input[type=checkbox] { width: auto; }
 .dash .top { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-.dash .top nav { display: flex; gap: 4px; }
-.dash .top nav button { white-space: nowrap; flex: none; }
-/* Màn hẹp: hàng tab xuống dòng riêng và cuộn ngang (không đẩy trang rộng hơn màn hình → điện thoại không thu nhỏ cả trang). */
+.dash .top > * { flex: none; }
+/* Hàng tab riêng dưới tên trang / email; nhiều tab thì tự xuống hàng (không thanh cuộn ngang, không đẩy trang rộng hơn màn hình). */
+.dash .top nav { order: 10; flex: 1 0 100%; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.dash .top nav button { white-space: nowrap; }
+.dash .top > .grow { flex: 1 1 0; }
+.dash .top > .muted { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 640px) {
-  .dash .top { gap: 6px 10px; padding: 8px 12px; }
-  .dash .top nav { order: 10; flex: 1 0 100%; min-width: 0; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; padding-bottom: 2px; }
-  .dash .top nav::-webkit-scrollbar { display: none; }
-  .dash .top nav button { padding: 6px 10px; font-size: 14px; }
-  .dash .top > .muted { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+  .dash .top { gap: 6px 10px; padding: 8px 12px; flex-wrap: wrap; }
+  .dash .top nav button { padding: 5px 9px; font-size: 14px; }
+  .dash .top > .muted { flex: 1 1 0; font-size: 13px; }
   .dash .top > .grow { display: none; }
   .dash main { padding: 12px; }
 }
@@ -34,7 +35,7 @@
 .dash .grow { flex: 1; }
 .dash main { max-width: 960px; margin: 0 auto; padding: 16px; }
 .dash main.center { max-width: 420px; margin-top: 12vh; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
-.dash .bar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+.dash .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
 .dash .bar input { max-width: 320px; }
 .dash .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; max-width: 520px; }
 .dash .card h3 { margin: 0 0 8px; }
@@ -48,8 +49,10 @@
 .dash th, .dash td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .dash th { font-size: 13px; color: var(--muted); font-weight: 600; }
 .dash tr.vacant td { background: #fafaf7; }
-.dash td.act { white-space: nowrap; text-align: right; }
-.dash td.act button + button { margin-left: 6px; }
+/* Cột nút: nút / dropdown nhiều thì xuống hàng trong ô (không tràn ra ngoài bảng và bị che). */
+.dash td.act { text-align: right; }
+.dash td.act button, .dash td.act select { white-space: nowrap; margin: 2px 0 2px 6px; vertical-align: middle; }
+.dash td.act select { width: auto; max-width: 100%; }
 .dash .muted { color: var(--muted); }
 .dash .err { color: var(--danger); }
 .dash .ok { color: #1b7d3a; }
@@ -66,10 +69,18 @@
   .dash td button, .dash td .btn, .dash td.money { white-space: nowrap; }
   .dash td:first-child { overflow-wrap: normal; white-space: nowrap; } /* mã ô A01, mã đơn: không ngắt */
   .dash th.hide-sm, .dash td.hide-sm { display: none; }
-  .dash td.act { white-space: normal; }
-  .dash td.act button { margin: 2px 0; }
-  /* Bảng chưa nằm trong .table-wrap (vd. tab Đấu giá): tự cuộn ngang thay vì đẩy trang rộng ra. */
-  .dash :not(.table-wrap) > table { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .dash td.act button, .dash td.act select { margin: 2px 0 2px 4px; }
+  /* Bảng dạng danh sách (class "stack", vd. tab Đấu giá): mỗi dòng thành thẻ, hàng nút xuống dưới, không cuộn ngang. */
+  .dash table.stack, .dash table.stack tbody { display: block; }
+  .dash table.stack tr { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 10px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  .dash table.stack td { border: 0; padding: 0; }
+  .dash table.stack td:not(.pic) { flex: 1 1 140px; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .dash table.stack td.act { flex: 1 0 100%; text-align: left; }
+  .dash table.stack tr.claimed { background: #fff7e0; }
+  .dash table.stack tr.claimed.stale { background: #fde8e6; }
+  .dash table.stack td.act button, .dash table.stack td.act select { margin: 2px 4px 2px 0; }
+  /* Bảng chưa nằm trong .table-wrap: tự cuộn ngang thay vì đẩy trang rộng ra. */
+  .dash :not(.table-wrap) > table:not(.stack) { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 }
 
 .dash .bar.wrap { flex-wrap: wrap; }
@@ -126,6 +137,7 @@
 .dash .card.wide { max-width: 760px; }
 .dash textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--text); width: 100%; resize: vertical; }
 .dash .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 560px) { .dash .row2 { grid-template-columns: 1fr; } }
 .dash .tag { display: inline-block; font-size: 12px; padding: 1px 6px; border-radius: 6px; background: #e8f1fd; color: var(--accent); }
 .dash td.pic { width: 56px; }
 .dash td.pic img, .dash .noimg { display: block; width: 48px; height: 48px; border-radius: 6px; object-fit: contain; background: #eee; }

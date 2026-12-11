@@ -1,0 +1,53 @@
+@import "../style.css"; /* popup (openModal), nút, thẻ popup món / danh sách / thanh toán */
+
+/* Trang cuộn được, nền sáng (style.css khóa cuộn và dựng canvas toàn màn hình cho chợ 3D). */
+html:has(body.auction-page), body.auction-page { height: auto; min-height: 100%; overflow: auto; }
+body.auction-page { background: #f2f5f8; color: #1d2430; }
+
+.ap-wrap { max-width: 860px; margin: 0 auto; padding: 16px 14px 48px; display: flex; flex-direction: column; gap: 22px; }
+.ap-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.ap-top h1 { margin: 0; font-size: 20px; }
+.ap-top nav { display: flex; gap: 8px; }
+.ap-wrap h2 { margin: 0 0 8px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: #5b6676; }
+.ap-wrap section { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+.ap-empty { margin: 0; color: #6b7686; font-size: 14px; }
+
+.ap-wrap button, .ap-wrap a.ap-ghost { font: inherit; cursor: pointer; min-height: 44px; padding: 0 16px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.ap-ghost { border: 1px solid #c5cedb; background: #fff; color: #1d2430; }
+.ap-wrap section > .ap-ghost { align-self: flex-start; }
+.ap-bid { border: 0; background: #e5484d; color: #fff; font-weight: 700; }
+
+.ap-card { display: flex; gap: 14px; padding: 14px; border-radius: 14px; background: #fff; border: 1px solid #dfe5ec; }
+.ap-card.live { border-color: #f0a3a6; box-shadow: 0 2px 10px rgba(229, 72, 77, .12); }
+.ap-img { flex: none; width: 56px; height: 56px; border-radius: 10px; object-fit: cover; background: #e8edf3; display: grid; place-items: center; }
+.ap-img.big { width: 120px; height: 120px; font-size: 36px; }
+.ap-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.ap-main h3 { margin: 0; font-size: 18px; }
+.ap-priceline { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.ap-price { font-size: 24px; }
+.ap-clock { font-variant-numeric: tabular-nums; font-weight: 700; }
+.ap-clock.hot { color: #e5484d; }
+.ap-meta, .ap-bids { margin: 0; font-size: 14px; color: #4a5565; }
+.ap-bids { font-size: 13px; color: #6b7686; }
+.ap-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.ap-result { text-align: left; border: 1px solid #ebc77a; background: #fff6e0; color: #7a5200; }
+
+.ap-row { display: flex; gap: 10px; align-items: center; width: 100%; padding: 8px 10px; border: 1px solid #dfe5ec; border-radius: 12px; background: #fff; color: inherit; text-align: left; }
+.ap-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ap-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-text small { color: #6b7686; }
+
+/* Danh sách món thắng (wonRows) dùng chữ tối trên nền sáng. */
+.ap-wrap .won-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid #dfe5ec; border-radius: 12px; background: #fff; }
+.ap-wrap .won-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ap-wrap .won-name small { color: #6b7686; }
+.ap-wrap .won-row button { border: 1px solid #c5cedb; background: #fff; color: #1d2430; }
+.ap-wrap .won-row button.primary { background: #3aa0ff; border-color: #3aa0ff; color: #fff; font-weight: 600; }
+
+.al-page-link { display: inline-block; margin-top: 10px; color: var(--accent); font-size: 13px; }
+
+@media (max-width: 560px) {
+  .ap-card { flex-direction: column; }
+  .ap-img.big { width: 100%; height: 180px; }
+  .ap-actions button { flex: 1; }
+}

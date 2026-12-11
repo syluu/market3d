@@ -32,7 +32,8 @@ export function openAuctionList(tab: ListTab = "upcoming") {
   const tabs = { upcoming: tabBtn("upcoming"), past: tabBtn("past") };
   const liveBox = h("div", { class: "al-live" });
   const list = h("div", { class: "al-list", role: "tabpanel" });
-  m.body.append(h("div", { class: "al-tabs", role: "tablist" }, tabs.upcoming, tabs.past), liveBox, list);
+  const pageLink = h("a", { class: "al-page-link", href: "/auction/", target: "_blank", rel: "noopener" }, "Mở trang đấu giá ↗");
+  m.body.append(h("div", { class: "al-tabs", role: "tablist" }, tabs.upcoming, tabs.past), liveBox, list, pageLink);
 
   const open = (id: number) => openLot(id, { back: () => openAuctionList(tab) });
   const thumb = (l: LotPublic) => l.images[0]

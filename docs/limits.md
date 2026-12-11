@@ -81,6 +81,8 @@ Tổng hợp từ code tại commit `36e5e65`. Khi đổi một giới hạn tro
 | Rate limit trả giá | **20 lần / 10 giây** |
 | Rate limit API công khai | **600/phút theo IP** |
 | Rate limit upload ảnh | 30/phút |
+| Luồng cập nhật trang `/auction` (SSE, `GET /api/auctions/stream`) | Tối đa **300** kết nối mỗi IP và **2000** tổng; quá giới hạn trả 503 và trang tự chuyển sang hỏi lại mỗi 3 giây. Server gửi ping mỗi 25 giây |
+| Món đăng ký chờ duyệt | Tối đa **10** món mỗi người |
 
 ## 7. Sân khấu, thông báo và sự kiện (`shared/settings.ts`, `shared/stageAudio.ts`, `shared/events.ts`)
 

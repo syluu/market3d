@@ -1,0 +1,78 @@
+import { afterEach, describe, expect, it } from "vitest";
+import express from "express";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { AuctionStream } from "./stream.ts";
+import type { AuctionMessage, AuctionPublic } from "../../shared/auction.ts";
+
+const state = { seq: 7, live: null } as unknown as AuctionPublic;
+
+function setup(o: { maxPerIp?: number; state?: () => Promise<AuctionPublic> } = {}) {
+  const listeners = new Set<(m: AuctionMessage) => void>();
+  const stream = new AuctionStream({
+    state: o.state ?? (async () => state),
+    subscribe: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
+    maxPerIp: o.maxPerIp,
+    pingMs: 50,
+  });
+  const app = express();
+  app.get("/api/auctions/stream", stream.handler(0));
+  return new Promise<{ url: string; stream: AuctionStream; listeners: typeof listeners }>((resolve) => {
+    server = app.listen(0, () => resolve({ url: `http://127.0.0.1:${(server!.address() as AddressInfo).port}/api/auctions/stream`, stream, listeners }));
+  });
+}
+
+let server: Server | undefined;
+afterEach(() => new Promise<void>((r) => { server?.closeAllConnections(); server ? server.close(() => r()) : r(); server = undefined; }));
+
+async function readUntil(reader: ReadableStreamDefaultReader<Uint8Array>, re: RegExp) {
+  const dec = new TextDecoder();
+  let buf = "";
+  while (!re.test(buf)) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value);
+  }
+  return buf;
+}
+const until = async (f: () => boolean) => { for (let i = 0; i < 100 && !f(); i++) await new Promise((r) => setTimeout(r, 10)); };
+
+describe("AuctionStream", () => {
+  it("gửi state ngay, chuyển tin, ping; đóng thì hủy đăng ký", async () => {
+    const { url, stream, listeners } = await setup();
+    const ac = new AbortController();
+    const res = await fetch(url, { signal: ac.signal });
+    expect(res.headers.get("content-type")).toBe("text/event-stream; charset=utf-8");
+    expect(res.headers.get("x-accel-buffering")).toBe("no");
+    const reader = res.body!.getReader();
+    expect(await readUntil(reader, /\n\n/)).toBe(`data: ${JSON.stringify({ state, seq: 7 })}\n\n`);
+    expect(stream.size).toBe(1);
+    const msg = { state, event: { type: "x" }, seq: 8 } as unknown as AuctionMessage;
+    [...listeners].forEach((f) => f(msg));
+    expect(await readUntil(reader, /\n\n/)).toContain(`data: ${JSON.stringify(msg)}\n\n`);
+    expect(await readUntil(reader, /: ping\n\n/)).toContain(": ping");
+    ac.abort();
+    await until(() => stream.size === 0);
+    expect(stream.size).toBe(0);
+    expect(listeners.size).toBe(0);
+  });
+
+  it("vượt maxPerIp → 503 JSON", async () => {
+    const { url } = await setup({ maxPerIp: 1 });
+    const ac = new AbortController();
+    await fetch(url, { signal: ac.signal });
+    const res = await fetch(url);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toHaveProperty("error");
+    ac.abort();
+  });
+
+  it("state() lỗi → đóng kết nối, không giữ chỗ / listener", async () => {
+    const { url, stream, listeners } = await setup({ state: async () => { throw new Error("db"); } });
+    const res = await fetch(url);
+    await res.text().catch(() => "");
+    await until(() => stream.size === 0);
+    expect(stream.size).toBe(0);
+    expect(listeners.size).toBe(0);
+  });
+});

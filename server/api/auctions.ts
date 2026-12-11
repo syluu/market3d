@@ -8,6 +8,7 @@ import type { ImageStore } from "../imageStore.ts";
 import { RateLimiter, rateLimit, rateLimitByIp } from "../rateLimit.ts";
 import { handle } from "./handle.ts";
 import type { AuctionHub } from "../auctions/hub.ts";
+import { AuctionStream } from "../auctions/stream.ts";
 import { placeBid } from "../auctions/bids.ts";
 import { loadAuctionCatalog, loadLotPublic } from "../auctions/state.ts";
 import { claimLot, listWon } from "../auctions/buyer.ts";
@@ -17,7 +18,7 @@ import {
 } from "../auctions/admin.ts";
 import { lotNotice, sendNotice, type NoticeFn } from "../auctions/notify.ts";
 import { setAudit } from "../admin/audit.ts";
-import { parseLotInput, parseSubmissionInput, payCode, type AdminLot, type AuctionCatalog, type LotInput, type LotPublic, type SubmissionInput } from "../../shared/auction.ts";
+import { parseLotInput, parseSubmissionInput, payCode, type AdminLot, type AuctionMessage, type AuctionCatalog, type LotInput, type LotPublic, type SubmissionInput } from "../../shared/auction.ts";
 import { createSubmission, deleteSubmission, listMine, updateSubmission } from "../auctions/submissions.ts";
 import { confirmAuctionUpload, createAuctionUpload } from "../auctions/images.ts";
 import { lotClaimedText, lotSubmittedText, notifyChat, publicOrigin, type FetchFn } from "../notify/chat.ts";
@@ -42,6 +43,10 @@ export interface AuctionDeps {
   memoMs?: number;
   /** Test thay fetch khi gửi Google Chat. */
   fetch?: FetchFn;
+  /** Nguồn tin đổi của đấu giá cho GET /api/auctions/stream (index.ts truyền onAuctionChanged). Không có → route không mở. */
+  subscribe?: (fn: (m: AuctionMessage) => void) => () => void;
+  /** Test thay luồng SSE. */
+  stream?: AuctionStream;
 }
 
 export interface AdminAuctionDeps {
@@ -128,6 +133,9 @@ export function auctionApiRoutes(app: Application, d: AuctionDeps) {
   const lotMemo = new PublicMemo<LotPublic | null>(memoMs, generation);
   const catalogLimit = rateLimitByIp(d.limits?.catalog ?? new RateLimiter(PUBLIC_LIMIT_PER_MIN), d.proxyHops);
   const lotLimit = rateLimitByIp(d.limits?.lot ?? new RateLimiter(PUBLIC_LIMIT_PER_MIN), d.proxyHops);
+  // Luồng SSE cho trang /auction; đăng ký trước /:id.
+  const stream = d.stream ?? (d.subscribe ? new AuctionStream({ state: () => d.hub.state(), subscribe: d.subscribe }) : null);
+  if (stream) app.get("/api/auctions/stream", stream.handler(d.proxyHops));
   app.get("/api/auctions/catalog", catalogLimit, handle(async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.json(await catalogMemo.get("all", () => loadAuctionCatalog(d.sql)));

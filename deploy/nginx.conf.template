@@ -51,6 +51,19 @@ server {
     add_header Content-Security-Policy "default-src 'none'; sandbox" always;
   }
 
+  # ---- Luồng SSE đấu giá: không đệm, giữ kết nối lâu ----
+  location = /api/auctions/stream {
+    proxy_pass http://app;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $fwd_proto;
+    proxy_buffering off;
+    gzip off;
+    proxy_read_timeout 3600s;
+  }
+
   # ---- App: trang, API và WebSocket (Colyseus) ----
   location / {
     proxy_pass http://app;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  BID_MAX_STEPS, checkBid, closeResult, effectiveStart, extendEnd, maxBid, minBid, parseLotInput, PRICE_MAX, reserveProblem, suggestStep,
+  BID_MAX_STEPS, checkBid, closeResult, effectiveStart, extendEnd, maxBid, minBid, ownerSplit, parseLotInput, parseSubmissionInput, PRICE_MAX, reserveProblem, submissionDefaults, suggestStep, DURATION_SEC, EXTEND_SEC,
 } from "./auction.ts";
 
 const fresh = { startPrice: 100_000, step: 10_000, currentPrice: null, bidCount: 0 };
@@ -94,4 +94,33 @@ describe("input món của admin", () => {
   it("bước giá gợi ý tăng theo giá", () => {
     expect(suggestStep(50_000)).toBeLessThan(suggestStep(5_000_000));
   });
+});
+
+describe("parseSubmissionInput", () => {
+  const img = "auction/0a1b2c3d-1111-2222-3333-444455556666.webp";
+  it("tạo: đủ trường, payout không bắt buộc", () => {
+    expect(parseSubmissionInput({ title: " Bình gốm ", description: "", images: [img], startPrice: 500_000 }, "create"))
+      .toEqual({ ok: true, value: { title: "Bình gốm", description: "", images: [img], startPrice: 500_000, payout: null } });
+  });
+  it("từ chối ảnh ngoài thư mục auction/ và quá 5 ảnh, thiếu ảnh khi tạo", () => {
+    expect(parseSubmissionInput({ title: "A", images: ["stalls/x.webp"], startPrice: 1 }, "create").ok).toBe(false);
+    expect(parseSubmissionInput({ title: "A", images: Array(6).fill(img), startPrice: 1 }, "create").ok).toBe(false);
+    expect(parseSubmissionInput({ title: "A", images: [], startPrice: 1 }, "create").ok).toBe(false);
+    expect(parseSubmissionInput({ title: "A", startPrice: 1 }, "create").ok).toBe(false);
+  });
+  it("payout sai ngân hàng → lỗi; khóa lạ → lỗi", () => {
+    expect(parseSubmissionInput({ title: "A", images: [img], startPrice: 1, payout: { bank: "x", account: "1", name: "A" } }, "create").ok).toBe(false);
+    expect(parseSubmissionInput({ title: "A", images: [img], startPrice: 1, step: 5000 }, "create").ok).toBe(false);
+  });
+  it("sửa: chỉ trường gửi kèm", () => {
+    expect(parseSubmissionInput({ startPrice: 700_000 }, "update")).toEqual({ ok: true, value: { startPrice: 700_000 } });
+  });
+});
+it("ownerSplit", () => {
+  expect(ownerSplit(1_250_000, 500_000)).toEqual({ owner: 500_000, charity: 750_000 });
+  expect(ownerSplit(300_000, 500_000)).toEqual({ owner: 300_000, charity: 0 });
+});
+it("submissionDefaults dùng bước giá gợi ý và thông số mặc định", () => {
+  expect(submissionDefaults(500_000)).toEqual({ step: suggestStep(500_000), reservePrice: null,
+    durationSec: DURATION_SEC.default, extendWindowSec: EXTEND_SEC.default, extendSec: EXTEND_SEC.default });
 });

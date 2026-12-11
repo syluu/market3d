@@ -2,7 +2,7 @@
  * Đấu giá: luật thuần (không I/O) + kiểu dữ liệu dùng chung server / client.
  * Thiết kế: docs/superpowers/specs/2026-11-29-auction-design.md.
  */
-import type { PaymentInfo } from "./orders.ts";
+import { parsePaymentInfo, type PaymentInfo } from "./orders.ts";
 import { formatVnd } from "./money.ts";
 
 export const LOT_TITLE_MAX = 80;
@@ -18,6 +18,10 @@ export const EXTEND_SEC = { max: 600, default: 60 } as const;
 export const RESULT_SEC = { min: 10, max: 120, default: 20 } as const;
 export const CHAIN_GAP_SEC = { min: 10, max: 600, default: 30 } as const;
 export const CANCEL_REASON_MAX = 200;
+/** Số món chờ duyệt tối đa mỗi người dùng được có cùng lúc. */
+export const SUBMIT_PENDING_MAX = 10;
+/** Lý do admin từ chối một món đăng ký. */
+export const REJECT_REASON_MAX = 200;
 /** Lý do hủy kết quả (người thắng không thanh toán): bắt buộc, tối đa chừng này ký tự. */
 export const VOID_REASON_MAX = 200;
 /**
@@ -36,14 +40,14 @@ export const CATALOG_PAST_MAX = 30;
 export const AUCTION_DIR = "auction/";
 export const AUCTION_IMAGE_RE = /^auction\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp$/;
 
-export type LotStatus = "draft" | "scheduled" | "live" | "ended" | "cancelled";
+export type LotStatus = "pending" | "rejected" | "draft" | "scheduled" | "live" | "ended" | "cancelled";
 /** void = admin hủy kết quả vì người thắng không thanh toán (không còn người thắng; đấu lại / mời người giá cao kế tiếp được). */
 export type LotResult = "sold" | "no_bids" | "reserve_not_met" | "void";
 export const PAY_STATUSES = ["unpaid", "claimed", "paid", "delivered"] as const;
 export type PayStatus = (typeof PAY_STATUSES)[number];
 
 export const LOT_STATUS_LABEL: Record<LotStatus, string> = {
-  draft: "Nháp", scheduled: "Sắp đấu giá", live: "Đang đấu giá", ended: "Đã kết thúc", cancelled: "Đã hủy",
+  pending: "Chờ duyệt", rejected: "Bị từ chối", draft: "Nháp", scheduled: "Sắp đấu giá", live: "Đang đấu giá", ended: "Đã kết thúc", cancelled: "Đã hủy",
 };
 export const LOT_RESULT_LABEL: Record<LotResult, string> = {
   sold: "Đã bán", no_bids: "Không có người trả giá", reserve_not_met: "Chưa đạt giá sàn", void: "Kết quả đã hủy",
@@ -197,6 +201,82 @@ export function parseLotInput(body: unknown, mode: "create" | "update"): ParseRe
 /** Giá sàn phải ≥ giá khởi điểm (kiểm tra sau khi ghép với bản đã lưu khi sửa một phần). */
 export function reserveProblem(startPrice: number, reservePrice: number | null): string | null {
   return reservePrice !== null && reservePrice < startPrice ? "Giá sàn không được thấp hơn giá khởi điểm" : null;
+}
+
+// ---------------------------------------------------------------- món người dùng đăng ký
+
+/** Phần người dùng tự khai khi đăng ký món; bước giá, giá sàn, thời lượng do hệ thống đặt (submissionDefaults), admin chỉnh sau. */
+export interface SubmissionInput {
+  title: string;
+  description: string;
+  images: string[];
+  startPrice: number;
+  /** Tài khoản nhận lại phần giá khởi điểm; null = chưa khai */
+  payout: PaymentInfo | null;
+}
+
+const SUBMISSION_KEYS: (keyof SubmissionInput)[] = ["title", "description", "images", "startPrice", "payout"];
+
+/** Kiểm tra món người dùng đăng ký (tạo: cần tên, 1–5 ảnh, giá khởi điểm; sửa: chỉ các trường gửi kèm). Khóa lạ → lỗi. */
+export function parseSubmissionInput(body: unknown, mode: "create" | "update"): ParseResult<Partial<SubmissionInput>> {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return { ok: false, error: "Body phải là JSON object" };
+  const b = body as Record<string, unknown>;
+  for (const k of Object.keys(b)) if (!(SUBMISSION_KEYS as string[]).includes(k)) return { ok: false, error: `Không có trường "${k.slice(0, 40)}"` };
+  const out: Partial<SubmissionInput> = {};
+  const has = (k: keyof SubmissionInput) => b[k] !== undefined;
+  const need = (k: keyof SubmissionInput) => mode === "create" && !has(k);
+
+  if (need("title")) return { ok: false, error: "Cần nhập tên" };
+  if (has("title")) { const r = text(b.title, "Tên", LOT_TITLE_MAX, { required: true }); if (!r.ok) return r; out.title = r.value; }
+  if (has("description")) { const r = text(b.description, "Mô tả", LOT_DESC_MAX, { multiline: true }); if (!r.ok) return r; out.description = r.value; }
+  else if (mode === "create") out.description = "";
+  if (need("images")) return { ok: false, error: "Cần ít nhất 1 ảnh" };
+  if (has("images")) {
+    const v = b.images;
+    if (!Array.isArray(v) || v.length < 1 || v.length > LOT_IMAGES_MAX) return { ok: false, error: `Cần từ 1 đến ${LOT_IMAGES_MAX} ảnh` };
+    if (!v.every((p) => typeof p === "string" && AUCTION_IMAGE_RE.test(p))) return { ok: false, error: "Đường dẫn ảnh không hợp lệ" };
+    if (new Set(v).size !== v.length) return { ok: false, error: "Ảnh bị trùng" };
+    out.images = v as string[];
+  }
+  if (need("startPrice")) return { ok: false, error: "Cần nhập giá khởi điểm" };
+  if (has("startPrice")) { const r = int(b.startPrice, "Giá khởi điểm", 0, PRICE_MAX); if (!r.ok) return r; out.startPrice = r.value; }
+  if (b.payout === null) out.payout = null;
+  else if (has("payout")) { const r = parsePaymentInfo(b.payout, "Tài khoản nhận tiền"); if (!r.ok) return r; out.payout = r.value; }
+  else if (mode === "create") out.payout = null;
+  if (mode === "update" && !Object.keys(out).length) return { ok: false, error: "Không có gì để sửa" };
+  return { ok: true, value: out };
+}
+
+/** Thông số đấu giá mặc định cho món người dùng đăng ký: bước giá gợi ý, không giá sàn, thời lượng / cộng giờ mặc định. */
+export function submissionDefaults(startPrice: number): Pick<LotInput, "step" | "reservePrice" | "durationSec" | "extendWindowSec" | "extendSec"> {
+  return {
+    step: suggestStep(startPrice), reservePrice: null,
+    durationSec: DURATION_SEC.default, extendWindowSec: EXTEND_SEC.default, extendSec: EXTEND_SEC.default,
+  };
+}
+
+/** Chia tiền món người dùng đăng ký: người đăng nhận lại tối đa giá khởi điểm, phần vượt là tiền từ thiện. */
+export function ownerSplit(finalPrice: number, startPrice: number): { owner: number; charity: number } {
+  const owner = Math.min(startPrice, finalPrice);
+  return { owner, charity: finalPrice - owner };
+}
+
+/** Món của tôi (người đăng ký) như chính họ thấy. */
+export interface MySubmission {
+  id: number;
+  title: string;
+  description: string;
+  images: string[];
+  startPrice: number;
+  payout: PaymentInfo | null;
+  status: LotStatus;
+  rejectReason: string | null;
+  startsAt: string | null;
+  result: LotResult | null;
+  finalPrice: number | null;
+  payStatus: PayStatus | null;
+  ownerPaidAt: string | null;
+  submittedAt: string;
 }
 
 // ---------------------------------------------------------------- dữ liệu gửi ra

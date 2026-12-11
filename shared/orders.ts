@@ -38,6 +38,26 @@ export type StatusFilter = keyof typeof STATUS_FILTERS;
 /** bank = mã BIN 6 số của NAPAS; name = IN HOA không dấu */
 export interface PaymentInfo { bank: string; account: string; name: string }
 
+/** Tên chủ tài khoản như app ngân hàng hiển thị: IN HOA, không dấu (giống tài khoản sạp). */
+function accountName(v: string): string {
+  return v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D")
+    .toUpperCase().replace(/\s+/g, " ").trim();
+}
+
+/** Kiểm tra tài khoản nhận tiền gửi lên (what = tên hiển thị trong lỗi): đúng ba khóa bank / account / name, cùng luật với tài khoản sạp. */
+export function parsePaymentInfo(v: unknown, what: string): { ok: true; value: PaymentInfo } | { ok: false; error: string } {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return { ok: false, error: `${what} không hợp lệ` };
+  const o = v as Record<string, unknown>;
+  const bad = Object.keys(o).find((k) => k !== "bank" && k !== "account" && k !== "name");
+  if (bad !== undefined) return { ok: false, error: `${what}: không có trường "${bad.slice(0, 40)}"` };
+  if (typeof o.bank !== "string" || !BANKS.some((b) => b.bin === o.bank)) return { ok: false, error: "Ngân hàng không hợp lệ" };
+  const account = typeof o.account === "string" ? o.account.trim() : "";
+  if (!/^[0-9]{2,19}$/.test(account)) return { ok: false, error: "Số tài khoản gồm 2–19 chữ số" };
+  const name = typeof o.name === "string" ? accountName(o.name) : "";
+  if (!/^[A-Z ]{2,50}$/.test(name)) return { ok: false, error: "Tên chủ tài khoản cần 2–50 chữ cái" };
+  return { ok: true, value: { bank: o.bank, account, name } };
+}
+
 /**
  * Sạp nhận đặt hàng online: đã có người bán và người bán đã khai đủ tài khoản nhận tiền (ngân hàng, số TK, tên).
  * Server dùng khi đặt đơn (server/orders/orders.ts) và khi dựng catalog công khai (cờ CatalogStall.acceptsOrders).

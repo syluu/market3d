@@ -78,10 +78,13 @@ export function mountAuctionBoard(column: HTMLElement): { refresh: () => void } 
 }
 
 /**
- * Thanh trả giá nhanh khi đứng gần sân khấu (sân trước + sân khấu) và có món đang đấu: tên, giá, đồng hồ, "+1 bước" (bấm hai lần
- * trong 3 giây mới gửi), "Trả giá khác…" (popup). Mình đang dẫn thì nút "+1 bước" thành "Bạn đang dẫn" (tắt) để không tự trả
+ * Thanh trả giá nhanh khi đứng gần sân khấu (sân trước + sân khấu) và có món đang đấu: tên, giá, đồng hồ, "+1 bước" (bấm xong
+ * hiện hàng xác nhận riêng "✓ Xác nhận trả …" / "Hủy", giữ CONFIRM_MS; giá đổi thì hủy và báo), "Trả giá khác…" (popup). Mình đang dẫn thì nút "+1 bước" thành "Bạn đang dẫn" (tắt) để không tự trả
  * đè lên giá của mình; vẫn muốn nâng thì dùng "Trả giá khác…" (popup hỏi lại).
  */
+/** Hàng xác nhận trả giá nhanh tự đóng sau chừng này ms nếu người dùng không bấm. */
+const CONFIRM_MS = 10_000;
+
 export function mountQuickBid(): { setNear: (near: boolean) => void } {
   const title = h("span", { class: "qb-title" });
   const priceEl = h("b", { class: "qb-price" });
@@ -89,26 +92,34 @@ export function mountQuickBid(): { setNear: (near: boolean) => void } {
   const plus = h("button", { type: "button", class: "primary qb-plus" });
   const more = h("button", { type: "button", class: "qb-more" }, "Trả giá khác…");
   const msg = h("small", { class: "qb-msg" });
+  const ok = h("button", { type: "button", class: "primary qb-ok" });
+  const cancel = h("button", { type: "button", class: "qb-cancel" }, "Hủy");
+  const ask = h("div", { class: "qb-confirm hidden", role: "alertdialog", "aria-label": "Xác nhận trả giá" },
+    h("span", { class: "qb-ask" }, "Xác nhận trả giá?"), ok, cancel);
   const bar = h("div", { class: "qb hidden", role: "group", "aria-label": "Trả giá nhanh" },
-    h("div", { class: "qb-info" }, title, h("span", {}, priceEl, " · ", time)), plus, more, msg);
+    h("div", { class: "qb-info" }, title, h("span", {}, priceEl, " · ", time)), plus, more, ask, msg);
   document.body.append(bar);
 
   let near = false;
-  let armed: { amount: number; until: number } | null = null;
+  let armed: { lotId: number; amount: number; until: number } | null = null;
   let busy = false;
 
-  plus.addEventListener("click", async () => {
+  plus.addEventListener("click", () => {
     const lot = auctionState().live;
     if (!lot || busy) return;
     if (!auctionCtx().meId()) { auctionCtx().signIn(); return; }
     if (leading(lot)) return;
-    const amount = minBid(lot);
-    if (!armed || armed.amount !== amount || Date.now() > armed.until) {
-      armed = { amount, until: Date.now() + 3000 };
-      msg.textContent = "";
-      draw();
-      return;
-    }
+    armed = { lotId: lot.id, amount: minBid(lot), until: Date.now() + CONFIRM_MS };
+    msg.textContent = "";
+    draw();
+    ok.focus();
+  });
+  cancel.addEventListener("click", () => { armed = null; msg.textContent = ""; draw(); });
+  ok.addEventListener("click", async () => {
+    const lot = auctionState().live;
+    if (!lot || busy || !armed) return;
+    const amount = armed.amount;
+    if (lot.id !== armed.lotId || leading(lot) || minBid(lot) !== amount || Date.now() > armed.until) { draw(); return; }
     armed = null;
     busy = true;
     draw();
@@ -131,13 +142,20 @@ export function mountQuickBid(): { setNear: (near: boolean) => void } {
     time.classList.toggle("hot", left <= 60_000);
     const amount = minBid(lot);
     const lead = leading(lot);
-    if (armed && (lead || armed.amount !== amount || Date.now() > armed.until)) armed = null;
+    if (armed && (armed.lotId !== lot.id || lead || armed.amount !== amount || Date.now() > armed.until)) {
+      msg.textContent = lead || armed.lotId !== lot.id ? "" : armed.amount !== amount ? `Giá vừa đổi, bước tiếp theo là ${vnd(amount)}. Bấm lại để trả.` : "Đã hết thời gian xác nhận, bấm lại để trả giá.";
+      armed = null;
+    }
+    const asking = !!armed && !busy;
+    ask.classList.toggle("hidden", !asking);
+    plus.hidden = more.hidden = asking;
+    if (armed) ok.textContent = `✓ Xác nhận trả ${vnd(armed.amount)}`;
     plus.disabled = busy || lead;
     plus.textContent = !auctionCtx().meId() ? "Đăng nhập để trả giá"
+      : busy ? "Đang gửi…"
       : lead ? "🏅 Bạn đang dẫn"
-      : armed ? `Bấm lần nữa: trả ${vnd(amount)}` : lot.bidCount ? `+1 bước · ${vnd(amount)}` : `Trả ${vnd(amount)}`;
+      : lot.bidCount ? `+1 bước · ${vnd(amount)}` : `Trả ${vnd(amount)}`;
     plus.title = lead ? "Bạn đang trả giá cao nhất. Muốn nâng giá thì bấm “Trả giá khác…”" : "";
-    plus.classList.toggle("armed", !!armed);
     plus.classList.toggle("leading", lead);
   }
 

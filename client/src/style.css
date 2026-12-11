@@ -492,7 +492,11 @@ body.customizing .qb { display: none; }
 .qb-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qb button { font: inherit; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--panel-line); background: rgba(255, 255, 255, 0.08); color: var(--text); cursor: pointer; }
 .qb button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-.qb button.armed { background: #ee4d2d; border-color: #ee4d2d; }
+.qb-confirm { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; padding: 6px 8px; border-radius: 12px;
+  border: 2px solid #ee4d2d; background: rgba(238, 77, 45, 0.15); }
+.qb-confirm.hidden { display: none; }
+.qb-ask { font-weight: 600; }
+.qb button.qb-ok { background: #ee4d2d; border-color: #ee4d2d; color: #fff; font-weight: 700; }
 .qb button:disabled { opacity: 0.5; cursor: default; }
 .qb button.primary.leading { background: rgba(255, 255, 255, 0.08); border-color: var(--ok); color: var(--ok); opacity: 0.85; }
 .qb-msg { flex-basis: 100%; text-align: center; color: var(--muted); }
@@ -517,6 +521,11 @@ body.customizing .qb { display: none; }
 .lot-quick { display: flex; flex-wrap: wrap; gap: 6px; }
 .lot-quick button { flex: 1 1 auto; }
 .lot-custom { display: flex; gap: 6px; }
+.lot-confirm { padding: 10px 12px; border-radius: 12px; border: 2px solid #ee4d2d; background: rgba(238, 77, 45, 0.12); }
+.lot-confirm p { margin: 0 0 8px; font-weight: 600; }
+.lot-confirm-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.lot-confirm-btns button { flex: 1 1 auto; }
+.lot-confirm-btns .lot-ok { background: #ee4d2d; border-color: #ee4d2d; color: #fff; font-weight: 700; }
 .lot-hidden { flex-basis: 100%; }
 .modal-body .lot-back { margin: 4px 0 8px; padding: 4px 10px; font-size: 13px; color: var(--accent); }
 /* Danh sách đấu giá (auction/listModal.ts) */

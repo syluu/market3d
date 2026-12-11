@@ -27,11 +27,6 @@ export function confirmBidText(lot: LotPublic, amount: number, meId: string | nu
   return `Trả ${vnd(amount)} cho "${lot.title}"?`;
 }
 
-/** Hỏi lại trước khi gửi (bấm nhầm là mất tiền thật). */
-export function confirmBid(lot: LotPublic, amount: number): boolean {
-  return confirm(confirmBidText(lot, amount, ctx.meId()));
-}
-
 /**
  * Popup một món: ảnh, mô tả, giá khởi điểm / bước giá, giá hiện tại + người dẫn + đồng hồ, lượt trả gần nhất, nút trả giá.
  * Cập nhật theo tin "auction" (giá, người dẫn, giờ kết thúc); món sắp tới chỉ xem.
@@ -46,6 +41,10 @@ export function openLot(lotId: number, opts: { back?: () => void } = {}) {
   let history: BidView[] = first?.recentBids ?? [];
   let imgIdx = 0;
   let busy = false;
+  /** Số tiền đang chờ xác nhận (hàng "✓ Xác nhận trả …" / "Hủy" thay chỗ các nút trả giá); null = không. */
+  let pending: number | null = null;
+  /** Chữ đang gõ trong ô tự nhập: giữ lại khi ô được dựng lại (sau khi hủy xác nhận, giá đổi…). */
+  let typed = "";
 
   const gallery = h("div", { class: "lot-gallery" });
   const info = h("div", { class: "lot-info" });
@@ -107,13 +106,24 @@ export function openLot(lotId: number, opts: { back?: () => void } = {}) {
       : [h("li", { class: "muted" }, "Chưa có lượt trả nào")]));
   };
 
+  /** Bấm nút trả giá: chưa gửi, hiện hàng xác nhận (bấm nhầm là mất tiền thật). */
+  const ask = (amount: number) => {
+    if (!lot || busy) return;
+    pending = amount;
+    msg.textContent = "";
+    drawActions();
+    actions.querySelector<HTMLButtonElement>(".lot-ok")?.focus();
+  };
+
   const send = async (amount: number) => {
-    if (!lot || busy || !confirmBid(lot, amount)) return;
+    if (!lot || busy) return;
+    pending = null;
     busy = true;
     msg.textContent = "";
     drawActions();
     try {
       await placeBid(lot.id, amount);
+      typed = "";
       msg.className = "ok";
       msg.textContent = `Đã trả ${vnd(amount)}`;
     } catch (e) {
@@ -127,7 +137,12 @@ export function openLot(lotId: number, opts: { back?: () => void } = {}) {
   let actionsKey = "";
   const drawActions = () => {
     // Chỉ dựng lại khi giá tối thiểu / trạng thái đổi: không làm mất chữ đang gõ trong ô tự nhập mỗi giây.
-    const key = lot ? `${lot.status}|${lot.currentPrice}|${lot.bidCount}|${busy}|${ctx.meId()}` : "none";
+    // Giá vừa đổi làm số đang chờ xác nhận không còn hợp lệ → bỏ, báo người dùng chọn lại.
+    if (pending !== null && (!lot || lot.status !== "live" || pending < minBid(lot))) {
+      pending = null;
+      if (lot?.status === "live") { msg.className = "err"; msg.textContent = `Giá vừa đổi, cần trả ít nhất ${vnd(minBid(lot))}. Chọn lại nhé.`; }
+    }
+    const key = lot ? `${lot.status}|${lot.currentPrice}|${lot.bidCount}|${busy}|${ctx.meId()}|${pending}|${lot.leader?.id}` : "none";
     if (key === actionsKey) return;
     actionsKey = key;
     if (!lot || lot.status !== "live") { actions.replaceChildren(); return; }
@@ -135,18 +150,28 @@ export function openLot(lotId: number, opts: { back?: () => void } = {}) {
       actions.replaceChildren(h("button", { type: "button", class: "primary", onclick: () => ctx.signIn() }, `Đăng nhập ${loginName()} để trả giá`));
       return;
     }
+    if (pending !== null) {
+      const amount = pending;
+      actions.replaceChildren(h("div", { class: "lot-confirm", role: "alertdialog", "aria-label": "Xác nhận trả giá" },
+        h("p", {}, confirmBidText(lot, amount, ctx.meId())),
+        h("div", { class: "lot-confirm-btns" },
+          h("button", { type: "button", class: "lot-ok", onclick: () => { void send(amount); } }, `✓ Xác nhận trả ${vnd(amount)}`),
+          h("button", { type: "button", onclick: () => { pending = null; drawActions(); } }, "Hủy"))));
+      return;
+    }
     const min = minBid(lot);
     const steps = [0, 1, 4].map((k) => min + k * (lot!.step ?? 0)).filter((v) => v <= maxBid(lot!));
-    const input = h("input", { type: "text", inputMode: "numeric", placeholder: `≥ ${vnd(min)}`, "aria-label": "Số tiền tự nhập" });
+    const input = h("input", { type: "text", inputMode: "numeric", placeholder: `≥ ${vnd(min)}`, "aria-label": "Số tiền tự nhập", value: typed });
+    input.addEventListener("input", () => { typed = input.value; });
     actions.replaceChildren(
       h("div", { class: "lot-quick" }, ...steps.map((v, i) => h("button", {
-        type: "button", class: i === 0 ? "primary" : "", disabled: busy, onclick: () => { void send(v); },
+        type: "button", class: i === 0 ? "primary" : "", disabled: busy, onclick: () => ask(v),
       }, i === 0 ? (lot!.bidCount ? `+1 bước · ${vnd(v)}` : `Trả giá khởi điểm · ${vnd(v)}`) : `+${i === 1 ? 2 : 5} bước · ${vnd(v)}`))),
       h("form", { class: "lot-custom", onsubmit: (e: Event) => {
         e.preventDefault();
         const v = Number(input.value.replace(/[.,\s]/g, ""));
         if (!Number.isInteger(v) || v <= 0) { msg.className = "err"; msg.textContent = "Nhập số tiền, ví dụ 1.250.000"; return; }
-        void send(v);
+        ask(v);
       } }, input, h("button", { type: "submit", disabled: busy }, "Trả giá")),
     );
   };

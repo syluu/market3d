@@ -12,6 +12,8 @@ import type { MySubmission } from "../../../shared/auction.ts";
  */
 export function MySubmissions(p: {
   imageBase: string; rev: number; notice: string; onEdit: (m: MySubmission) => void; onChanged: () => void; onDenied: (msg: string) => void;
+  /** Server báo người này không (còn) được đăng ký món: ẩn nút "+ Đăng ký món". */
+  onCanSubmit?: (ok: boolean) => void;
 }) {
   const [lots, setLots] = useState<MySubmission[] | null>(null);
   const [err, setErr] = useState("");
@@ -21,11 +23,13 @@ export function MySubmissions(p: {
   const seq = useRef(0);
   const onDenied = useRef(p.onDenied);
   onDenied.current = p.onDenied;
+  const onCanSubmit = useRef(p.onCanSubmit);
+  onCanSubmit.current = p.onCanSubmit;
 
   const load = () => {
     const mine = ++seq.current;
-    api<{ lots: MySubmission[] }>("/api/auctions/mine").then(
-      (r) => { if (mine === seq.current) { setLots(r.lots); setErr(""); } },
+    api<{ lots: MySubmission[]; canSubmit?: boolean }>("/api/auctions/mine").then(
+      (r) => { if (mine === seq.current) { setLots(r.lots); setErr(""); onCanSubmit.current?.(r.canSubmit !== false); } },
       (e) => {
         if (mine !== seq.current) return;
         if (e instanceof ApiError && e.status === 403) onDenied.current(e.message);

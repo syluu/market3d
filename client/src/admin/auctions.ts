@@ -3,7 +3,7 @@ import { errMsg, html, val } from "./html.ts";
 import { api, serverNow } from "../api.ts";
 import { uploadAuctionImage } from "../ui/upload.ts";
 import { thumbPath } from "../../../shared/seller.ts";
-import { bankName, formatVnd, formatVnTime } from "../../../shared/orders.ts";
+import { BANKS, bankName, formatVnd, formatVnTime, type PaymentInfo } from "../../../shared/orders.ts";
 import {
   DURATION_SEC, EXTEND_SEC, LOT_DESC_MAX, LOT_IMAGES_MAX, LOT_RESULT_LABEL, LOT_STATUS_LABEL, LOT_TITLE_MAX, ownerSplit,
   PAY_STATUSES, PAY_STATUS_LABEL, REJECT_REASON_MAX, STEP_MIN, suggestStep, type AdminBidView, type AdminLot, type PayStatus,
@@ -53,7 +53,7 @@ function mmss(ms: number) {
   return (h ? `${h}:${String(m).padStart(2, "0")}` : String(m)) + ":" + String(r).padStart(2, "0");
 }
 
-function LotForm(p: { draft: Draft; imageBase: string; onDone: () => void; onCancel: () => void }) {
+function LotForm(p: { draft: Draft; imageBase: string; pending?: boolean; onDone: () => void; onCancel: () => void }) {
   const [d, setD] = useState(p.draft);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -96,11 +96,11 @@ function LotForm(p: { draft: Draft; imageBase: string; onDone: () => void; onCan
         : await api<AdminLot>(`/api/admin/auctions/${d.id}`, { method: "PATCH", body: JSON.stringify(body) });
       // Đã tạo: lần Lưu sau (nếu bước lên lịch dưới đây lỗi) là sửa, không tạo trùng.
       if (d.id === null) setD((cur) => ({ ...cur, id: lot.id }));
-      if (d.startsAt) {
+      if (!p.pending && d.startsAt) {
         const t = new Date(d.startsAt);
         if (!Number.isFinite(t.getTime())) throw new Error("Giờ bắt đầu không hợp lệ");
         await api(`/api/admin/auctions/${lot.id}/schedule`, { method: "POST", body: JSON.stringify({ startsAt: t.toISOString() }) });
-      } else if (lot.status === "scheduled") {
+      } else if (!p.pending && lot.status === "scheduled") {
         await api(`/api/admin/auctions/${lot.id}/unschedule`, { method: "POST", body: "{}" });
       }
       p.onDone();
@@ -144,8 +144,8 @@ function LotForm(p: { draft: Draft; imageBase: string; onDone: () => void; onCan
         <label>…thì cộng thêm (giây) <input required type="number" min="0" max=${EXTEND_SEC.max} value=${d.extendSec}
           onInput=${(e: Event) => set({ extendSec: val(e) })} /></label>
       </div>
-      <label>Giờ bắt đầu <small class="muted">(để trống = lưu nháp; món tự chạy đúng giờ)</small>
-        <input type="datetime-local" value=${d.startsAt} onInput=${(e: Event) => set({ startsAt: val(e) })} /></label>
+      ${!p.pending && html`<label>Giờ bắt đầu <small class="muted">(để trống = lưu nháp; món tự chạy đúng giờ)</small>
+        <input type="datetime-local" value=${d.startsAt} onInput=${(e: Event) => set({ startsAt: val(e) })} /></label>`}
       <p class="muted"><small>Ví dụ cộng giờ 60 / 60: còn 40 giây mà có người trả giá thì còn 1 phút 40 giây. Đặt 0 để tắt.</small></p>
       <div class="row">
         <button class="primary" disabled=${busy || upload !== null}>${busy ? "Đang lưu…" : "Lưu"}</button>
@@ -153,6 +153,30 @@ function LotForm(p: { draft: Draft; imageBase: string; onDone: () => void; onCan
       </div>
       ${err && html`<p class="err">${err}</p>`}
     </form>`;
+}
+
+/** Admin sửa / xóa tài khoản nhận tiền của chủ món (bất cứ lúc nào, kể cả sau khi bán). */
+function PayoutEditor(p: { lot: AdminLot; busy: boolean; run: (fn: () => Promise<unknown>) => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState<PaymentInfo>({ bank: BANKS[0].bin, account: "", name: "" });
+  const put = (payout: PaymentInfo | null) =>
+    p.run(async () => {
+      await api(`/api/admin/auctions/${p.lot.id}/owner-payout`, { method: "PUT", body: JSON.stringify({ payout }) });
+      setOpen(false);
+    });
+  if (!open) return html`<button type="button" disabled=${p.busy}
+    onClick=${() => { setF(p.lot.ownerPayout ?? { bank: BANKS[0].bin, account: "", name: "" }); setOpen(true); }}>Sửa tài khoản nhận tiền</button>`;
+  return html`<div class="row">
+    <select aria-label="Ngân hàng" value=${f.bank} onChange=${(e: Event) => setF({ ...f, bank: val(e) })}>
+      ${BANKS.map((b) => html`<option value=${b.bin}>${b.name}</option>`)}
+    </select>
+    <input aria-label="Số tài khoản" inputmode="numeric" placeholder="Số tài khoản" value=${f.account} onInput=${(e: Event) => setF({ ...f, account: val(e) })} />
+    <input aria-label="Tên chủ tài khoản" placeholder="Tên chủ tài khoản" value=${f.name} onInput=${(e: Event) => setF({ ...f, name: val(e) })} />
+    <button type="button" class="primary" disabled=${p.busy} onClick=${() => { void put(f); }}>Lưu</button>
+    ${p.lot.ownerPayout && html`<button type="button" class="danger" disabled=${p.busy}
+      onClick=${() => { if (confirm("Xóa tài khoản nhận tiền của chủ món?")) void put(null); }}>Xóa tài khoản</button>`}
+    <button type="button" onClick=${() => setOpen(false)}>Đóng</button>
+  </div>`;
 }
 
 function Bids(p: { lotId: number }) {
@@ -305,6 +329,7 @@ export function AuctionsTab(p: { imageBase: string }) {
     const paidOk = l.payStatus === "paid" || l.payStatus === "delivered";
     return html`<br /><small class="muted">Trả chủ món: ${formatVnd(split.owner)} → ${payoutText(l)}<br />
       Quyên góp: ${formatVnd(split.charity)}${l.ownerPaidAt ? html`<br /><span class="ok">Đã trả chủ món ${formatVnTime(l.ownerPaidAt)}</span>` : ""}</small>
+      <br /><${PayoutEditor} lot=${l} busy=${busy} run=${run} />
       ${paidOk && html`<br /><button disabled=${busy} onClick=${() => { void setOwnerPaid(l, !l.ownerPaidAt); }}>
         ${l.ownerPaidAt ? "Bỏ đánh dấu" : "Đã trả chủ món"}</button>`}`;
   };
@@ -324,7 +349,7 @@ export function AuctionsTab(p: { imageBase: string }) {
       <button class="primary" disabled=${busy || draft !== null} onClick=${() => setDraft(newDraft())}>+ Thêm món</button>
     </div>
     ${err && html`<p class="err">${err}</p>`}
-    ${draft && html`<${LotForm} draft=${draft} imageBase=${p.imageBase}
+    ${draft && html`<${LotForm} draft=${draft} imageBase=${p.imageBase} pending=${draft.id !== null && lots.some((l) => l.id === draft.id && l.status === "pending")}
       onDone=${() => { setDraft(null); void load(); }} onCancel=${() => setDraft(null)} />`}
 
     ${live.map((l) => html`<div class="card wide lot-live" key=${l.id}>
@@ -345,6 +370,7 @@ export function AuctionsTab(p: { imageBase: string }) {
       ${pending.map((l) => html`<tr key=${l.id}>
         <td class="pic">${thumb(l)}</td>
         <td><b>${l.title}</b><br />${owner(l)}<small class="muted">Khởi điểm ${formatVnd(l.startPrice)} · tài khoản nhận tiền: ${payoutText(l)}</small>
+          <br /><${PayoutEditor} lot=${l} busy=${busy} run=${run} />
           ${rejecting?.id === l.id && html`<div class="row">
             <input maxLength=${REJECT_REASON_MAX} placeholder="Lý do từ chối (người đăng sẽ thấy)" value=${rejecting.reason}
               onInput=${(e: Event) => setRejecting({ id: l.id, reason: val(e) })} />
@@ -355,6 +381,7 @@ export function AuctionsTab(p: { imageBase: string }) {
           <button disabled=${busy || draft !== null} onClick=${() => setDraft(fromLot(l))}>Sửa</button>
           <button class="primary" disabled=${busy} onClick=${() => approve(l)}>Duyệt</button>
           <button class="danger" disabled=${busy} onClick=${() => setRejecting({ id: l.id, reason: "" })}>Từ chối</button>
+          <button class="danger" disabled=${busy} onClick=${() => remove(l)}>Xóa</button>
         </td></tr>`)}
     </tbody></table>`}
 

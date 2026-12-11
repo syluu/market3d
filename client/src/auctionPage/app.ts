@@ -77,21 +77,23 @@ function Submissions(p: { imageBase: string }) {
   const [rev, setRev] = useState(0);
   const [denied, setDenied] = useState("");
   const [notice, setNotice] = useState("");
+  /** Chưa biết thì cho hiện (server vẫn chặn bằng 403); /mine báo không đủ quyền thì ẩn cả nút lẫn mục. */
+  const [canSubmit, setCanSubmit] = useState(true);
   const deny = (msg: string) => { setDenied(msg); setForm(null); };
   const changed = () => { setForm(null); setNotice(""); setRev((n) => n + 1); };
   const stale = (msg: string) => { setForm(null); setNotice(msg); setRev((n) => n + 1); };
   const open = (f: MySubmission | "new") => { setNotice(""); setForm(f); };
   return html`
-    <section id="ap-submit">
+    ${canSubmit || denied ? html`<section id="ap-submit">
       <h2>Đăng ký món</h2>
       ${denied ? html`<p class="ap-err" role="alert">${denied}</p>`
         : form ? html`<${SubmitForm} key=${form === "new" ? "new" : form.id} lot=${form === "new" ? null : form} imageBase=${p.imageBase}
             onDone=${changed} onCancel=${() => setForm(null)} onDenied=${deny} onStale=${stale} />`
         : html`<button class="ap-ghost" onClick=${() => open("new")}>+ Đăng ký món</button>`}
-    </section>
+    </section>` : null}
     <section id="ap-mine">
       <h2>Món tôi đăng ký</h2>
-      <${MySubmissions} imageBase=${p.imageBase} rev=${rev} notice=${notice} onEdit=${open} onChanged=${changed} onDenied=${deny} />
+      <${MySubmissions} imageBase=${p.imageBase} rev=${rev} notice=${notice} onEdit=${open} onChanged=${changed} onDenied=${deny} onCanSubmit=${setCanSubmit} />
     </section>`;
 }
 

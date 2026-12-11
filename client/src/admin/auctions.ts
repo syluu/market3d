@@ -3,10 +3,10 @@ import { errMsg, html, val } from "./html.ts";
 import { api, serverNow } from "../api.ts";
 import { uploadAuctionImage } from "../ui/upload.ts";
 import { thumbPath } from "../../../shared/seller.ts";
-import { formatVnd, formatVnTime } from "../../../shared/orders.ts";
+import { bankName, formatVnd, formatVnTime } from "../../../shared/orders.ts";
 import {
-  DURATION_SEC, EXTEND_SEC, LOT_DESC_MAX, LOT_IMAGES_MAX, LOT_RESULT_LABEL, LOT_STATUS_LABEL, LOT_TITLE_MAX, PAY_STATUSES,
-  PAY_STATUS_LABEL, STEP_MIN, suggestStep, type AdminBidView, type AdminLot, type PayStatus,
+  DURATION_SEC, EXTEND_SEC, LOT_DESC_MAX, LOT_IMAGES_MAX, LOT_RESULT_LABEL, LOT_STATUS_LABEL, LOT_TITLE_MAX, ownerSplit,
+  PAY_STATUSES, PAY_STATUS_LABEL, REJECT_REASON_MAX, STEP_MIN, suggestStep, type AdminBidView, type AdminLot, type PayStatus,
 } from "../../../shared/auction.ts";
 
 /**
@@ -174,9 +174,15 @@ function csvCell(v: unknown) {
 }
 
 function downloadResults(lots: AdminLot[]) {
-  const rows = [["Mã", "Món", "Người thắng", "Email", "Giá", "Thanh toán", "Chốt lúc"]];
-  for (const l of lots) rows.push([l.payCode ?? "", l.title, l.winner?.name ?? "", l.winnerEmail ?? "", String(l.finalPrice ?? ""),
-    l.payStatus ? PAY_STATUS_LABEL[l.payStatus] : "", l.endedAt ? formatVnTime(l.endedAt) : ""]);
+  const rows = [["Mã", "Món", "Người thắng", "Email", "Giá", "Thanh toán", "Chốt lúc",
+    "Chủ món", "Email chủ món", "Trả chủ món", "Quyên góp", "Đã trả chủ món lúc"]];
+  for (const l of lots) {
+    const split = l.submittedBy && l.finalPrice !== null ? ownerSplit(l.finalPrice, l.startPrice) : null;
+    rows.push([l.payCode ?? "", l.title, l.winner?.name ?? "", l.winnerEmail ?? "", String(l.finalPrice ?? ""),
+      l.payStatus ? PAY_STATUS_LABEL[l.payStatus] : "", l.endedAt ? formatVnTime(l.endedAt) : "",
+      l.submittedBy?.name ?? "", l.submittedBy?.email ?? "", split ? String(split.owner) : "", split ? String(split.charity) : "",
+      l.ownerPaidAt ? formatVnTime(l.ownerPaidAt) : ""]);
+  }
   const blob = new Blob(["﻿" + rows.map((r) => r.map(csvCell).join(",")).join("\n")], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -192,6 +198,9 @@ export function AuctionsTab(p: { imageBase: string }) {
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
   const [unpaidOnly, setUnpaidOnly] = useState(false);
+  const [showRejected, setShowRejected] = useState(false);
+  /** Món chờ duyệt đang nhập lý do từ chối */
+  const [rejecting, setRejecting] = useState<{ id: number; reason: string } | null>(null);
   const [, setTick] = useState(0);
   const seq = useRef(0);
 
@@ -228,6 +237,10 @@ export function AuctionsTab(p: { imageBase: string }) {
   const drafts = queue.filter((l) => l.status === "draft");
   const done = lots.filter((l) => l.status === "ended" || l.status === "cancelled")
     .sort((a, b) => Date.parse(b.endedAt ?? b.createdAt) - Date.parse(a.endedAt ?? a.createdAt));
+  const pending = lots.filter((l) => l.status === "pending")
+    .sort((a, b) => Date.parse(a.submittedAt ?? a.createdAt) - Date.parse(b.submittedAt ?? b.createdAt));
+  const rejected = lots.filter((l) => l.status === "rejected")
+    .sort((a, b) => Date.parse(b.submittedAt ?? b.createdAt) - Date.parse(a.submittedAt ?? a.createdAt));
   const sold = done.filter((l) => l.winner);
   const shownDone = unpaidOnly ? sold.filter((l) => l.payStatus === "unpaid" || l.payStatus === "claimed") : done;
 
@@ -268,6 +281,34 @@ export function AuctionsTab(p: { imageBase: string }) {
       + "(Không tính những người thắng đã bị hủy.) Họ thành người thắng mới, chờ thanh toán với cùng mã chuyển khoản.")) void post(l.id, "offer");
   };
 
+  const approve = (l: AdminLot) => {
+    if (confirm(`Duyệt "${l.title}"? Món chuyển về Nháp để bạn lên lịch đấu giá.`)) void post(l.id, "approve");
+  };
+  const submitReject = () => {
+    if (!rejecting) return;
+    const reason = rejecting.reason.trim();
+    if (!reason) { setErr("Cần nhập lý do từ chối"); return; }
+    void run(async () => {
+      await api(`/api/admin/auctions/${rejecting.id}/reject`, { method: "POST", body: JSON.stringify({ reason }) });
+      setRejecting(null);
+    });
+  };
+  const setOwnerPaid = (l: AdminLot, paid: boolean) =>
+    run(() => api(`/api/admin/auctions/${l.id}/owner-paid`, { method: "PUT", body: JSON.stringify({ paid }) }));
+  const owner = (l: AdminLot) => l.submittedBy && html`<small class="muted">Của: ${l.submittedBy.name} (${l.submittedBy.email})</small><br />`;
+  const payoutText = (l: AdminLot) => l.ownerPayout
+    ? `${bankName(l.ownerPayout.bank)} · ${l.ownerPayout.account} · ${l.ownerPayout.name}`
+    : "chưa có tài khoản, liên hệ chủ món";
+  const ownerPay = (l: AdminLot) => {
+    if (!l.submittedBy || !l.winner || l.finalPrice === null) return null;
+    const split = ownerSplit(l.finalPrice, l.startPrice);
+    const paidOk = l.payStatus === "paid" || l.payStatus === "delivered";
+    return html`<br /><small class="muted">Trả chủ món: ${formatVnd(split.owner)} → ${payoutText(l)}<br />
+      Quyên góp: ${formatVnd(split.charity)}${l.ownerPaidAt ? html`<br /><span class="ok">Đã trả chủ món ${formatVnTime(l.ownerPaidAt)}</span>` : ""}</small>
+      ${paidOk && html`<br /><button disabled=${busy} onClick=${() => { void setOwnerPaid(l, !l.ownerPaidAt); }}>
+        ${l.ownerPaidAt ? "Bỏ đánh dấu" : "Đã trả chủ món"}</button>`}`;
+  };
+
   const thumb = (l: AdminLot) => l.images[0]
     ? html`<img class="lot-thumb" src=${p.imageBase + thumbPath(l.images[0])} alt="" />`
     : html`<span class="lot-thumb noimg"></span>`;
@@ -288,7 +329,7 @@ export function AuctionsTab(p: { imageBase: string }) {
 
     ${live.map((l) => html`<div class="card wide lot-live" key=${l.id}>
       <div class="lot-row">${thumb(l)}
-        <div class="grow"><b>${l.title}</b><br />
+        <div class="grow"><b>${l.title}</b><br />${owner(l)}
           <span class="lot-price">${l.currentPrice !== null ? formatVnd(l.currentPrice) : "Chưa có ai trả"}</span>
           ${l.leader && html` · ${l.leader.name}`} · ${l.bidCount} lượt
           ${l.reservePrice !== null && html` · <span class=${l.reserveMet ? "ok" : "err"}>${l.reserveMet ? "đã đạt" : "chưa đạt"} giá sàn</span>`}<br />
@@ -299,11 +340,29 @@ export function AuctionsTab(p: { imageBase: string }) {
       ${open === l.id && html`<${Bids} lotId=${l.id} />`}
     </div>`)}
 
+    <h3>Chờ duyệt (${pending.length})</h3>
+    ${!pending.length ? html`<p class="muted">Không có món nào chờ duyệt.</p>` : html`<table class="stack"><tbody>
+      ${pending.map((l) => html`<tr key=${l.id}>
+        <td class="pic">${thumb(l)}</td>
+        <td><b>${l.title}</b><br />${owner(l)}<small class="muted">Khởi điểm ${formatVnd(l.startPrice)} · tài khoản nhận tiền: ${payoutText(l)}</small>
+          ${rejecting?.id === l.id && html`<div class="row">
+            <input maxLength=${REJECT_REASON_MAX} placeholder="Lý do từ chối (người đăng sẽ thấy)" value=${rejecting.reason}
+              onInput=${(e: Event) => setRejecting({ id: l.id, reason: val(e) })} />
+            <button class="danger" disabled=${busy} onClick=${submitReject}>Xác nhận từ chối</button>
+            <button type="button" onClick=${() => setRejecting(null)}>Không</button>
+          </div>`}</td>
+        <td class="act">
+          <button disabled=${busy || draft !== null} onClick=${() => setDraft(fromLot(l))}>Sửa</button>
+          <button class="primary" disabled=${busy} onClick=${() => approve(l)}>Duyệt</button>
+          <button class="danger" disabled=${busy} onClick=${() => setRejecting({ id: l.id, reason: "" })}>Từ chối</button>
+        </td></tr>`)}
+    </tbody></table>`}
+
     <h3>Sắp đấu giá</h3>
     ${!scheduled.length ? html`<p class="muted">Chưa có món nào được lên lịch.</p>` : html`<table class="stack"><tbody>
       ${scheduled.map((l) => html`<tr key=${l.id}>
         <td class="pic">${thumb(l)}</td>
-        <td><b>${l.title}</b><br />${prices(l)}</td>
+        <td><b>${l.title}</b><br />${owner(l)}${prices(l)}</td>
         <td>${formatVnTime(l.startsAt!)}${Date.parse(l.startsAt!) <= serverNow() ? html`<br /><small class="muted">chờ món trước</small>` : ""}</td>
         <td class="act">
           <button disabled=${busy} onClick=${() => startNow(l)}>Bắt đầu ngay</button>
@@ -318,7 +377,7 @@ export function AuctionsTab(p: { imageBase: string }) {
     ${!drafts.length ? html`<p class="muted">Không có món nháp.</p>` : html`<table class="stack"><tbody>
       ${drafts.map((l, i) => html`<tr key=${l.id}>
         <td class="pic">${thumb(l)}</td>
-        <td><b>${l.title}</b><br />${prices(l)}</td>
+        <td><b>${l.title}</b><br />${owner(l)}${prices(l)}</td>
         <td class="act">
           <button disabled=${busy || i === 0} aria-label="Lên" onClick=${() => reorder(drafts, i, -1)}>↑</button>
           <button disabled=${busy || i === drafts.length - 1} aria-label="Xuống" onClick=${() => reorder(drafts, i, 1)}>↓</button>
@@ -337,12 +396,12 @@ export function AuctionsTab(p: { imageBase: string }) {
     ${!shownDone.length ? html`<p class="muted">Chưa có kết quả.</p>` : html`<table class="stack"><tbody>
       ${shownDone.map((l) => html`<tr key=${l.id} class=${l.payStatus === "claimed" ? "claimed" : ""}>
         <td class="pic">${thumb(l)}</td>
-        <td><b>${l.title}</b><br /><small class="muted">${l.endedAt ? formatVnTime(l.endedAt) : ""}
+        <td><b>${l.title}</b><br />${owner(l)}<small class="muted">${l.endedAt ? formatVnTime(l.endedAt) : ""}
           ${l.status === "cancelled" ? ` · Đã hủy${l.cancelReason ? ": " + l.cancelReason : ""}` : l.result ? ` · ${LOT_RESULT_LABEL[l.result]}` : ""}
           ${l.result === "void" && l.voidReason ? `: ${l.voidReason}` : ""}
           ${l.result === "sold" && l.voidCount > 0 ? ` · người giá cao kế tiếp (đã hủy ${l.voidCount} người thắng trước)` : ""}</small>
           ${open === l.id && html`<${Bids} lotId=${l.id} />`}</td>
-        <td>${l.winner ? html`<b>${formatVnd(l.finalPrice!)}</b> · ${l.payCode}<br />${l.winner.name}<br /><small class="muted">${l.winnerEmail}</small>` : html`<span class="muted">—</span>`}</td>
+        <td>${l.winner ? html`<b>${formatVnd(l.finalPrice!)}</b> · ${l.payCode}<br />${l.winner.name}<br /><small class="muted">${l.winnerEmail}</small>${ownerPay(l)}` : html`<span class="muted">—</span>`}</td>
         <td class="act">
           ${l.winner && html`<select aria-label="Thanh toán" value=${l.payStatus} disabled=${busy}
             onChange=${(e: Event) => { void setPay(l, val(e) as PayStatus); }}>
@@ -356,6 +415,17 @@ export function AuctionsTab(p: { imageBase: string }) {
           <button class="danger" disabled=${busy} onClick=${() => remove(l)}>Xóa</button>
         </td></tr>`)}
     </tbody></table>`}
+    <div class="bar" style=${{ marginTop: "16px" }}>
+      <h3 style=${{ margin: 0 }}>Món bị từ chối (${rejected.length})</h3>
+      <span class="grow"></span>
+      <label class="check"><input type="checkbox" checked=${showRejected} onChange=${(e: Event) => setShowRejected((e.currentTarget as HTMLInputElement).checked)} /> Hiện món bị từ chối</label>
+    </div>
+    ${showRejected && (!rejected.length ? html`<p class="muted">Không có món bị từ chối.</p>` : html`<table class="stack"><tbody>
+      ${rejected.map((l) => html`<tr key=${l.id}>
+        <td class="pic">${thumb(l)}</td>
+        <td><b>${l.title}</b><br />${owner(l)}<small class="muted">Lý do: ${l.rejectReason ?? "—"}</small></td>
+        <td class="act"><button class="danger" disabled=${busy} onClick=${() => remove(l)}>Xóa</button></td></tr>`)}
+    </tbody></table>`)}
     <p class="muted"><small>${LOT_STATUS_LABEL.scheduled}: tự mở đúng giờ, mỗi lúc một món; món chốt xong thì màn hình sân khấu hiện người thắng
       và món tiếp theo trong vài giây trước khi món kế tiếp mở. Dòng tô vàng: người thắng báo đã chuyển khoản, chờ admin kiểm tra.
       Người thắng không thanh toán: "Hủy kết quả" (ghi lý do) rồi "Đấu lại" hoặc "Mời người giá cao thứ hai".

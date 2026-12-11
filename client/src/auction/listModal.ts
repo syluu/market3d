@@ -33,7 +33,8 @@ export function openAuctionList(tab: ListTab = "upcoming") {
   const liveBox = h("div", { class: "al-live" });
   const list = h("div", { class: "al-list", role: "tabpanel" });
   const pageLink = h("a", { class: "al-page-link", href: "/auction/", target: "_blank", rel: "noopener" }, "Mở trang đấu giá ↗");
-  m.body.append(h("div", { class: "al-tabs", role: "tablist" }, tabs.upcoming, tabs.past), liveBox, list, pageLink);
+  m.body.append(h("div", { class: "al-tabs", role: "tablist" }, tabs.upcoming, tabs.past), liveBox, list);
+  if (!location.pathname.startsWith("/auction")) m.body.append(pageLink); // trên trang /auction thì liên kết trỏ về chính nó
 
   const open = (id: number) => openLot(id, { back: () => openAuctionList(tab) });
   const thumb = (l: LotPublic) => l.images[0]

@@ -64,7 +64,8 @@ const Row = (p: { lot: LotPublic; imageBase: string; sub: string; subTitle?: str
 function WonList() {
   const box = useRef<HTMLDivElement>(null);
   const list = wonLots();
-  useEffect(() => { box.current?.replaceChildren(...wonRows(list)); });
+  // wonRows không phụ thuộc thời gian: chỉ dựng lại khi danh sách đổi (App dựng lại mỗi giây).
+  useEffect(() => { box.current?.replaceChildren(...wonRows(list)); }, [list]);
   return html`<div ref=${box}></div>`;
 }
 

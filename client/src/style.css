@@ -533,6 +533,7 @@ body.customizing .qb { display: none; }
 .al-tabs button { flex: 1; }
 .al-tabs button.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .al-live:not(:empty) { margin-bottom: 8px; }
+.al-page-link { display: inline-block; margin-top: 10px; color: var(--accent); font-size: 13px; }
 .al-list { display: flex; flex-direction: column; gap: 6px; }
 .modal-body .al-row { display: flex; gap: 10px; align-items: center; width: 100%; padding: 8px; border-radius: 12px; background: rgba(255, 255, 255, 0.04); text-align: left; }
 .modal-body .al-row:hover { border-color: var(--accent); }

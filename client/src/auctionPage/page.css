@@ -1,7 +1,7 @@
 @import "../style.css"; /* popup (openModal), nút, thẻ popup món / danh sách / thanh toán */
 
 /* Trang cuộn được, nền sáng (style.css khóa cuộn và dựng canvas toàn màn hình cho chợ 3D). */
-html:has(body.auction-page), body.auction-page { height: auto; min-height: 100%; overflow: auto; }
+html:has(body.auction-page), body.auction-page { height: auto; min-height: 100%; overflow: auto; background: #f2f5f8; }
 body.auction-page { background: #f2f5f8; color: #1d2430; }
 
 .ap-wrap { max-width: 860px; margin: 0 auto; padding: 16px 14px 48px; display: flex; flex-direction: column; gap: 22px; }
@@ -43,8 +43,6 @@ body.auction-page { background: #f2f5f8; color: #1d2430; }
 .ap-wrap .won-name small { color: #6b7686; }
 .ap-wrap .won-row button { border: 1px solid #c5cedb; background: #fff; color: #1d2430; }
 .ap-wrap .won-row button.primary { background: #3aa0ff; border-color: #3aa0ff; color: #fff; font-weight: 600; }
-
-.al-page-link { display: inline-block; margin-top: 10px; color: var(--accent); font-size: 13px; }
 
 @media (max-width: 560px) {
   .ap-card { flex-direction: column; }

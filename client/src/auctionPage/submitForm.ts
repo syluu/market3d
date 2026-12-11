@@ -21,6 +21,8 @@ const NOTE = "ℹ Người thắng chuyển khoản cho chủ chợ. Chủ chợ
 /** Form đăng ký món (tạo mới khi `lot` = null, ngược lại sửa món đang chờ duyệt). onDenied: server trả 403 (không đủ quyền đăng ký). */
 export function SubmitForm(p: {
   lot: MySubmission | null; imageBase: string; onDone: () => void; onCancel: () => void; onDenied: (msg: string) => void;
+  /** 409: món không còn chờ duyệt (đã được duyệt / từ chối) hoặc quá giới hạn — đóng form, tải lại danh sách, hiện lý do. */
+  onStale: (msg: string) => void;
 }) {
   const [d, setD] = useState(() => toDraft(p.lot));
   const [busy, setBusy] = useState(false);
@@ -32,6 +34,7 @@ export function SubmitForm(p: {
     const input = e.currentTarget as HTMLInputElement;
     const files = Array.from(input.files ?? []).slice(0, LOT_IMAGES_MAX - d.images.length);
     input.value = "";
+    setErr("");
     for (const f of files) {
       setUpload(0);
       try {
@@ -69,6 +72,7 @@ export function SubmitForm(p: {
       return;
     } catch (er) {
       if (er instanceof ApiError && er.status === 403) p.onDenied(er.message);
+      else if (er instanceof ApiError && er.status === 409 && p.lot) p.onStale(er.message);
       else setErr(errMsg(er));
     }
     setBusy(false);
@@ -89,7 +93,7 @@ export function SubmitForm(p: {
           </figure>`)}
           ${upload !== null && html`<figure class="ap-thumb job"><progress max="100" value=${upload}></progress><small>${upload}%</small></figure>`}
         </div>
-        ${d.images.length < LOT_IMAGES_MAX && upload === null && html`<label class="ap-pick">+ Thêm ảnh
+        ${d.images.length < LOT_IMAGES_MAX && upload === null && !busy && html`<label class="ap-pick">+ Thêm ảnh
           <input type="file" accept="image/*" multiple hidden onChange=${pick} /></label>`}
       </div>
       <label class="ap-field">Tên món <input required maxLength=${LOT_TITLE_MAX} value=${d.title} onInput=${(e: Event) => set({ title: val(e) })} /></label>

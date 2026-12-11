@@ -11,10 +11,11 @@ import type { MySubmission } from "../../../shared/auction.ts";
  * (không tải lại theo từng lượt trả giá). onDenied: server trả 403 (không đủ quyền đăng ký).
  */
 export function MySubmissions(p: {
-  imageBase: string; rev: number; onEdit: (m: MySubmission) => void; onChanged: () => void; onDenied: (msg: string) => void;
+  imageBase: string; rev: number; notice: string; onEdit: (m: MySubmission) => void; onChanged: () => void; onDenied: (msg: string) => void;
 }) {
   const [lots, setLots] = useState<MySubmission[] | null>(null);
   const [err, setErr] = useState("");
+  const [actErr, setActErr] = useState("");
   const [confirming, setConfirming] = useState<number | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const seq = useRef(0);
@@ -36,20 +37,22 @@ export function MySubmissions(p: {
   useEffect(() => onAuctionEvent((e) => { if (e.type !== "bid") load(); }), []);
 
   const remove = async (m: MySubmission) => {
-    setBusyId(m.id); setErr("");
+    setBusyId(m.id); setActErr("");
     try {
       await api(`/api/auctions/submissions/${m.id}`, { method: "DELETE" });
       setConfirming(null);
       p.onChanged();
     } catch (e) {
       if (e instanceof ApiError && e.status === 403) p.onDenied(e.message);
-      else { setErr(errMsg(e)); if (e instanceof ApiError && e.status === 409) { setConfirming(null); p.onChanged(); } }
+      else { setActErr(errMsg(e)); if (e instanceof ApiError && e.status === 409) { setConfirming(null); p.onChanged(); } }
     }
     setBusyId(null);
   };
 
-  if (!lots) return err ? html`<p class="ap-err">${err}</p>` : null;
-  if (!lots.length) return err ? html`<p class="ap-err">${err}</p>` : html`<p class="ap-empty">Bạn chưa đăng ký món nào.</p>`;
+  const msg = p.notice || actErr || err;
+  const note = msg ? html`<p class="ap-err" role="alert">${msg}</p>` : null;
+  if (!lots) return note;
+  if (!lots.length) return html`${note}${msg ? null : html`<p class="ap-empty">Bạn chưa đăng ký món nào.</p>`}`;
   const now = serverNow();
   return html`<div class="ap-mine">
     ${lots.map((m) => html`<article key=${m.id} class="ap-card ap-sub">
@@ -69,6 +72,6 @@ export function MySubmissions(p: {
         </div>` : null}
       </div>
     </article>`)}
-    ${err && html`<p class="ap-err" role="alert">${err}</p>`}
+    ${note}
   </div>`;
 }

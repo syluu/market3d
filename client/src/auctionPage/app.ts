@@ -76,19 +76,22 @@ function Submissions(p: { imageBase: string }) {
   const [form, setForm] = useState<MySubmission | "new" | null>(null);
   const [rev, setRev] = useState(0);
   const [denied, setDenied] = useState("");
+  const [notice, setNotice] = useState("");
   const deny = (msg: string) => { setDenied(msg); setForm(null); };
-  const changed = () => { setForm(null); setRev((n) => n + 1); };
+  const changed = () => { setForm(null); setNotice(""); setRev((n) => n + 1); };
+  const stale = (msg: string) => { setForm(null); setNotice(msg); setRev((n) => n + 1); };
+  const open = (f: MySubmission | "new") => { setNotice(""); setForm(f); };
   return html`
     <section id="ap-submit">
       <h2>Đăng ký món</h2>
       ${denied ? html`<p class="ap-err" role="alert">${denied}</p>`
         : form ? html`<${SubmitForm} key=${form === "new" ? "new" : form.id} lot=${form === "new" ? null : form} imageBase=${p.imageBase}
-            onDone=${changed} onCancel=${() => setForm(null)} onDenied=${deny} />`
-        : html`<button class="ap-ghost" onClick=${() => setForm("new")}>+ Đăng ký món</button>`}
+            onDone=${changed} onCancel=${() => setForm(null)} onDenied=${deny} onStale=${stale} />`
+        : html`<button class="ap-ghost" onClick=${() => open("new")}>+ Đăng ký món</button>`}
     </section>
     <section id="ap-mine">
       <h2>Món tôi đăng ký</h2>
-      <${MySubmissions} imageBase=${p.imageBase} rev=${rev} onEdit=${setForm} onChanged=${changed} onDenied=${deny} />
+      <${MySubmissions} imageBase=${p.imageBase} rev=${rev} notice=${notice} onEdit=${open} onChanged=${changed} onDenied=${deny} />
     </section>`;
 }
 

@@ -18,6 +18,8 @@ describe("submissionStatus", () => {
     expect(submissionStatus(sub({ status: "draft" }), now)).toBe("Đã duyệt, chờ lên lịch"));
   it("đã lên lịch", () =>
     expect(submissionStatus(sub({ status: "scheduled", startsAt: "2026-12-11T13:05:00.000Z" }), now)).toMatch(/^Đấu lúc \S+/));
+  it("đã lên lịch nhưng quá giờ bắt đầu", () =>
+    expect(submissionStatus(sub({ status: "scheduled", startsAt: "2026-12-11T02:00:00.000Z" }), now)).toBe("Sắp đấu"));
   it("đang đấu", () => expect(submissionStatus(sub({ status: "live" }), now)).toBe("Đang đấu"));
   it("đã bán, chưa trả chủ món", () =>
     expect(submissionStatus(sub(sold), now)).toBe("Đã bán 1.250.000 đ — bạn nhận 500.000 đ, quyên góp 750.000 đ"));

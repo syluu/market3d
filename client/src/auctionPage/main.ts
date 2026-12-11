@@ -6,7 +6,7 @@ import { getConfig, getMe } from "../api.ts";
 import { configureUploads } from "../ui/upload.ts";
 import { initAuth, onAuthChange, signIn } from "../auth.ts";
 import { configureAuctionUi } from "../auction/lotModal.ts";
-import { applyAuctionMessage, loadAuction, loadWon, onAuctionEvent } from "../auction/store.ts";
+import { applyAuctionMessage, emitAuctionEvent, loadAuction, loadWon, onAuctionEvent } from "../auction/store.ts";
 import { openWinModal } from "../auction/payment.ts";
 import "./page.css";
 
@@ -32,7 +32,7 @@ async function start() {
   });
 
   await Promise.all([loadAuction(), loadWon(!!me)]);
-  connectAuctionStream({ onMessage: applyAuctionMessage, onResync: () => { void loadAuction(); }, fetchState: loadAuction });
+  connectAuctionStream({ onMessage: applyAuctionMessage, onResync: () => { void loadAuction(); }, fetchState: loadAuction, onEvent: emitAuctionEvent });
   render(html`<${App} imageBase=${cfg.imageBaseUrl} meId=${meId} />`, document.getElementById("root")!);
 }
 

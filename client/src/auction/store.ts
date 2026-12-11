@@ -48,11 +48,17 @@ export function acceptSeq(seq: number | undefined, fromRoom: boolean): boolean {
 }
 
 /** Tải trạng thái (vào chợ, vào lại phòng). Lỗi → giữ trạng thái cũ. */
-export async function loadAuction(): Promise<void> {
+export async function loadAuction(): Promise<AuctionPublic> {
   try {
     const s = await api<AuctionPublic>("/api/auctions", { auth: false });
     if (acceptSeq(s.seq, false)) set(s);
   } catch { /* server cũ / không có đấu giá */ }
+  return state;
+}
+
+/** Phát tin cho người nghe sự kiện mà không qua room (trang /auction khi phải poll: tự nhận ra thay đổi). */
+export function emitAuctionEvent(e: AuctionEvent, s: AuctionPublic) {
+  for (const fn of eventListeners) fn(e, s);
 }
 
 /** Tải danh sách đầy đủ (mọi món sắp đấu + món đã xong gần nhất). Lỗi → ném ra cho popup báo. */

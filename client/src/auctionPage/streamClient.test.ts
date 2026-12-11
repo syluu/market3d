@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectAuctionStream } from "./streamClient.ts";
-import { EMPTY_AUCTION, type AuctionMessage } from "../../../shared/auction.ts";
+import { EMPTY_AUCTION, type AuctionMessage, type AuctionPublic } from "../../../shared/auction.ts";
 
 class FakeES {
   static last: FakeES;
@@ -64,6 +64,62 @@ describe("connectAuctionStream", () => {
     expect(c.mode()).toBe("poll");
     await vi.advanceTimersByTimeAsync(1000);
     expect(fetchState).toHaveBeenCalledTimes(1);
+    c.close();
+  });
+
+  it("CLOSED sau khi đã mở được (vd. 502 khi deploy) → chuyển sang poll", () => {
+    const c = connectAuctionStream({ onMessage: () => {}, onResync: () => {}, EventSourceImpl: ES, fetchState: async () => {} });
+    const es = FakeES.last;
+    es.open();
+    es.readyState = 2; es.onerror?.();
+    expect(c.mode()).toBe("poll");
+    c.close();
+  });
+
+  it("đang poll: thử mở lại SSE sau retryMs; mở được thì ngừng poll và onResync", async () => {
+    const fetchState = vi.fn(async () => {});
+    const onResync = vi.fn();
+    const c = connectAuctionStream({ onMessage: () => {}, onResync, EventSourceImpl: ES, fetchState, pollMs: 3000, retryMs: 30_000 });
+    const first = FakeES.last;
+    first.open(); first.readyState = 2; first.onerror?.();
+    expect(c.mode()).toBe("poll");
+    await vi.advanceTimersByTimeAsync(30_000);
+    const probe = FakeES.last;
+    expect(probe).not.toBe(first);
+    probe.onerror?.(); // lần thử đầu vẫn lỗi → vẫn poll
+    expect(c.mode()).toBe("poll");
+    expect(probe.closed).toBe(true);
+    await vi.advanceTimersByTimeAsync(30_000);
+    const probe2 = FakeES.last;
+    expect(probe2).not.toBe(probe);
+    probe2.open();
+    expect(c.mode()).toBe("sse");
+    expect(onResync).toHaveBeenCalledTimes(1);
+    const n = fetchState.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(fetchState).toHaveBeenCalledTimes(n);
+    c.close();
+  });
+
+  it("poll: seq đổi → tin giả update; món đang đấu chuyển sang lastResult → tin giả end", async () => {
+    const lot = (id: number, status: string) => ({ id, status }) as unknown as AuctionPublic["live"];
+    const s1 = { ...EMPTY_AUCTION, seq: 1, live: lot(7, "live") } as AuctionPublic;
+    const s2 = { ...s1, seq: 2 } as AuctionPublic;
+    const s3 = { ...EMPTY_AUCTION, seq: 3, live: null, lastResult: lot(7, "ended") } as AuctionPublic;
+    const seq = [s1, s1, s2, s3];
+    const onEvent = vi.fn();
+    const c = connectAuctionStream({
+      onMessage: () => {}, onResync: () => {}, EventSourceImpl: null, pollMs: 1000, onEvent,
+      fetchState: async () => seq.shift() ?? s3,
+    });
+    await vi.advanceTimersByTimeAsync(1000); // s1: chưa có bản trước
+    await vi.advanceTimersByTimeAsync(1000); // s1 lặp: không đổi
+    expect(onEvent).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(onEvent).toHaveBeenLastCalledWith({ type: "update" }, s2);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(onEvent).toHaveBeenLastCalledWith({ type: "end", lotId: 7 }, s3);
+    expect(onEvent).toHaveBeenCalledTimes(2);
     c.close();
   });
 });

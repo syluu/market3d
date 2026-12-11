@@ -153,7 +153,7 @@ const server = defineServer({
       });
       const seller = sellerApiRoutes(app, { auth, sql, catalog, images });
       orderApiRoutes(app, { auth, sql, seller, onOrder: purchased, onNotice: orderNotice, onPaymentChanged: () => catalog.reload() });
-      auctionApiRoutes(app, { auth, sql, hub: auctionHub! });
+      auctionApiRoutes(app, { auth, sql, hub: auctionHub!, images });
       donationApiRoutes(app, { auth, sql, onChanged: donationsChanged });
       rentRoutes(app, { auth, sql, catalog });
       tarotApiRoutes(app, { auth, sql, apiKey: env.openRouterKey });

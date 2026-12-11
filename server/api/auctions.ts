@@ -18,8 +18,10 @@ import {
 import { lotNotice, sendNotice, type NoticeFn } from "../auctions/notify.ts";
 import { setAudit } from "../admin/audit.ts";
 import { parseLotInput, payCode, type AdminLot, type AuctionCatalog, type LotInput, type LotPublic } from "../../shared/auction.ts";
+import { createSubmission, deleteSubmission, listMine, updateSubmission } from "../auctions/submissions.ts";
+import { parseSubmissionInput, type SubmissionInput } from "../../shared/auction.ts";
 import { confirmAuctionUpload, createAuctionUpload } from "../auctions/images.ts";
-import { lotClaimedText, notifyChat, publicOrigin, type FetchFn } from "../notify/chat.ts";
+import { lotClaimedText, lotSubmittedText, notifyChat, publicOrigin, type FetchFn } from "../notify/chat.ts";
 
 export interface AuctionDeps {
   auth: Auth;
@@ -30,7 +32,11 @@ export interface AuctionDeps {
    * Test truyền giới hạn riêng. Mặc định: 20 lượt trả / 10 giây mỗi người; route công khai GET /api/auctions/catalog và
    * GET /api/auctions/:id mỗi route 600 lần / phút mỗi IP (rộng tay: cả văn phòng có thể chung một IP; DB đã có cache nên chỉ chặn gọi dồn bất thường).
    */
-  limits?: { bids?: RateLimiter; catalog?: RateLimiter; lot?: RateLimiter };
+  limits?: { bids?: RateLimiter; catalog?: RateLimiter; lot?: RateLimiter; submit?: RateLimiter; uploads?: RateLimiter };
+  /** Storage cho ảnh món người dùng đăng ký. Không có → /api/auctions/uploads trả 503. */
+  images?: ImageStore | null;
+  /** Test thay danh sách domain email được đăng ký món / trả giá. Mặc định: env BID_EMAIL_DOMAINS. */
+  bidDomains?: ReadonlySet<string>;
   /** Số proxy phía trước để lấy IP thật cho giới hạn theo IP (rateLimit.ts clientIp). Mặc định env TRUST_PROXY_HOPS. */
   proxyHops?: number;
   /** Memo dữ liệu công khai (danh sách đầy đủ, chi tiết món), ms. Mặc định PUBLIC_MEMO_MS; hub báo đổi thì bỏ ngay. */
@@ -86,6 +92,12 @@ const idOf = (req: Request) => parseId(String(req.params.id));
 
 function lotInput(body: unknown, mode: "create" | "update"): Partial<LotInput> {
   const r = parseLotInput(body, mode);
+  if (!r.ok) throw new ValidationError(r.error);
+  return r.value;
+}
+
+function submissionInput(body: unknown, mode: "create" | "update"): Partial<SubmissionInput> {
+  const r = parseSubmissionInput(body, mode);
   if (!r.ok) throw new ValidationError(r.error);
   return r.value;
 }
@@ -151,6 +163,45 @@ export function auctionApiRoutes(app: Application, d: AuctionDeps) {
         winner: r.winner_name ?? "", email: r.winner_email ?? "",
       }, origin, settings.gateTitle), d.fetch);
     }));
+  }));
+
+  // Món người dùng đăng ký: đăng nhập và đúng domain như trả giá. Đăng ký trước /:id để "mine" không bị hiểu là id.
+  const submitJson = [d.auth.required, express.json({ limit: "16kb" })];
+  const submitLimit = rateLimit(d.limits?.submit ?? new RateLimiter(10));
+  const uploadLimit = rateLimit(d.limits?.uploads ?? new RateLimiter(20));
+  const mayBid = (req: Request, res: Response, next: NextFunction) => {
+    if (!canBid(userOf(req).email, d.bidDomains)) { res.status(403).json({ error: bidDeniedMessage(d.bidDomains) }); return; }
+    next();
+  };
+  const needImages = (_req: Request, res: Response, next: NextFunction) => {
+    if (!d.images) { res.status(503).json({ error: "Server chưa bật upload ảnh (thiếu SUPABASE_SERVICE_ROLE_KEY)" }); return; }
+    next();
+  };
+  app.get("/api/auctions/mine", d.auth.required, handle(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ lots: await listMine(d.sql, userOf(req).id) });
+  }));
+  app.post("/api/auctions/submissions", ...submitJson, mayBid, submitLimit, handle(async (req, res) => {
+    const user = userOf(req);
+    const lot = await createSubmission(d.sql, user.id, submissionInput(req.body, "create") as SubmissionInput, now());
+    const settings = await loadSettings(d.sql);
+    notifyChat(settings.auctionWebhook, lotSubmittedText({
+      id: lot.id, title: lot.title, startPrice: lot.startPrice, name: user.displayName, email: user.email,
+    }, publicOrigin(req), settings.gateTitle), d.fetch);
+    res.status(201).json(lot);
+  }));
+  app.patch("/api/auctions/submissions/:id", ...submitJson, mayBid, submitLimit, handle(async (req, res) => {
+    res.json(await updateSubmission(d.sql, userOf(req).id, idOf(req), submissionInput(req.body, "update"), now()));
+  }));
+  app.delete("/api/auctions/submissions/:id", d.auth.required, mayBid, handle(async (req, res) => {
+    await deleteSubmission(d.sql, userOf(req).id, idOf(req));
+    res.status(204).end();
+  }));
+  app.post("/api/auctions/uploads", ...authed, mayBid, needImages, uploadLimit, handle(async (_req, res) => {
+    res.status(201).json(await createAuctionUpload(d.images!));
+  }));
+  app.post("/api/auctions/uploads/confirm", ...authed, mayBid, needImages, handle(async (req, res) => {
+    res.json(await confirmAuctionUpload(d.images!, req.body));
   }));
 
   // Đăng ký sau /won để "won" không bị hiểu là :id.

@@ -111,6 +111,17 @@ export async function uploadAuctionImage(file: File, onProgress: (f: number) => 
   return r.path;
 }
 
+/** Ảnh món người dùng đăng ký: như uploadAuctionImage nhưng vé ở /api/auctions/uploads (người đăng nhập, không cần admin). */
+export async function uploadSubmissionImage(file: File, onProgress: (f: number) => void): Promise<string> {
+  onProgress(0);
+  const img = await resizeImage(file);
+  const t = await api<UploadTicket>("/api/auctions/uploads", { method: "POST", body: "{}" });
+  await putPair(t, img, onProgress);
+  const r = await api<{ path: string }>("/api/auctions/uploads/confirm", { method: "POST", body: JSON.stringify({ path: t.path }) });
+  onProgress(1);
+  return r.path;
+}
+
 /** Độ dài bài (giây) đọc bằng <audio> từ file trên máy; không đọc được trong 8 s thì undefined (không bắt buộc). */
 function audioDuration(file: File): Promise<number | undefined> {
   return new Promise((resolve) => {

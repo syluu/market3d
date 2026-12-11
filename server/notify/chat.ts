@@ -105,6 +105,17 @@ export function lotClaimedText(l: LotClaim, origin: string, market: string): str
   ].join("\n");
 }
 
+export interface LotSubmission { id: number; title: string; startPrice: number; name: string; email: string }
+
+export function lotSubmittedText(l: LotSubmission, origin: string, market: string): string {
+  return [
+    `🎁 ${head(market)} · *Có món đấu giá mới chờ duyệt (DG${l.id})*`,
+    `Món: ${plain(l.title)} — giá khởi điểm *${formatVnd(l.startPrice)}*`,
+    `Người đăng ký: *${plain(l.name) || l.email}* (${plain(l.email)})`,
+    `Xem và duyệt ở tab Đấu giá: ${chatLink(origin, "/admin/", "Quản trị chợ")}`,
+  ].join("\n");
+}
+
 /** mention = ID Google của người bấm "Gửi thử" → tag chính họ để thấy tag có hoạt động. */
 export function testText(where: string, market: string, mention?: string | null): string {
   const t = `✅ ${head(market)}: webhook cho ${plain(where)} hoạt động. Khi người mua báo đã chuyển khoản, tin sẽ gửi vào đây.`;

@@ -3,7 +3,7 @@ import express from "express";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { adminApiRoutes } from "./admin.ts";
-import { auctionApiRoutes } from "./auctions.ts";
+import { auctionApiRoutes, type AuctionDeps } from "./auctions.ts";
 import { apiFallbacks } from "./public.ts";
 import { Auth } from "../auth.ts";
 import { CatalogStore, loadCatalog } from "../catalog.ts";
@@ -24,6 +24,7 @@ const BINH = "00000000-0000-0000-0000-00000000a0d3";
 type Who = "admin" | "an" | "binh" | "none";
 const PAY = { bank: "970436", account: "0011001234567", name: "Công ty A" };
 
+let apiDeps: AuctionDeps;
 let db: TestDb, catalog: CatalogStore, hub: AuctionHub, store: MemoryImageStore, server: Server, base = "";
 let t = Date.parse("2026-12-01T13:00:00Z");
 const msgs: AuctionMessage[] = [];
@@ -56,7 +57,7 @@ beforeAll(async () => {
     auth, sql: db.sql, catalog, images: store, auctionHub: hub, stats: async () => ({ online: 0, visibleAvg: 0 }),
     limits: { auctionUploads: new RateLimiter(2) }, fetch: fakeFetch, now,
   });
-  auctionApiRoutes(app, { auth, sql: db.sql, hub, now, limits: { bids: new RateLimiter(5, 10_000) }, fetch: fakeFetch });
+  auctionApiRoutes(app, apiDeps = { auth, sql: db.sql, hub, now, limits: { bids: new RateLimiter(5, 10_000) }, fetch: fakeFetch });
   apiFallbacks(app);
   server = app.listen(0);
   await new Promise((r) => server.once("listening", r));
@@ -158,7 +159,7 @@ describe("thắng → giỏ → báo chuyển khoản → admin xác nhận", ()
     // Chốt có người thắng → một tin "đã chốt" cho admin.
     await vi.waitFor(() => expect(chat.sent).toHaveLength(1));
     expect(chat.sent[0].text).toContain("đã chốt");
-    expect(chat.sent[0].text).toContain("an@x.vn");
+    expect(chat.sent[0].text).toContain("*an*");
     await call("an", "POST", `/api/auctions/${id}/claim`);
     await call("an", "POST", `/api/auctions/${id}/claim`); // bấm lại: không gửi lần nữa
     await vi.waitFor(() => expect(chat.sent).toHaveLength(2));
@@ -265,5 +266,58 @@ describe("admin", () => {
     expect(lot.body.images).toEqual([path]);
     await call("admin", "POST", "/api/admin/auctions/uploads");
     expect((await call("admin", "POST", "/api/admin/auctions/uploads")).status).toBe(429);
+  });
+});
+
+describe("đăng ký món của người dùng", () => {
+  const SUB = { title: "Tai nghe cũ", description: "Còn tốt", images: ["auction/11111111-1111-4111-8111-111111111111.webp"], startPrice: 150_000, payout: PAY };
+  const PAY_NORM = { ...PAY, name: "CONG TY A" }; // parsePaymentInfo viết hoa, bỏ dấu tên chủ tài khoản
+
+  it("khách → 401; email ngoài domain → 403", async () => {
+    expect((await call("none", "POST", "/api/auctions/submissions", SUB)).status).toBe(401);
+    expect((await call("none", "GET", "/api/auctions/mine")).status).toBe(401);
+    apiDeps.bidDomains = new Set(["smartosc.com"]);
+    try {
+      const r = await json(await call("an", "POST", "/api/auctions/submissions", SUB));
+      expect(r.status).toBe(403);
+      expect(r.body.error).toContain("smartosc.com");
+      expect((await call("an", "POST", "/api/auctions/uploads", {})).status).toBe(403);
+    } finally { apiDeps.bidDomains = undefined; }
+  });
+
+  it("gửi món → trong 'món của tôi' kèm payout, không lộ ra công khai, có một tin Google Chat", async () => {
+    await call("admin", "PUT", "/api/admin/settings", { auctionWebhook: HOOK });
+    const r = await json(await call("an", "POST", "/api/auctions/submissions", SUB));
+    expect(r.status).toBe(201);
+    expect(r.body).toMatchObject({ status: "pending", payout: PAY_NORM, startPrice: 150_000 });
+    const mine = await json(await call("an", "GET", "/api/auctions/mine"));
+    expect(mine.body.lots).toHaveLength(1);
+    expect(mine.body.lots[0]).toMatchObject({ id: r.body.id, payout: PAY_NORM });
+    expect((await json(await call("binh", "GET", "/api/auctions/mine"))).body.lots).toEqual([]);
+    expect((await call("none", "GET", `/api/auctions/${r.body.id}`)).status).toBe(404);
+    expect(JSON.stringify((await json(await call("none", "GET", "/api/auctions/catalog"))).body)).not.toContain("Tai nghe cũ");
+    await vi.waitFor(() => expect(chat.sent).toHaveLength(1));
+    expect(chat.sent[0].text).toContain("Tai nghe cũ");
+    expect(chat.sent[0].text).toContain("*an*");
+    await call("admin", "PUT", "/api/admin/settings", { auctionWebhook: null });
+  });
+
+  it("sửa / rút món; sai dữ liệu → 400; người khác → 404; đã duyệt → 409", async () => {
+    const r = await json(await call("an", "POST", "/api/auctions/submissions", SUB));
+    const id = r.body.id as number;
+    expect((await call("an", "POST", "/api/auctions/submissions", { ...SUB, images: [] })).status).toBe(400);
+    expect((await json(await call("an", "PATCH", `/api/auctions/submissions/${id}`, { title: "Tên mới" }))).body.title).toBe("Tên mới");
+    expect((await call("binh", "PATCH", `/api/auctions/submissions/${id}`, { title: "x" })).status).toBe(404);
+    expect((await call("binh", "DELETE", `/api/auctions/submissions/${id}`)).status).toBe(404);
+    await db.sql`update auction_lots set status = 'draft' where id = ${id}`;
+    expect((await call("an", "PATCH", `/api/auctions/submissions/${id}`, { title: "y" })).status).toBe(409);
+    await db.sql`update auction_lots set status = 'pending' where id = ${id}`;
+    expect((await call("an", "DELETE", `/api/auctions/submissions/${id}`)).status).toBe(204);
+    expect((await json(await call("an", "GET", "/api/auctions/mine"))).body.lots).toEqual([]);
+  });
+
+  it("vé ảnh: không có kho ảnh → 503", async () => {
+    expect((await call("an", "POST", "/api/auctions/uploads", {})).status).toBe(503);
+    expect((await call("an", "POST", "/api/auctions/uploads/confirm", { path: "x" })).status).toBe(503);
   });
 });

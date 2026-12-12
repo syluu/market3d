@@ -76,7 +76,7 @@ describe("connectAuctionStream", () => {
     c.close();
   });
 
-  it("đang poll: thử mở lại SSE sau retryMs; mở được thì ngừng poll và onResync", async () => {
+  it("đang poll: thử mở lại SSE sau retryMs; có tin đầu thì ngừng poll và onResync", async () => {
     const fetchState = vi.fn(async () => {});
     const onResync = vi.fn();
     const c = connectAuctionStream({ onMessage: () => {}, onResync, EventSourceImpl: ES, fetchState, pollMs: 3000, retryMs: 30_000 });
@@ -93,6 +93,8 @@ describe("connectAuctionStream", () => {
     const probe2 = FakeES.last;
     expect(probe2).not.toBe(probe);
     probe2.open();
+    expect(c.mode()).toBe("poll"); // mở được chưa đủ: đợi tin đầu
+    probe2.send({ state: EMPTY_AUCTION, seq: 1 });
     expect(c.mode()).toBe("sse");
     expect(onResync).toHaveBeenCalledTimes(1);
     const n = fetchState.mock.calls.length;
@@ -120,6 +122,46 @@ describe("connectAuctionStream", () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(onEvent).toHaveBeenLastCalledWith({ type: "end", lotId: 7 }, s3);
     expect(onEvent).toHaveBeenCalledTimes(2);
+    c.close();
+  });
+
+  it("mở được nhưng không có tin đầu sau firstMs (proxy đệm luồng) → đóng, chuyển sang poll", async () => {
+    const fetchState = vi.fn(async () => {});
+    const c = connectAuctionStream({ onMessage: () => {}, onResync: () => {}, EventSourceImpl: ES, fetchState, pollMs: 3000, firstMs: 10_000 });
+    const es = FakeES.last;
+    es.open();
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(c.mode()).toBe("sse");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(c.mode()).toBe("poll");
+    expect(es.closed).toBe(true);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(fetchState).toHaveBeenCalledTimes(1);
+    c.close();
+  });
+
+  it("đang SSE: ping giữ luồng; im quá stallMs → poll; lần thử mở lại im thì đóng, vẫn poll", async () => {
+    const got: AuctionMessage[] = [];
+    const c = connectAuctionStream({
+      onMessage: (m) => got.push(m), onResync: () => {}, EventSourceImpl: ES, fetchState: async () => {},
+      firstMs: 10_000, stallMs: 40_000, retryMs: 30_000,
+    });
+    const es = FakeES.last;
+    es.open();
+    es.send({ state: EMPTY_AUCTION, seq: 1 });
+    for (let i = 0; i < 4; i++) { await vi.advanceTimersByTimeAsync(15_000); es.send({ ping: 1 }); }
+    expect(c.mode()).toBe("sse");
+    expect(got).toHaveLength(1); // ping không phải tin trạng thái
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(c.mode()).toBe("poll");
+    expect(es.closed).toBe(true);
+    await vi.advanceTimersByTimeAsync(30_000);
+    const probe = FakeES.last;
+    expect(probe).not.toBe(es);
+    probe.open();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(probe.closed).toBe(true);
+    expect(c.mode()).toBe("poll");
     c.close();
   });
 });

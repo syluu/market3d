@@ -375,7 +375,8 @@ body.customizing .yt-panel, body.customizing .yt-chip { right: auto; left: 8px; 
 
 /* ---- Modal mua hàng ---- */
 .modal-back { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.45); display: flex; align-items: center; justify-content: center; padding: 16px; }
-.modal { width: min(440px, 100%); max-height: calc(100% - 32px); display: flex; flex-direction: column; background: #1b1d22; border: 1px solid var(--panel-line); border-radius: 14px; overflow: hidden; }
+/* Chữ sáng cố định: trang nền sáng (/auction) không làm chữ popup tối theo. */
+.modal { width: min(440px, 100%); max-height: calc(100% - 32px); display: flex; flex-direction: column; background: #1b1d22; border: 1px solid var(--panel-line); border-radius: 14px; overflow: hidden; color: var(--text); }
 .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 16px 8px; }
 .modal-head h2 { margin: 0; font-size: 16px; }
 .modal-x { background: none; border: 0; color: var(--muted); font-size: 24px; line-height: 1; cursor: pointer; }

@@ -8,7 +8,7 @@ export interface AuctionStreamOptions {
   /** Mặc định 300: cả văn phòng có thể chung một IP công cộng. */
   maxPerIp?: number;
   maxTotal?: number;
-  /** Chu kỳ gửi dòng ping giữ kết nối (ms). */
+  /** Chu kỳ gửi tin ping giữ kết nối (ms). Là tin `data` (không phải dòng chú thích) để client thấy luồng còn chạy. */
   pingMs?: number;
 }
 
@@ -23,7 +23,7 @@ export class AuctionStream {
   constructor(private o: AuctionStreamOptions) {
     this.maxPerIp = o.maxPerIp ?? 300;
     this.maxTotal = o.maxTotal ?? 2000;
-    this.pingMs = o.pingMs ?? 25_000;
+    this.pingMs = o.pingMs ?? 15_000;
   }
 
   get size(): number { return this.total; }
@@ -61,6 +61,9 @@ export class AuctionStream {
         Connection: "keep-alive",
       });
       res.flushHeaders();
+      // Proxy phía trước (Cloudflare, oauth2-proxy…) có thể giữ phản hồi tới khi đủ vài KB: đẩy một dòng chú thích dài
+      // để khung đầu đi qua ngay.
+      res.write(`:${" ".repeat(2048)}\n\n`);
 
       // Đăng ký trước khi chờ state(): tin phát trong lúc đọc được giữ lại, gửi sau khung đầu nếu seq mới hơn state.
       const buffered: AuctionMessage[] = [];
@@ -74,7 +77,7 @@ export class AuctionStream {
         ready = true;
         for (const m of buffered) if (m.seq === undefined || state.seq === undefined || m.seq > state.seq) send(m);
         buffered.length = 0;
-        timer = setInterval(() => { if (!closed) res.write(": ping\n\n"); }, this.pingMs);
+        timer = setInterval(() => { if (!closed) res.write(`data: {"ping":1}\n\n`); }, this.pingMs);
       }).catch((e) => {
         console.warn("[auction] SSE: không đọc được trạng thái, đóng kết nối:", (e as Error).message);
         close();

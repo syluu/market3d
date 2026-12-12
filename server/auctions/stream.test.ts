@@ -38,19 +38,21 @@ async function readUntil(reader: ReadableStreamDefaultReader<Uint8Array>, re: Re
 const until = async (f: () => boolean) => { for (let i = 0; i < 100 && !f(); i++) await new Promise((r) => setTimeout(r, 10)); };
 
 describe("AuctionStream", () => {
-  it("gửi state ngay, chuyển tin, ping; đóng thì hủy đăng ký", async () => {
+  it("đệm đầu, gửi state ngay, chuyển tin, ping (dạng data); đóng thì hủy đăng ký", async () => {
     const { url, stream, listeners } = await setup();
     const ac = new AbortController();
     const res = await fetch(url, { signal: ac.signal });
     expect(res.headers.get("content-type")).toBe("text/event-stream; charset=utf-8");
     expect(res.headers.get("x-accel-buffering")).toBe("no");
     const reader = res.body!.getReader();
-    expect(await readUntil(reader, /\n\n/)).toBe(`data: ${JSON.stringify({ state, seq: 7 })}\n\n`);
+    const head = await readUntil(reader, /data: .*\n\n/);
+    expect(head).toMatch(/^: {2048}\n\n/); // dòng chú thích dài đẩy qua proxy
+    expect(head.slice(2051)).toBe(`data: ${JSON.stringify({ state, seq: 7 })}\n\n`);
     expect(stream.size).toBe(1);
     const msg = { state, event: { type: "x" }, seq: 8 } as unknown as AuctionMessage;
     [...listeners].forEach((f) => f(msg));
     expect(await readUntil(reader, /\n\n/)).toContain(`data: ${JSON.stringify(msg)}\n\n`);
-    expect(await readUntil(reader, /: ping\n\n/)).toContain(": ping");
+    expect(await readUntil(reader, /data: \{"ping":1\}\n\n/)).toContain(`data: {"ping":1}`);
     ac.abort();
     await until(() => stream.size === 0);
     expect(stream.size).toBe(0);

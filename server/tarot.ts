@@ -63,8 +63,10 @@ export async function askOpenRouter(o: {
 }
 
 /** Hỏi model, đọc JSON lời giải. */
-export async function aiReading(req: TarotAiRequest, o: { apiKey: string; model: string; fetch?: FetchFn }): Promise<TarotAiReply> {
-  const { system, user } = tarotPrompt(req);
+export async function aiReading(
+  req: TarotAiRequest, o: { apiKey: string; model: string; fetch?: FetchFn; name?: string },
+): Promise<TarotAiReply> {
+  const { system, user } = tarotPrompt(req, o.name);
   const text = await askOpenRouter({ ...o, system, user });
   const reply = parseTarotReply(text);
   if (!reply) throw new AiError("Model trả lời sai định dạng");
@@ -134,12 +136,12 @@ export function tarotApiRoutes(app: Application, d: TarotDeps) {
     if (!s.tarotAi || !d.apiKey) { res.status(503).json({ error: "Thầy AI đang nghỉ" }); return; }
     const p = parseTarotRequest(req.body);
     if (!p.ok) throw new ValidationError(p.error);
-    const uid = userOf(req).id;
+    const me = userOf(req), uid = me.id;
     const turn = await takeTarotTurn(d.sql, uid, s.tarotAiLimit, now());
     if (!turn.ok) { res.status(429).json({ error: turn.error }); return; }
     const t0 = Date.now();
     try {
-      const reply = await aiReading(p.value, { apiKey: d.apiKey, model: s.tarotAiModel, fetch: d.fetch });
+      const reply = await aiReading(p.value, { apiKey: d.apiKey, model: s.tarotAiModel, fetch: d.fetch, name: me.displayName });
       res.json({ ...reply, left: turn.left });
       console.log(`[tarot] AI ${s.tarotAiModel} ${Date.now() - t0}ms (khách còn ${turn.left} lượt hôm nay)`);
     } catch (e) {
@@ -171,7 +173,7 @@ export function tarotApiRoutes(app: Application, d: TarotDeps) {
     const sample: TarotAiRequest = { topic: "work", question: "Năm tới mình có nên xin chuyển sang nhóm mới không?", cards: [0, 9, 19] };
     const t0 = Date.now();
     try {
-      const reply = await aiReading(sample, { apiKey: d.apiKey, model, fetch: d.fetch });
+      const reply = await aiReading(sample, { apiKey: d.apiKey, model, fetch: d.fetch, name: userOf(req).displayName });
       res.json({ ok: true, ms: Date.now() - t0, question: sample.question, reply });
     } catch (e) {
       if (!(e instanceof AiError)) throw e;

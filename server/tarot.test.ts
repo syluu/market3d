@@ -63,6 +63,8 @@ describe("POST /api/tarot/reading", () => {
     expect(calls[0].body.model).toBe("anthropic/claude-haiku-5.5");
     expect(calls[0].body).toMatchObject({ reasoning: { effort: "low", exclude: true }, response_format: { type: "json_object" } });
     expect(calls[0].body.messages[1].content).toContain("<cau_hoi>Có nên đổi nhóm?</cau_hoi>");
+    // Tên lấy từ tài khoản đăng nhập, không từ body.
+    expect(calls[0].body.messages[1].content).toContain("<ten_khach>An</ten_khach>");
   });
 
   it("cần đăng nhập; tắt trong Cài đặt → 503, không gọi model; yêu cầu sai → 400", async () => {

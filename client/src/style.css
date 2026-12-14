@@ -192,6 +192,7 @@ body.customizing .right-col { display: none; }
 .outfit-btn { background: rgba(255,255,255,0.1); color: var(--text); border: 1px solid var(--panel-line); border-radius: 8px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
 .outfit-btn:hover:not(:disabled) { border-color: var(--accent); }
 .outfit-btn:disabled { opacity: 0.4; cursor: default; }
+.auction-link { display: inline-flex; align-items: center; text-decoration: none; white-space: nowrap; }
 
 /* ---- Bảng chọn trang phục ---- */
 body.customizing .perf, body.customizing .chat, body.customizing .chatlog,

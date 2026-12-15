@@ -62,7 +62,7 @@ services:
     mem_limit: 512m
 
   nginx:
-    image: nginx:1.27-alpine
+    image: nginx:1.30-alpine  # nhánh stable còn được vá (1.27 đã hết hạn)
     restart: unless-stopped
     environment:
       PUBLIC_HOST: ${PUBLIC_HOST:?}

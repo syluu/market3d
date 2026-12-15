@@ -18,30 +18,30 @@
     "demo:presence": "tsx server/dev/presenceDemo.ts"
   },
   "dependencies": {
-    "@colyseus/schema": "^5.0.52",
+    "@colyseus/schema": "^5.0.53",
     "@colyseus/sdk": "^0.18.10",
-    "@supabase/supabase-js": "^2.119.2",
+    "@supabase/supabase-js": "^2.120.0",
     "colyseus": "^0.18.12",
     "express": "^5.3.0",
     "htm": "^3.1.1",
-    "jose": "^6.2.18",
+    "jose": "^6.3.1",
     "keycloak-js": "^26.2.5",
     "minio": "^8.0.7",
-    "postgres": "^4.1.1",
-    "preact": "^11.2.0",
+    "postgres": "^4.3.0",
+    "preact": "^11.3.0",
     "qrcode": "^1.5.4",
     "three": "^0.187.0",
-    "tsx": "^4.23.15"
+    "tsx": "^4.23.16"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/qrcode": "^1.5.6",
     "@types/three": "^0.187.0",
-    "concurrently": "^10.0.7",
+    "concurrently": "^10.1.0",
     "ffmpeg-static": "^5.3.0",
     "typescript": "^7.0.2",
-    "vite": "^8.4.0",
+    "vite": "^8.4.3",
     "vitest": "^5.1.2"
   },
   "engines": {

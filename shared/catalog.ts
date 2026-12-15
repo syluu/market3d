@@ -144,6 +144,8 @@ export interface AppConfig {
   googleHd?: string;
   /** Có = đăng nhập bằng SSO công ty (Keycloak, client public + PKCE) thay cho Supabase. */
   keycloak?: KeycloakClientConfig;
+  /** true = đăng nhập Google trực tiếp qua server (/auth/google/login), không qua Supabase. Keycloak được ưu tiên hơn. */
+  googleLogin?: boolean;
 }
 
 /** Thông số công khai để trình duyệt đăng nhập Keycloak (không có bí mật nào). */
@@ -154,9 +156,9 @@ export interface KeycloakClientConfig {
   clientId: string;
 }
 
-/** Server đã cấu hình đăng nhập (Supabase hoặc Keycloak) chưa; chưa = ai cũng vào chợ như khách. */
+/** Server đã cấu hình đăng nhập (Keycloak, Google trực tiếp hoặc Supabase) chưa; chưa = ai cũng vào chợ như khách. */
 export function loginConfigured(c: AppConfig): boolean {
-  return !!c.keycloak || (!!c.supabaseUrl && !!c.supabaseAnonKey);
+  return !!c.keycloak || !!c.googleLogin || (!!c.supabaseUrl && !!c.supabaseAnonKey);
 }
 
 export const EMPTY_CATALOG: Catalog = { rows: MIN_ROWS, stalls: [], settings: DEFAULT_SETTINGS };

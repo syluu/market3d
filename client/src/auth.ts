@@ -1,15 +1,18 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { AppConfig } from "../../shared/catalog.ts";
 import { chromeIntentUrl, detectInAppBrowser, type InAppBrowser } from "./inAppBrowser.ts";
+import type { GoogleSession } from "./googleAuth.ts";
 import type { KeycloakSession } from "./keycloakAuth.ts";
 import { copyText, h, openModal } from "./modal.ts";
 
 /**
- * Hai cách đăng nhập, server chọn (AppConfig): SSO công ty (Keycloak, có `keycloak`) hoặc Google qua Supabase Auth.
+ * Ba cách đăng nhập, server chọn (AppConfig): SSO công ty (Keycloak, có `keycloak`), Google trực tiếp qua server
+ * (`googleLogin`, server/googleAuth.ts) hoặc Google qua Supabase Auth.
  * Phần còn lại của client chỉ dùng các hàm ở đây, không cần biết đang là cách nào.
  */
 let sb: SupabaseClient | null = null;
 let kc: KeycloakSession | null = null;
+let gs: GoogleSession | null = null;
 /** Đặt ngay khi initAuth bắt đầu (trước lần tải keycloak-js) để chữ trên nút đúng từ đầu. */
 let ssoMode = false;
 /** Tên miền Google Workspace gợi ý khi đăng nhập (AppConfig.googleHd), "" = không gợi ý. */
@@ -28,6 +31,12 @@ export async function initAuth(cfg: AppConfig): Promise<void> {
     const { createKeycloakSession } = await import("./keycloakAuth.ts");
     kc = createKeycloakSession(cfg.keycloak);
     await kc.init(); // lỗi (Keycloak không trả lời…) → vẫn bật đăng nhập, coi như chưa đăng nhập
+    return;
+  }
+  if (cfg.googleLogin) {
+    const { createGoogleSession } = await import("./googleAuth.ts");
+    gs = createGoogleSession();
+    await gs.init(); // lỗi mạng → vẫn bật đăng nhập, coi như chưa đăng nhập
     return;
   }
   if (!cfg.supabaseUrl || !cfg.supabaseAnonKey) return;
@@ -57,10 +66,11 @@ function cleanAuthParams(): void {
   } catch { /* bỏ qua */ }
 }
 
-export const authEnabled = () => sb !== null || kc !== null;
+export const authEnabled = () => sb !== null || kc !== null || gs !== null;
 
 export async function accessToken(): Promise<string | null> {
   if (kc) return kc.token();
+  if (gs) return gs.token();
   if (!sb) return null;
   const { data } = await sb.auth.getSession();
   return data.session?.access_token ?? null;
@@ -74,10 +84,12 @@ export const inAppBrowser = (): InAppBrowser | null => (ssoMode ? null : detectI
 
 export async function signIn(): Promise<void> {
   if (kc) { await kc.signIn(); return; }
-  if (!sb) return;
+  if (!sb && !gs) return;
   // Google chặn đăng nhập trong webview của app (403 disallowed_useragent): không chuyển hướng, mời mở bằng Chrome / Safari.
   const iab = inAppBrowser();
   if (iab) { openBrowserCard(iab); return; }
+  if (gs) { await gs.signIn(); return; }
+  if (!sb) return;
   await sb.auth.signInWithOAuth({
     provider: "google",
     options: { redirectTo: location.origin + location.pathname, ...(googleHd ? { queryParams: { hd: googleHd } } : {}) },
@@ -87,11 +99,13 @@ export async function signIn(): Promise<void> {
 /** Keycloak: chuyển sang trang đăng xuất SSO rồi về trang chủ (promise không xong vì trang đã rời đi). */
 export async function signOut(): Promise<void> {
   if (kc) return kc.signOut();
+  if (gs) return gs.signOut();
   await sb?.auth.signOut();
 }
 
 export function onAuthChange(fn: (event: "SIGNED_IN" | "SIGNED_OUT") => void): void {
   kc?.onSignedOut(() => fn("SIGNED_OUT"));
+  gs?.onSignedOut(() => fn("SIGNED_OUT"));
   sb?.auth.onAuthStateChange((event) => {
     if (event === "SIGNED_IN" || event === "SIGNED_OUT") fn(event);
   });

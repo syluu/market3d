@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { configuredPublicUrl, keycloakConfig, parseDomains, s3Config } from "./env.ts";
+import { configuredPublicUrl, googleConfig, keycloakConfig, parseDomains, s3Config } from "./env.ts";
 
 describe("s3Config", () => {
   const full = { S3_ENDPOINT: "http://minio:9000", S3_PUBLIC_URL: "https://cho3d.example.com/", S3_ACCESS_KEY: "k", S3_SECRET_KEY: "s" };
@@ -54,5 +54,37 @@ describe("keycloakConfig", () => {
     expect(() => keycloakConfig({ ...full, KC_ISSUER: "https://sso.smartosc.com" })).toThrow(/realms/);
     expect(() => keycloakConfig({ ...full, KC_CLIENT_ID: "" })).toThrow(/KC_CLIENT_ID/);
     expect(() => keycloakConfig({ ...full, KC_AUDIENCE: undefined })).toThrow(/KC_AUDIENCE/);
+  });
+});
+
+describe("googleConfig", () => {
+  const SECRET = "x".repeat(32);
+  const full = { GOOGLE_CLIENT_ID: "123.apps.googleusercontent.com", GOOGLE_CLIENT_SECRET: "gsec", AUTH_SESSION_SECRET: SECRET, PUBLIC_URL: "https://cho.vn/" };
+
+  it("không đặt GOOGLE_CLIENT_ID → null (giữ cách đăng nhập khác)", () => {
+    expect(googleConfig({})).toBeNull();
+    expect(googleConfig({ GOOGLE_CLIENT_ID: "  ", GOOGLE_CLIENT_SECRET: "s" })).toBeNull();
+  });
+
+  it("đủ biến → redirect URI ghép từ PUBLIC_URL; GOOGLE_HD chữ thường, bỏ @", () => {
+    expect(googleConfig({ ...full, GOOGLE_HD: " @SmartOSC.com " })).toEqual({
+      clientId: "123.apps.googleusercontent.com", clientSecret: "gsec", sessionSecret: SECRET,
+      redirectUri: "https://cho.vn/auth/google/callback", hd: "smartosc.com",
+    });
+    expect(googleConfig(full)?.hd).toBe("");
+  });
+
+  it("GOOGLE_REDIRECT_URI đặt riêng thì dùng nó; http chỉ được với localhost", () => {
+    expect(googleConfig({ ...full, GOOGLE_REDIRECT_URI: "http://localhost:5173/auth/google/callback" })?.redirectUri)
+      .toBe("http://localhost:5173/auth/google/callback");
+    expect(() => googleConfig({ ...full, GOOGLE_REDIRECT_URI: "http://cho.vn/auth/google/callback" })).toThrow(/https/);
+    expect(() => googleConfig({ ...full, GOOGLE_REDIRECT_URI: "https://cho.vn/callback" })).toThrow(/auth\/google\/callback/);
+    expect(() => googleConfig({ ...full, GOOGLE_REDIRECT_URI: "không phải url" })).toThrow(/hợp lệ/);
+  });
+
+  it("thiếu secret / khóa phiên ngắn / không có PUBLIC_URL lẫn GOOGLE_REDIRECT_URI → lỗi khi khởi động", () => {
+    expect(() => googleConfig({ ...full, GOOGLE_CLIENT_SECRET: "" })).toThrow(/GOOGLE_CLIENT_SECRET/);
+    expect(() => googleConfig({ ...full, AUTH_SESSION_SECRET: "ngắn" })).toThrow(/AUTH_SESSION_SECRET/);
+    expect(() => googleConfig({ ...full, PUBLIC_URL: undefined })).toThrow(/PUBLIC_URL/);
   });
 });

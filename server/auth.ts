@@ -6,6 +6,7 @@ import type { MeView, Role, Staff } from "../shared/catalog.ts";
 import type { Sql } from "./db/index.ts";
 import { env } from "./env.ts";
 import { UserCache, USER_CACHE_TTL_MS, userCacheGeneration } from "./userCache.ts";
+import { SESSION_AUDIENCE, SESSION_ISSUER } from "./sessionToken.ts";
 
 export class AuthError extends Error {}
 /** Email không thuộc tên miền được phép (ALLOWED_EMAIL_DOMAINS). message hiện thẳng cho người dùng. */
@@ -29,13 +30,15 @@ export interface AuthUser {
 export interface AuthDeps {
   sql: Sql;
   jwks: JWTVerifyGetKey;
-  /** Supabase: `${SUPABASE_URL}/auth/v1`. Keycloak: KC_ISSUER (https://sso…/realms/<realm>). */
+  /** Supabase: `${SUPABASE_URL}/auth/v1`. Keycloak: KC_ISSUER (https://sso…/realms/<realm>). Google trực tiếp: SESSION_ISSUER. */
   issuer: string;
   /**
    * Ai cấp token. "supabase" (mặc định): đăng nhập Google qua Supabase Auth.
    * "keycloak": SSO công ty; cần `keycloak` (audience + client). User nhận theo email (xem ensureUser).
+   * "google": đăng nhập Google trực tiếp, token do chính server ký (server/googleAuth.ts, jwks = sessionKeyGetter).
+   *   User nhận theo ID Google rồi tới email (giữ tài khoản cũ từ bản Supabase).
    */
-  kind?: "supabase" | "keycloak";
+  kind?: "supabase" | "keycloak" | "google";
   keycloak?: { audience: string; clientId: string };
   adminEmails: Set<string>;
   /** ALLOWED_EMAIL_DOMAINS: chỉ email thuộc các tên miền này đăng nhập được. Rỗng / không truyền = ai cũng được. */
@@ -63,7 +66,16 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  */
 export function keycloakUserId(sub: string): string {
   if (UUID_RE.test(sub)) return sub.toLowerCase();
-  const h = createHash("sha256").update(`keycloak:${sub}`).digest("hex");
+  return hashedUserId(`keycloak:${sub}`);
+}
+
+/** users.id cho người mới đăng nhập Google trực tiếp (sub Google là chuỗi số): UUID băm cố định. */
+export function googleUserId(sub: string): string {
+  return hashedUserId(`google:${sub}`);
+}
+
+function hashedUserId(seed: string): string {
+  const h = createHash("sha256").update(seed).digest("hex");
   const variant = ((parseInt(h[16], 16) & 0x3) | 0x8).toString(16);
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
@@ -130,7 +142,9 @@ export class Auth {
     try {
       ({ payload } = await jwtVerify(token, this.d.jwks, kc
         ? { issuer: this.d.issuer, audience: kc.audience, algorithms: ["RS256", "ES256", "PS256"], requiredClaims: ["exp", "sub"], clockTolerance: "5s" }
-        : { issuer: this.d.issuer, audience: "authenticated", algorithms: ["ES256", "RS256"], requiredClaims: ["exp", "sub"] }));
+        : this.d.kind === "google"
+          ? { issuer: SESSION_ISSUER, audience: SESSION_AUDIENCE, algorithms: ["HS256"], requiredClaims: ["exp", "sub"], clockTolerance: "5s" }
+          : { issuer: this.d.issuer, audience: "authenticated", algorithms: ["ES256", "RS256"], requiredClaims: ["exp", "sub"] }));
     } catch (e) {
       // Chỉ lỗi xác minh token mới là 401; JWKS timeout/lỗi mạng phải lan ra (→ 503), không được giống đăng xuất.
       if (e instanceof errors.JOSEError && !(e instanceof errors.JWKSTimeout)) {
@@ -151,6 +165,10 @@ export class Auth {
         sub: keycloakUserId(sub), email: lower, googleId: null,
         name: displayName([payload.name, [payload.given_name, payload.family_name].filter((v) => typeof v === "string").join(" "), payload.preferred_username], lower),
       };
+    } else if (this.d.kind === "google") {
+      // Server tự ký sau khi đã xác minh id_token của Google: sub = ID Google (chuỗi số).
+      if (!/^[0-9]{1,32}$/.test(sub)) throw new AuthError("Token thiếu ID Google");
+      claims = { sub: googleUserId(sub), email: lower, name: displayName([payload.name], lower), googleId: sub };
     } else {
       const app = (payload.app_metadata ?? {}) as Record<string, unknown>;
       if (app.provider !== "google" && !(Array.isArray(app.providers) && app.providers.includes("google"))) {
@@ -183,7 +201,7 @@ export class Auth {
     return { ...user };
   }
 
-  /** Keycloak: email → users.id của tài khoản có từ trước (id khác sub, vd. chuyển từ Supabase sang) để tra bộ đệm. */
+  /** Keycloak / Google trực tiếp: email → users.id của tài khoản có từ trước (id khác sub, vd. chuyển từ Supabase sang) để tra bộ đệm. */
   private idByEmail = new Map<string, string>();
 
   /**
@@ -199,6 +217,12 @@ export class Auth {
         let id = c.sub;
         if (this.d.kind === "keycloak") {
           const [ex] = await tx<{ id: string }[]>`select id from users where lower(email) = ${c.email} limit 1`;
+          if (ex) id = ex.id;
+        } else if (this.d.kind === "google") {
+          // Tài khoản có từ trước (vd. bản Supabase cũ lưu google_id): khớp ID Google trước, rồi tới email.
+          const [ex] = await tx<{ id: string }[]>`
+            select id from users where google_id = ${c.googleId ?? null} or lower(email) = ${c.email}
+            order by (google_id is not distinct from ${c.googleId ?? null}) desc, created_at limit 1`;
           if (ex) id = ex.id;
         }
         const [u] = await tx<{ id: string; email: string; display_name: string; role: Role; disabled: boolean; look: unknown; name_confirmed: boolean }[]>`

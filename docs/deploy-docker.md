@@ -20,7 +20,8 @@ server chỉ dùng MinIO khi có đủ biến `S3_*`, không có thì dùng Supa
 - Tên miền (vd. `cho3d.smartosc.com`) có HTTPS, chuyển tiếp về `IP-máy:8080`.
 - **Bật WebSocket** cho tên miền đó: chuyển tiếp header `Upgrade` / `Connection`, read timeout ≥ 60 giây.
 - Cho phép tải lên tới 25 MB (file nhạc sân khấu tối đa 20 MB).
-- Máy được ra internet qua HTTPS tới máy chủ đăng nhập (Keycloak của công ty, hoặc `*.supabase.co`), Google Chat webhook.
+- Máy được ra internet qua HTTPS tới máy chủ đăng nhập (Keycloak của công ty; Google trực tiếp: `oauth2.googleapis.com`,
+  `www.googleapis.com`; hoặc `*.supabase.co`), Google Chat webhook.
 
 **Đăng nhập — chọn một:**
 
@@ -34,8 +35,38 @@ server chỉ dùng MinIO khi có đủ biến `S3_*`, không có thì dùng Supa
   Trình duyệt giữ token trong bộ nhớ (không localStorage), tự làm mới; đã đăng nhập SSO (vd. qua proxy của công ty, cùng realm)
   thì vào chợ không phải đăng nhập lại. Người dùng nhận theo **email**: tài khoản chuyển từ bản Supabase sang (mục 4) giữ nguyên sạp,
   đơn, quyền. Kiểm tra: `curl https://<máy chủ SSO>/realms/<realm>/.well-known/openid-configuration` từ trong container app.
+- **Google trực tiếp** (không cần Supabase, không cần đội SSO) — xem mục "Đăng nhập Google trực tiếp" bên dưới.
+  Đặt trong `.env`: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `AUTH_SESSION_SECRET` (và nên có `GOOGLE_HD`).
 - **Google qua Supabase Auth** (Authentication → URL Configuration): thêm `https://cho3d.smartosc.com` (và `https://cho3d.smartosc.com/**`)
-  vào **Redirect URLs**, nếu không đăng nhập Google xong sẽ bị đưa về trang Render. Đặt `KC_ISSUER` thì Supabase Auth bị bỏ qua.
+  vào **Redirect URLs**, nếu không đăng nhập Google xong sẽ bị đưa về trang Render.
+
+Thứ tự ưu tiên khi đặt nhiều cách: `KC_ISSUER` (Keycloak) → `GOOGLE_CLIENT_ID` (Google trực tiếp) → `SUPABASE_URL` (Google qua Supabase).
+
+### Đăng nhập Google trực tiếp
+
+Server chợ tự làm OAuth client với Google (Authorization Code + PKCE, `server/googleAuth.ts`); trình duyệt chỉ cần vào được
+`accounts.google.com`. Phiên đăng nhập do server cấp: cookie httpOnly 30 ngày (trượt, tối đa 90 ngày), DB chỉ lưu băm (bảng `auth_sessions`);
+trình duyệt giữ access token 15 phút trong bộ nhớ, tự xin mới qua `/auth/refresh`.
+
+1. **Google Cloud Console** (đăng nhập bằng tài khoản Google Workspace của công ty): tạo project. Nếu chọn được Organization
+   của công ty thì OAuth consent screen chọn **Internal** (chỉ tài khoản công ty đăng nhập được); không thì **External** và bấm
+   **Publish app** (In production — scope cơ bản không cần Google duyệt). Scope: `openid`, `email`, `profile`.
+2. **Credentials → Create credentials → OAuth client ID → Web application**. Authorized redirect URI (đúng từng ký tự):
+   `https://<PUBLIC_HOST>/auth/google/callback`. Không cần Authorized JavaScript origins.
+3. `.env`:
+   ```
+   GOOGLE_CLIENT_ID=<…>.apps.googleusercontent.com
+   GOOGLE_CLIENT_SECRET=<…>
+   AUTH_SESSION_SECRET=<openssl rand -hex 32>   # đổi khóa = mọi người phải đăng nhập lại
+   GOOGLE_HD=smartosc.com                       # nên đặt: chỉ nhận tài khoản Workspace của tên miền này
+   ALLOWED_EMAIL_DOMAINS=smartosc.com
+   ```
+   Redirect URI mặc định là `PUBLIC_URL` + `/auth/google/callback` (compose tự đặt `PUBLIC_URL`); khác thì đặt `GOOGLE_REDIRECT_URI`.
+4. `docker compose up -d --build`, rồi `docker compose logs app | grep '\[auth\]'` phải thấy `Đăng nhập Google trực tiếp: client …`.
+   Kiểm tra máy ra được Google: `docker compose exec app node -e "fetch('https://www.googleapis.com/oauth2/v3/certs').then(r=>console.log(r.status))"` → `200`.
+
+Người dùng nhận theo **ID Google** rồi tới **email**: tài khoản cũ từ bản Google qua Supabase giữ nguyên sạp, đơn, quyền.
+Thu hồi đăng nhập của ai đó ngay: `delete from auth_sessions where email = '…';` (hoặc khóa tài khoản trong trang quản trị).
 
 **Trên máy**: Docker 24+ có `docker compose`.
 
@@ -45,7 +76,8 @@ server chỉ dùng MinIO khi có đủ biến `S3_*`, không có thì dùng Supa
 git clone <repo> cho3d && cd cho3d/deploy
 cp env.example .env
 # Sửa .env: PUBLIC_HOST, POSTGRES_PASSWORD, MINIO_ROOT_PASSWORD (openssl rand -hex 24),
-#           KC_ISSUER, KC_CLIENT_ID, KC_AUDIENCE (SSO) hoặc SUPABASE_URL, SUPABASE_ANON_KEY (Google); ADMIN_EMAILS
+#           KC_ISSUER, KC_CLIENT_ID, KC_AUDIENCE (SSO) hoặc GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, AUTH_SESSION_SECRET
+#           (Google trực tiếp) hoặc SUPABASE_URL, SUPABASE_ANON_KEY (Google qua Supabase); ADMIN_EMAILS
 #           (tùy chọn) ALLOWED_EMAIL_DOMAINS, BID_EMAIL_DOMAINS, BACKUP_* — xem mục 5 và "Ai được vào chợ"
 docker compose up -d --build
 ```

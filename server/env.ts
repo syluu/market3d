@@ -43,6 +43,11 @@ export const env = {
    * Không đặt = đăng nhập Google qua Supabase như cũ.
    */
   keycloak: keycloakConfig(process.env),
+  /**
+   * Đăng nhập Google trực tiếp (không qua Supabase): đặt GOOGLE_CLIENT_ID (+ GOOGLE_CLIENT_SECRET, AUTH_SESSION_SECRET).
+   * Đặt KC_ISSUER thì Keycloak được ưu tiên, các biến này bị bỏ qua. Xem server/googleAuth.ts.
+   */
+  google: googleConfig(process.env),
   /** Khóa OpenRouter cho thầy Tarot AI (server/tarot.ts). Trống = AI tắt, lều Tarot dùng lời giải cố định. Chỉ ở server. */
   openRouterKey: (process.env.OPENROUTER_API_KEY ?? "").trim(),
 };
@@ -68,6 +73,43 @@ export function keycloakConfig(e: NodeJS.ProcessEnv): KeycloakConfig | null {
   const clientId = e.KC_CLIENT_ID?.trim(), audience = e.KC_AUDIENCE?.trim();
   if (!clientId || !audience) throw new Error("Đã đặt KC_ISSUER thì phải đặt cả KC_CLIENT_ID và KC_AUDIENCE");
   return { issuer, url: m[1], realm: decodeURIComponent(m[2]), clientId, audience };
+}
+
+export interface GoogleConfig {
+  /** OAuth client (Web application) tạo trên Google Cloud Console. */
+  clientId: string;
+  /** Chỉ ở server, không bao giờ gửi xuống trình duyệt. */
+  clientSecret: string;
+  /** Phải trùng từng ký tự với "Authorized redirect URI" khai trên Google, vd. https://cho3d.example.com/auth/google/callback */
+  redirectUri: string;
+  /** Khóa bí mật (≥ 32 ký tự) để server ký access token và cookie đăng nhập của chính nó. Đổi khóa = mọi người phải đăng nhập lại. */
+  sessionSecret: string;
+  /** GOOGLE_HD: chỉ nhận tài khoản Google Workspace của tên miền này (claim hd của Google). "" = không bắt buộc. */
+  hd: string;
+}
+
+/**
+ * Đọc GOOGLE_*: không đặt GOOGLE_CLIENT_ID → null (tắt). Đặt mà thiếu / sai → báo lỗi ngay khi khởi động.
+ * Redirect URI: GOOGLE_REDIRECT_URI, không có thì PUBLIC_URL + /auth/google/callback.
+ */
+export function googleConfig(e: NodeJS.ProcessEnv): GoogleConfig | null {
+  const clientId = e.GOOGLE_CLIENT_ID?.trim();
+  if (!clientId) return null;
+  const clientSecret = e.GOOGLE_CLIENT_SECRET?.trim();
+  if (!clientSecret) throw new Error("Đã đặt GOOGLE_CLIENT_ID thì phải đặt cả GOOGLE_CLIENT_SECRET");
+  const sessionSecret = e.AUTH_SESSION_SECRET?.trim() ?? "";
+  if (sessionSecret.length < 32) throw new Error("Đã đặt GOOGLE_CLIENT_ID thì phải đặt AUTH_SESSION_SECRET dài ít nhất 32 ký tự (openssl rand -hex 32)");
+  const base = configuredPublicUrl(e);
+  const redirectUri = e.GOOGLE_REDIRECT_URI?.trim() || (base ? `${base}/auth/google/callback` : "");
+  if (!redirectUri) throw new Error("Đăng nhập Google cần GOOGLE_REDIRECT_URI hoặc PUBLIC_URL (để ghép /auth/google/callback)");
+  let url: URL;
+  try { url = new URL(redirectUri); } catch { throw new Error(`GOOGLE_REDIRECT_URI không phải URL hợp lệ: "${redirectUri}"`); }
+  if (url.protocol !== "https:" && url.hostname !== "localhost" && url.hostname !== "127.0.0.1") {
+    throw new Error(`GOOGLE_REDIRECT_URI phải là https (trừ localhost), đang là "${redirectUri}"`);
+  }
+  if (url.pathname !== "/auth/google/callback") throw new Error(`GOOGLE_REDIRECT_URI phải kết thúc bằng /auth/google/callback, đang là "${redirectUri}"`);
+  const hd = (e.GOOGLE_HD ?? "").trim().toLowerCase().replace(/^@+/, "");
+  return { clientId, clientSecret, redirectUri, sessionSecret, hd };
 }
 
 export function s3Config(e: NodeJS.ProcessEnv): S3Config | null {

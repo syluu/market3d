@@ -13,6 +13,8 @@ import { env, imageBaseUrl } from "./env.ts";
 import { connect, migrate } from "./db/index.ts";
 import { CatalogStore, loadCatalogAndOwners } from "./catalog.ts";
 import { Auth, keycloakJwks, remoteJwks } from "./auth.ts";
+import { googleAuthRoutes } from "./googleAuth.ts";
+import { SESSION_ISSUER, sessionKeyGetter } from "./sessionToken.ts";
 import { publicRoutes, apiFallbacks } from "./api/public.ts";
 import { adminApiRoutes } from "./api/admin.ts";
 import { orderApiRoutes } from "./api/orders.ts";
@@ -73,15 +75,21 @@ catalog.onChange((c) => {
 // Không chặn việc listen: catalog nạp nền, trong lúc đó phục vụ catalog rỗng.
 void catalog.start();
 
-// Đăng nhập: KC_ISSUER → SSO công ty (Keycloak); không thì SUPABASE_URL → Google qua Supabase Auth.
+// Đăng nhập: KC_ISSUER → SSO công ty (Keycloak); không thì GOOGLE_CLIENT_ID → Google trực tiếp (server/googleAuth.ts);
+// không nữa thì SUPABASE_URL → Google qua Supabase Auth.
 const kc = env.keycloak;
+const gg = kc ? null : env.google;
+if (kc && env.google) console.warn("[auth] Đã đặt KC_ISSUER → bỏ qua GOOGLE_CLIENT_ID (dùng Keycloak)");
 const authCommon = { adminEmails: env.adminEmails, allowedDomains: env.allowedEmailDomains, onLinked: () => { void catalog.reload(); } };
 const auth = !sql ? null
   : kc ? new Auth({ ...authCommon, sql, kind: "keycloak", jwks: keycloakJwks(kc.issuer), issuer: kc.issuer, keycloak: { audience: kc.audience, clientId: kc.clientId } })
+  : gg ? new Auth({ ...authCommon, sql, kind: "google", jwks: sessionKeyGetter(gg.sessionSecret), issuer: SESSION_ISSUER })
   : env.supabaseUrl ? new Auth({ ...authCommon, sql, jwks: remoteJwks(env.supabaseUrl), issuer: `${env.supabaseUrl}/auth/v1` })
   : null;
-if (!auth) console.warn("[auth] Chưa đặt DATABASE_URL và KC_ISSUER/SUPABASE_URL → tắt đăng nhập, ai cũng vào chợ như khách");
-else console.log(kc ? `[auth] Đăng nhập SSO Keycloak: ${kc.issuer} (client ${kc.clientId}, audience ${kc.audience})` : "[auth] Đăng nhập Google qua Supabase Auth");
+if (!auth) console.warn("[auth] Chưa đặt DATABASE_URL và KC_ISSUER/GOOGLE_CLIENT_ID/SUPABASE_URL → tắt đăng nhập, ai cũng vào chợ như khách");
+else console.log(kc ? `[auth] Đăng nhập SSO Keycloak: ${kc.issuer} (client ${kc.clientId}, audience ${kc.audience})`
+  : gg ? `[auth] Đăng nhập Google trực tiếp: client ${gg.clientId}, callback ${gg.redirectUri}${gg.hd ? `, chỉ tài khoản Workspace @${gg.hd}` : ""}`
+  : "[auth] Đăng nhập Google qua Supabase Auth");
 if (auth && env.allowedEmailDomains.size) console.log(`[auth] Chỉ cho đăng nhập email: ${[...env.allowedEmailDomains].join(", ")}`);
 if (auth && env.bidEmailDomains.size) console.log(`[auth] Chỉ cho trả giá / ủng hộ email: ${[...env.bidEmailDomains].join(", ")}`);
 // Đúng một tên miền được phép → gợi ý Google chỉ hiện tài khoản của tên miền đó (hd). Chỉ là gợi ý; server vẫn kiểm tra.
@@ -134,12 +142,14 @@ const server = defineServer({
       }
       res.json({ ok: true, db, ccu: await ccu(), uptimeS: Math.round((Date.now() - startedAt) / 1000) });
     });
+    if (gg && auth && sql) googleAuthRoutes(app, { sql, cfg: gg, hdHint: googleHd });
     publicRoutes(app, {
       auth, catalog, sql,
       config: {
         supabaseUrl: env.supabaseUrl, supabaseAnonKey: env.supabaseAnonKey, imageBaseUrl: IMG_BASE,
         ...(googleHd ? { googleHd } : {}),
         ...(kc && auth ? { keycloak: { url: kc.url, realm: kc.realm, clientId: kc.clientId } } : {}),
+        ...(gg && auth ? { googleLogin: true } : {}),
       },
       onRenamed: renamed,
     });

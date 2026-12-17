@@ -1,5 +1,4 @@
-/* Popup báo đơn cho chủ sạp (orderToast.ts): trên cùng giữa màn hình, trên ngăn kéo (15), dưới modal (20). */
-/* Popup thông báo (đơn hàng, đấu giá, tin của Ban quản lý). Dùng chung cho chợ 3D và trang /auction (không nạp style.css) nên biến CSS đều có giá trị dự phòng. */
+/* Popup thông báo (đơn hàng, đấu giá, tin của Ban quản lý). Dùng chung cho chợ 3D và trang /auction (không nạp style.css) nên biến CSS đều có giá trị dự phòng. Nằm trên cùng giữa màn hình, trên ngăn kéo (z 15), dưới modal (z 20). */
 .otoast-root { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 16; width: min(400px, calc(100vw - 16px)); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
 .otoast { pointer-events: auto; display: flex; align-items: flex-start; gap: 10px; padding: 10px 8px 10px 14px; border-radius: 14px; background: rgba(22, 24, 28, 0.94); border: 1px solid var(--panel-line, rgba(255, 255, 255, 0.08)); border-left: 4px solid var(--accent, #3aa0ff); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); color: var(--text, #f2f2f2); cursor: pointer; touch-action: pan-y; user-select: none; transition: transform 0.16s ease-out, opacity 0.16s ease-out; animation: otoast-in 0.22s ease-out; }
 .otoast-paid { border-left-color: var(--ok, #3fd07f); }

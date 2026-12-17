@@ -21,11 +21,11 @@ export function BroadcastCard() {
     setBusy(true);
     setMsg(null);
     try {
-      const r = await api<{ shout: ShoutMsg; online: number }>("/api/admin/broadcast", {
+      const r = await api<{ shout: ShoutMsg; online: number; auction: number }>("/api/admin/broadcast", {
         method: "POST",
         body: JSON.stringify({ title: title.trim(), body: body.trim(), url: url.trim() }),
       });
-      setMsg({ text: `Đã gửi tới ${r.online} người lúc ${new Date().toLocaleTimeString("vi-VN")}`, ok: true });
+      setMsg({ text: `Đã gửi tới ${r.online} người trong chợ 3D và ${r.auction} người đang mở trang Đấu giá lúc ${new Date().toLocaleTimeString("vi-VN")}`, ok: true });
       setTitle(""); setBody(""); setUrl("");
     } catch (er) { setMsg({ text: errMsg(er), ok: false }); }
     setBusy(false);

@@ -11,6 +11,8 @@ export function adminBroadcastRoutes(r: Router, d: {
   onShout?: (m: ShoutMsg) => void;
   limiter: RateLimiter;
   stats: () => Promise<{ online: number }>;
+  /** Số người đang mở trang /auction (luồng SSE); không truyền → 0. */
+  auctionViewers?: () => number;
   now?: () => number;
 }) {
   const now = d.now ?? Date.now;
@@ -26,6 +28,8 @@ export function adminBroadcastRoutes(r: Router, d: {
     const shout: ShoutMsg = { id: randomUUID(), at: now(), ...input };
     d.onShout(shout);
     setAudit(res, { action: "broadcast.send", target: input.title, detail: { body: input.body, url: input.url } });
-    res.json({ shout, online: (await d.stats()).online });
+    // Tin đã phát đi rồi: lỗi đếm người không được làm admin thấy 500 (rồi gửi lại bị 429).
+    const { online } = await d.stats().catch(() => ({ online: 0 }));
+    res.json({ shout, online, auction: d.auctionViewers?.() ?? 0 });
   }));
 }

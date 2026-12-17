@@ -31,7 +31,7 @@ beforeAll(async () => {
   await catalog.start();
   const app = express();
   adminApiRoutes(app, {
-    auth, sql: db.sql, catalog, stats: async () => ({ online: 7, visibleAvg: 0 }),
+    auth, sql: db.sql, catalog, stats: async () => ({ online: 7, visibleAvg: 0 }), auctionViewers: () => 3,
     onShout: (m) => { sent.push(m); }, now: () => clock,
     limits: { shout: new RateLimiter(1, 10_000, () => clock) },
   });
@@ -56,11 +56,12 @@ describe("POST /api/admin/broadcast", () => {
     expect(sent.length).toBe(0);
   });
 
-  it("admin gửi → 200 { shout, online: 7 }, onShout nhận đúng tin, có dòng nhật ký", async () => {
+  it("admin gửi → 200 { shout, online: 7, auction: 3 }, onShout nhận đúng tin, có dòng nhật ký", async () => {
     const r = await send("admin", ok);
     expect(r.status).toBe(200);
     const j = await r.json();
     expect(j.online).toBe(7);
+    expect(j.auction).toBe(3);
     expect(j.shout).toMatchObject({ ...ok, at: clock });
     expect(typeof j.shout.id).toBe("string");
     expect(sent).toEqual([j.shout]);

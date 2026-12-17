@@ -50,6 +50,8 @@ export interface AdminDeps {
   onDonations?: (m: DonationMsg) => void;
   /** Phát thông báo tức thì cho cả chợ (room). Không truyền → POST /api/admin/broadcast trả 503. */
   onShout?: (m: ShoutMsg) => void;
+  /** Số người đang mở trang /auction (để báo "đã gửi tới N người" của thông báo tức thì). */
+  auctionViewers?: () => number;
   /** Đấu giá (/api/admin/auctions). Không truyền → không có route đấu giá. */
   auctionHub?: AuctionHub;
   /** Đồng hồ cho route đấu giá (test cố định giờ); mặc định Date.now. */
@@ -258,6 +260,6 @@ export function adminApiRoutes(app: Application, d: AdminDeps) {
   adminDonationRoutes(r, { sql: d.sql, onChanged: d.onDonations });
   adminRentRoutes(r, { sql: d.sql, changed });
   if (d.auctionHub) adminAuctionRoutes(r, { sql: d.sql, hub: d.auctionHub, images: d.images ?? null, uploads: d.limits?.auctionUploads, now: d.now });
-  adminBroadcastRoutes(r, { onShout: d.onShout, limiter: d.limits?.shout ?? new RateLimiter(1, SHOUT_GAP_MS), stats: d.stats, now: d.now });
+  adminBroadcastRoutes(r, { onShout: d.onShout, limiter: d.limits?.shout ?? new RateLimiter(1, SHOUT_GAP_MS), stats: d.stats, auctionViewers: d.auctionViewers, now: d.now });
   app.use("/api/admin", r);
 }

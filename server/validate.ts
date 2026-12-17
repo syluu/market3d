@@ -126,7 +126,7 @@ export function parseSettingsInput(body: unknown): Partial<MarketSettings> {
   return r.value;
 }
 
-/** POST /api/admin/shout: tiêu đề 1–60, nội dung 0–200, link rỗng/http(s)/đường dẫn nội bộ. */
+/** POST /api/admin/broadcast: tiêu đề 1–60, nội dung 0–200, link rỗng/http(s)/đường dẫn nội bộ. */
 export function parseShoutInput(body: unknown): ShoutInput {
   const b = asObject(body);
   for (const k of Object.keys(b)) {

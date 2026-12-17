@@ -25,6 +25,7 @@ import { startOrphanCleanup } from "./seller/cleanup.ts";
 import { catalogChanged, donationsChanged, onAuctionChanged, onShout, orderNotice, purchased, renamed, setRows, setStallOwners, setStallSlots, shout, world } from "./world.ts";
 import type { StallOwner } from "./world.ts";
 import { AuctionHub } from "./auctions/hub.ts";
+import { AuctionStream } from "./auctions/stream.ts";
 import { auctionApiRoutes } from "./api/auctions.ts";
 import { donationApiRoutes } from "./api/donations.ts";
 import { EMPTY_BOARD } from "../shared/donations.ts";
@@ -154,8 +155,11 @@ const server = defineServer({
       onRenamed: renamed,
     });
     if (auth && sql) {
+      // Luồng SSE của trang /auction tạo ở đây để admin đếm được số người đang mở trang.
+      const auctionStream = new AuctionStream({ state: () => auctionHub!.state(), subscribe: onAuctionChanged, shouts: onShout });
       adminApiRoutes(app, {
         auth, sql, catalog, images, imageBase: IMG_BASE, auctionHub: auctionHub!, onDonations: donationsChanged, onShout: shout,
+        auctionViewers: () => auctionStream.size,
         stats: async () => ({
           online: await ccu(), visibleAvg: roomStats.aoiVisibleAvg,
           crowd: { crowded: roomStats.crowded, botsPaused: roomStats.botsPaused, aoiMax: roomStats.aoiMax },
@@ -163,7 +167,7 @@ const server = defineServer({
       });
       const seller = sellerApiRoutes(app, { auth, sql, catalog, images });
       orderApiRoutes(app, { auth, sql, seller, onOrder: purchased, onNotice: orderNotice, onPaymentChanged: () => catalog.reload() });
-      auctionApiRoutes(app, { auth, sql, hub: auctionHub!, images, subscribe: onAuctionChanged, subscribeShout: onShout });
+      auctionApiRoutes(app, { auth, sql, hub: auctionHub!, images, subscribe: onAuctionChanged, subscribeShout: onShout, stream: auctionStream });
       donationApiRoutes(app, { auth, sql, onChanged: donationsChanged });
       rentRoutes(app, { auth, sql, catalog });
       tarotApiRoutes(app, { auth, sql, apiKey: env.openRouterKey });

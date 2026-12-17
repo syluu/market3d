@@ -22,7 +22,7 @@ import { SupabaseImageStore, type ImageStore } from "./imageStore.ts";
 import { S3ImageStore, s3ImageBaseUrl } from "./s3ImageStore.ts";
 import { sellerApiRoutes } from "./api/seller.ts";
 import { startOrphanCleanup } from "./seller/cleanup.ts";
-import { catalogChanged, donationsChanged, onAuctionChanged, orderNotice, purchased, renamed, setRows, setStallOwners, setStallSlots, world } from "./world.ts";
+import { catalogChanged, donationsChanged, onAuctionChanged, orderNotice, purchased, renamed, setRows, setStallOwners, setStallSlots, shout, world } from "./world.ts";
 import type { StallOwner } from "./world.ts";
 import { AuctionHub } from "./auctions/hub.ts";
 import { auctionApiRoutes } from "./api/auctions.ts";
@@ -155,7 +155,7 @@ const server = defineServer({
     });
     if (auth && sql) {
       adminApiRoutes(app, {
-        auth, sql, catalog, images, imageBase: IMG_BASE, auctionHub: auctionHub!, onDonations: donationsChanged,
+        auth, sql, catalog, images, imageBase: IMG_BASE, auctionHub: auctionHub!, onDonations: donationsChanged, onShout: shout,
         stats: async () => ({
           online: await ccu(), visibleAvg: roomStats.aoiVisibleAvg,
           crowd: { crowded: roomStats.crowded, botsPaused: roomStats.botsPaused, aoiMax: roomStats.aoiMax },

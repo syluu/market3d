@@ -1,3 +1,4 @@
+import "./toast.css";
 import { formatVnd, type OrderNoticeMsg } from "../../shared/notify.ts";
 
 /**
@@ -14,7 +15,7 @@ const SWIPE_PX = 80;
 export interface ToastItem {
   /** Khóa gộp: cùng khóa thì thay nội dung, không thêm popup. */
   key: string;
-  tone: "new" | "paid" | "info" | "auction";
+  tone: "new" | "paid" | "info" | "auction" | "shout";
   title: string;
   body: string;
   /** Bấm vào popup này: mặc định mở danh sách đơn của người bán (configureOrderToasts); popup của người mua tự đặt. */

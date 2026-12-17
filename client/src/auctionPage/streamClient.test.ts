@@ -164,4 +164,19 @@ describe("connectAuctionStream", () => {
     expect(c.mode()).toBe("poll");
     c.close();
   });
+
+  it("khung shout: gọi onShout, không gọi onMessage, vẫn tính là có tin", () => {
+    const onMessage = vi.fn(), onShout = vi.fn();
+    const c = connectAuctionStream({ onMessage, onResync: vi.fn(), onShout, EventSourceImpl: ES });
+    const es = FakeES.last;
+    es.open();
+    const shout = { id: "x", at: 1, title: "T", body: "", url: "" };
+    es.send({ shout });
+    expect(onShout).toHaveBeenCalledTimes(1);
+    expect(onShout).toHaveBeenCalledWith(shout);
+    expect(onMessage).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(30_000); // dưới stallMs (40 giây) tính từ tin shout
+    expect(c.mode()).toBe("sse");
+    c.close();
+  });
 });

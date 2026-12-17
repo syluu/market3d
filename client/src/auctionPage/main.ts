@@ -8,6 +8,7 @@ import { initAuth, onAuthChange, signIn } from "../auth.ts";
 import { configureAuctionUi } from "../auction/lotModal.ts";
 import { applyAuctionMessage, emitAuctionEvent, loadAuction, loadWon, onAuctionEvent } from "../auction/store.ts";
 import { openWinModal } from "../auction/payment.ts";
+import { showShout } from "../shout.ts";
 import "./page.css";
 
 async function start() {
@@ -32,7 +33,7 @@ async function start() {
   });
 
   await Promise.all([loadAuction(), loadWon(!!me)]);
-  connectAuctionStream({ onMessage: applyAuctionMessage, onResync: () => { void loadAuction(); }, fetchState: loadAuction, onEvent: emitAuctionEvent });
+  connectAuctionStream({ onMessage: applyAuctionMessage, onResync: () => { void loadAuction(); }, fetchState: loadAuction, onEvent: emitAuctionEvent, onShout: showShout }); // đang ở chế độ poll thì không nhận tin báo (chấp nhận)
   render(html`<${App} imageBase=${cfg.imageBaseUrl} meId=${meId} />`, document.getElementById("root")!);
 }
 

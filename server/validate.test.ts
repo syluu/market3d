@@ -60,6 +60,8 @@ describe("parseId / parseUuid", () => {
 describe("parseShoutInput", () => {
   it("cắt khoảng trắng; body/url thiếu = rỗng", () => {
     expect(parseShoutInput({ title: "  Đấu giá bắt đầu ", body: "", url: "" })).toEqual({ title: "Đấu giá bắt đầu", body: "", url: "" });
+    expect(parseShoutInput({ title: "A", url: " /x " })).toEqual({ title: "A", body: "", url: "/x" });
+    expect(parseShoutInput({ title: "A", url: "https://a.vn/x" })).toEqual({ title: "A", body: "", url: "https://a.vn/x" });
     expect(parseShoutInput({ title: "A" })).toEqual({ title: "A", body: "", url: "" });
   });
   it("từ chối dữ liệu sai", () => {

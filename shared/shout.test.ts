@@ -8,7 +8,7 @@ describe("shoutUrl", () => {
     expect(shoutUrl("/auction/")).toBe("/auction/");
   });
   it("từ chối link lạ / quá dài", () => {
-    for (const bad of ["javascript:alert(1)", "//evil.com", "data:text/html,x", "ftp://a", "a.vn", "/" + "x".repeat(500)]) {
+    for (const bad of ["javascript:alert(1)", "//evil.com", "data:text/html,x", "ftp://a", "a.vn", "/\\evil.com", "https://a.vn\\@evil.com", "/a\u0000b", "/" + "x".repeat(500)]) {
       expect(shoutUrl(bad)).toBeNull();
     }
   });

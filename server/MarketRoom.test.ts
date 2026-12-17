@@ -6,7 +6,7 @@ import { EMOTE_BAR, EMOTE_BECKON, EMOTE_COOLDOWN_MS, EMOTE_DANCE, EMOTE_HIPHOP, 
 import { SIT_NOT_OWNER, SIT_NO_STALL, SIT_TOO_FAR, SellerHeartbeats } from "./presence.ts";
 import { startRoomServer } from "./test/roomServer.ts";
 import { clampWalk, stageLayout, STAGE_RAIL_GAP, walkArea } from "../shared/stage.ts";
-import { catalogChanged, purchased, renamed, sellerPing, setRows, setStallOwners, setStallSlots, world, type StallOwner } from "./world.ts";
+import { catalogChanged, purchased, renamed, sellerPing, shout, setRows, setStallOwners, setStallSlots, world, type StallOwner } from "./world.ts";
 import { CHAT_COOLDOWN_MS, MSG_CHAT_DUPLICATE, MSG_CHAT_TOO_FAST, MSG_INCENSE_FULL, MSG_TOSS_FULL, REST_GRACE_MS, kickUser } from "./MarketRoom.ts";
 import { INCENSE_SLOTS } from "../shared/incense.ts";
 import { BOTTLES, TOSS_LANES, TOSS_MIN_GAP_MS, laneSpot, powerFor, tossOutcome } from "../shared/ringToss.ts";
@@ -34,7 +34,7 @@ afterAll(async () => { await srv.stop(); });
 async function join(opts: Record<string, unknown> = {}) {
   const room: any = await new Client(srv.url).joinOrCreate(ROOM_NAME, { name: "T", ...opts });
   const msgs: { type: string; data: any }[] = [];
-  for (const type of ["correct", "sitDenied", "catalog", "pong", "chat", "chatDenied", "emote", "react", "purchase", "incenseSlot", "incenseDenied", "tossLane", "tossDenied", "tossRes", "tossBoard"]) room.onMessage(type, (data: any) => msgs.push({ type, data }));
+  for (const type of ["correct", "sitDenied", "catalog", "pong", "chat", "chatDenied", "emote", "react", "purchase", "incenseSlot", "incenseDenied", "tossLane", "tossDenied", "tossRes", "tossBoard", "shout"]) room.onMessage(type, (data: any) => msgs.push({ type, data }));
   let leftCode: number | null = null;
   room.onLeave((code: number) => { leftCode = code; });
   open.push(room);
@@ -637,5 +637,18 @@ describe("MarketRoom: ném vòng", () => {
     a.room.send("toss", { power: 0.5, aim: 0 });
     await sleep(200);
     expect(last(a.msgs, "tossRes")).toBeUndefined();
+  });
+
+  it("shout: mọi người trong chợ nhận cùng một tin", async () => {
+    const a = await join({ token: "tok1" });
+    const b = await join({ token: "tok2" });
+    await until(() => a.me() && b.me());
+    shout({ id: "s1", title: "Đấu giá", body: "", url: "", at: 1 });
+    await sleep(200);
+    for (const c of [a, b]) {
+      const got = c.msgs.filter((m) => m.type === "shout");
+      expect(got).toHaveLength(1);
+      expect(got[0].data).toMatchObject({ id: "s1", title: "Đấu giá" });
+    }
   });
 });

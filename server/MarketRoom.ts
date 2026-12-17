@@ -17,7 +17,7 @@ import { counterFrontMid, standPosition } from "../shared/seat.ts";
 import { clampWalk, walkSegment } from "../shared/stage.ts";
 import { AOI_HYSTERESIS, aoiSettings } from "./aoiSettings.ts";
 import { CrowdMode } from "../shared/crowd.ts";
-import { onAuctionChanged, onCatalogChanged, onDonationsChanged, onOrderNotice, onPurchase, onRenamed, onSellerOnline, onUserNotice, stallSlots, world, type Purchase } from "./world.ts";
+import { onAuctionChanged, onCatalogChanged, onDonationsChanged, onOrderNotice, onPurchase, onRenamed, onSellerOnline, onShout, onUserNotice, stallSlots, world, type Purchase } from "./world.ts";
 import type { OrderNoticeMsg } from "../shared/notify.ts";
 import { authorizeJoin, JoinRejectedError, type JoinIdentity } from "./joinAuth.ts";
 import { applyPresence, checkSit, computePresence, ownedStall } from "./presence.ts";
@@ -123,6 +123,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
   private offPurchase: (() => void) | null = null;
   private offOrderNotice: (() => void) | null = null;
   private offDonations: (() => void) | null = null;
+  private offShout: (() => void) | null = null;
   private offRenamed: (() => void) | null = null;
   private offUserNotice: (() => void) | null = null;
   private offToss: (() => void) | null = null;
@@ -155,6 +156,8 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     this.offOrderNotice = onOrderNotice((m) => this.toStallOwner(m));
     // Bảng vinh danh ủng hộ: vài trăm byte, chỉ gửi khi admin xác nhận / từ chối.
     this.offDonations = onDonationsChanged((m) => this.broadcast("donations", m));
+    // Thông báo tức thì của admin / cộng tác viên: phát nguyên tin cho mọi người đang trong chợ.
+    this.offShout = onShout((m) => this.broadcast("shout", m));
     // Người dùng đổi tên (PATCH /api/me): đổi tên nhân vật của họ đang trong chợ ngay, không cần vào lại.
     this.offRenamed = onRenamed((userId, name) => this.rename(userId, name));
     // Tin riêng cho một tài khoản (đơn của người mua đổi trạng thái, thanh toán đấu giá): gửi cho các phiên của họ.
@@ -494,6 +497,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
     this.offPurchase?.();
     this.offOrderNotice?.();
     this.offDonations?.();
+    this.offShout?.();
     this.offRenamed?.();
     this.offUserNotice?.();
     this.offToss?.();

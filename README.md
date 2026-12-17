@@ -10,6 +10,7 @@ npm run dev          # server Colyseus :2567 + client Vite :5173
 ```
 
 Mở http://localhost:5173 (thêm `?name=Ten` để vào thẳng). Mở nhiều tab để thấy đồng bộ.
+Dev server Vite chỉ nghe localhost; muốn mở từ điện thoại cùng mạng LAN: `VITE_HOST=1 npm run dev` (tắt khi xong, không để dev server mở ra mạng).
 
 Không có `DATABASE_URL` thì chợ vẫn chạy, nhưng mọi ô là "Cho thuê" và không có đăng nhập (ai cũng vào như khách, tự nhập tên). Muốn có sạp và đăng nhập Google: xem [`docs/supabase-setup.md`](docs/supabase-setup.md).
 

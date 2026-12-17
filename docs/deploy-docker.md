@@ -102,6 +102,18 @@ cd cho3d && git pull && cd deploy && docker compose up -d --build
 Chỉ container `app` được build lại; dữ liệu Postgres / MinIO nằm trong volume `cho3d_pgdata`, `cho3d_miniodata`.
 Người đang trong chợ bị ngắt vài giây rồi tự vào lại.
 
+**Bản vá bảo mật của image** (Node `node:22-bookworm-slim`, `postgres:16-alpine`, `nginx:1.30-alpine` là tag trôi: lệnh trên
+không tự tải bản mới). Mỗi tháng, hoặc khi Node / PostgreSQL / nginx ra bản vá:
+
+```bash
+cd cho3d/deploy && docker compose pull --ignore-pull-failures && docker compose build --pull && docker compose up -d
+docker compose exec app node -v          # vd. ≥ v22.24.0 (vá 12/2026)
+docker compose exec postgres postgres -V # vd. ≥ 16.16 (vá 11/2026)
+```
+
+Bản minor của PostgreSQL (16.x → 16.y) không cần dump / restore. Lưu ý: image MinIO community đã ngừng phát hành (10/2025),
+`--ignore-pull-failures` để lỗi tải `minio` (nếu Docker Hub không còn image) không chặn các image khác; container đang chạy không bị ảnh hưởng.
+
 ## 4. Chuyển dữ liệu cũ từ Supabase (một lần, lúc chuyển hẳn)
 
 > Làm đúng lúc chuyển (tắt hoặc chuyển hướng bản Render trước), nếu không đơn / lượt ủng hộ mới trên Render sẽ bị sót.

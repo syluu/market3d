@@ -6,7 +6,9 @@ const SERVER_PORT = Number(process.env.SERVER_PORT ?? 2567);
 
 export default defineConfig({
   server: {
-    host: true, port: 5173, fs: { allow: [".."] },
+    // Mặc định chỉ nghe localhost: dev server mở ra mạng là bề mặt tấn công (vd. CVE-2026-140097).
+    // Cần thử trên điện thoại cùng mạng LAN: VITE_HOST=1 npm run dev (nhớ tắt khi xong).
+    host: process.env.VITE_HOST === "1", port: 5173, fs: { allow: [".."] },
     // Dev: API cùng origin với trang → không cần CORS. Production: server phục vụ luôn client.
     // /auth: đăng nhập Google trực tiếp (GOOGLE_CLIENT_ID) — dev đặt GOOGLE_REDIRECT_URI=http://localhost:5173/auth/google/callback.
     proxy: { "/api": `http://localhost:${SERVER_PORT}`, "/auth": `http://localhost:${SERVER_PORT}` },

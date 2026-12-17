@@ -1,5 +1,6 @@
 import { AWNING_COLORS, NAME_MAX_LEN, sanitizeLook, type Look } from "../shared/config.ts";
 import { MAX_SLOT, STALL_NAME_MAX } from "../shared/admin.ts";
+import { SHOUT_BODY_MAX, SHOUT_TITLE_MAX, shoutUrl, type ShoutInput } from "../shared/shout.ts";
 import { parseSettingsPatch, type MarketSettings } from "../shared/settings.ts";
 
 /** Lỗi dữ liệu đầu vào → HTTP 400 với message này. */
@@ -123,4 +124,24 @@ export function parseSettingsInput(body: unknown): Partial<MarketSettings> {
   const r = parseSettingsPatch(body);
   if (!r.ok) throw new ValidationError(r.error);
   return r.value;
+}
+
+/** POST /api/admin/shout: tiêu đề 1–60, nội dung 0–200, link rỗng/http(s)/đường dẫn nội bộ. */
+export function parseShoutInput(body: unknown): ShoutInput {
+  const b = asObject(body);
+  for (const k of Object.keys(b)) {
+    if (k !== "title" && k !== "body" && k !== "url") throw new ValidationError(`Trường lạ: ${k}`);
+  }
+  const text = (v: unknown, label: string): string => {
+    if (typeof v !== "string") throw new ValidationError(`${label} không hợp lệ`);
+    if (v.includes("\u0000")) throw new ValidationError(`${label} chứa ký tự không hợp lệ`);
+    return v.trim();
+  };
+  const title = text(b.title, "Tiêu đề");
+  if (!title || title.length > SHOUT_TITLE_MAX) throw new ValidationError(`Tiêu đề cần 1–${SHOUT_TITLE_MAX} ký tự`);
+  const msg = b.body === undefined ? "" : text(b.body, "Nội dung");
+  if (msg.length > SHOUT_BODY_MAX) throw new ValidationError(`Nội dung tối đa ${SHOUT_BODY_MAX} ký tự`);
+  const url = shoutUrl(b.url === undefined ? "" : text(b.url, "Link"));
+  if (url === null) throw new ValidationError("Link phải bắt đầu bằng http://, https:// hoặc /");
+  return { title, body: msg, url };
 }

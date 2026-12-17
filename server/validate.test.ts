@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normEmail, parseId, parseStallInput, parseUserPatch, parseUuid, ValidationError } from "./validate.ts";
+import { normEmail, parseId, parseShoutInput, parseStallInput, parseUserPatch, parseUuid, ValidationError } from "./validate.ts";
 
 describe("normEmail", () => {
   it("chuẩn hóa chữ thường, bỏ khoảng trắng", () => {
@@ -54,5 +54,18 @@ describe("parseId / parseUuid", () => {
   it("uuid", () => {
     expect(parseUuid("00000000-0000-0000-0000-000000000001")).toBe("00000000-0000-0000-0000-000000000001");
     expect(() => parseUuid("abc")).toThrow(ValidationError);
+  });
+});
+
+describe("parseShoutInput", () => {
+  it("cắt khoảng trắng; body/url thiếu = rỗng", () => {
+    expect(parseShoutInput({ title: "  Đấu giá bắt đầu ", body: "", url: "" })).toEqual({ title: "Đấu giá bắt đầu", body: "", url: "" });
+    expect(parseShoutInput({ title: "A" })).toEqual({ title: "A", body: "", url: "" });
+  });
+  it("từ chối dữ liệu sai", () => {
+    for (const bad of [null, [], {}, { title: "   " }, { title: "x".repeat(61) }, { title: "A", body: "x".repeat(201) },
+      { title: "A", url: "javascript:x" }, { title: 5 }, { title: "A\u0000" }, { title: "A", extra: 1 }]) {
+      expect(() => parseShoutInput(bad)).toThrow(ValidationError);
+    }
   });
 });

@@ -22,7 +22,7 @@ import { SupabaseImageStore, type ImageStore } from "./imageStore.ts";
 import { S3ImageStore, s3ImageBaseUrl } from "./s3ImageStore.ts";
 import { sellerApiRoutes } from "./api/seller.ts";
 import { startOrphanCleanup } from "./seller/cleanup.ts";
-import { catalogChanged, donationsChanged, onAuctionChanged, orderNotice, purchased, renamed, setRows, setStallOwners, setStallSlots, shout, world } from "./world.ts";
+import { catalogChanged, donationsChanged, onAuctionChanged, onShout, orderNotice, purchased, renamed, setRows, setStallOwners, setStallSlots, shout, world } from "./world.ts";
 import type { StallOwner } from "./world.ts";
 import { AuctionHub } from "./auctions/hub.ts";
 import { auctionApiRoutes } from "./api/auctions.ts";
@@ -163,7 +163,7 @@ const server = defineServer({
       });
       const seller = sellerApiRoutes(app, { auth, sql, catalog, images });
       orderApiRoutes(app, { auth, sql, seller, onOrder: purchased, onNotice: orderNotice, onPaymentChanged: () => catalog.reload() });
-      auctionApiRoutes(app, { auth, sql, hub: auctionHub!, images, subscribe: onAuctionChanged });
+      auctionApiRoutes(app, { auth, sql, hub: auctionHub!, images, subscribe: onAuctionChanged, subscribeShout: onShout });
       donationApiRoutes(app, { auth, sql, onChanged: donationsChanged });
       rentRoutes(app, { auth, sql, catalog });
       tarotApiRoutes(app, { auth, sql, apiKey: env.openRouterKey });

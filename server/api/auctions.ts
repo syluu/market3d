@@ -8,6 +8,7 @@ import type { ImageStore } from "../imageStore.ts";
 import { RateLimiter, rateLimit, rateLimitByIp } from "../rateLimit.ts";
 import { handle } from "./handle.ts";
 import type { AuctionHub } from "../auctions/hub.ts";
+import type { ShoutMsg } from "../../shared/shout.ts";
 import { AuctionStream } from "../auctions/stream.ts";
 import { placeBid } from "../auctions/bids.ts";
 import { loadAuctionCatalog, loadLotPublic } from "../auctions/state.ts";
@@ -48,6 +49,8 @@ export interface AuctionDeps {
   subscribe?: (fn: (m: AuctionMessage) => void) => () => void;
   /** Test thay luồng SSE. */
   stream?: AuctionStream;
+  /** Đăng ký nhận tin shout (thông báo tức thì cho cả chợ) để đẩy qua SSE của trang /auction. */
+  subscribeShout?: (fn: (m: ShoutMsg) => void) => () => void;
 }
 
 export interface AdminAuctionDeps {
@@ -135,7 +138,7 @@ export function auctionApiRoutes(app: Application, d: AuctionDeps) {
   const catalogLimit = rateLimitByIp(d.limits?.catalog ?? new RateLimiter(PUBLIC_LIMIT_PER_MIN), d.proxyHops);
   const lotLimit = rateLimitByIp(d.limits?.lot ?? new RateLimiter(PUBLIC_LIMIT_PER_MIN), d.proxyHops);
   // Luồng SSE cho trang /auction; đăng ký trước /:id.
-  const stream = d.stream ?? (d.subscribe ? new AuctionStream({ state: () => d.hub.state(), subscribe: d.subscribe }) : null);
+  const stream = d.stream ?? (d.subscribe ? new AuctionStream({ state: () => d.hub.state(), subscribe: d.subscribe, shouts: d.subscribeShout }) : null);
   if (stream) app.get("/api/auctions/stream", stream.handler(d.proxyHops));
   app.get("/api/auctions/catalog", catalogLimit, handle(async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");

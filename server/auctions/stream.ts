@@ -1,10 +1,13 @@
 import type { Request, RequestHandler, Response } from "express";
 import type { AuctionMessage, AuctionPublic } from "../../shared/auction.ts";
+import type { ShoutMsg } from "../../shared/shout.ts";
 import { clientIp } from "../rateLimit.ts";
 
 export interface AuctionStreamOptions {
   state: () => Promise<AuctionPublic>;
   subscribe: (fn: (m: AuctionMessage) => void) => () => void;
+  /** Tin phát cho cả chợ (shout): gửi dạng `{ shout }` sau khung state đầu; tin đến trước đó thì bỏ. */
+  shouts?: (fn: (m: ShoutMsg) => void) => () => void;
   /** Mặc định 300: cả văn phòng có thể chung một IP công cộng. */
   maxPerIp?: number;
   maxTotal?: number;
@@ -39,12 +42,14 @@ export class AuctionStream {
       this.perIp.set(ip, (this.perIp.get(ip) ?? 0) + 1);
 
       let unsubscribe: (() => void) | undefined;
+      let unsubscribeShout: (() => void) | undefined;
       let timer: NodeJS.Timeout | undefined;
       let closed = false;
       const close = () => {
         if (closed) return;
         closed = true;
         unsubscribe?.();
+        unsubscribeShout?.();
         if (timer) clearInterval(timer);
         this.total--;
         const n = (this.perIp.get(ip) ?? 1) - 1;
@@ -70,6 +75,8 @@ export class AuctionStream {
       let ready = false;
       const send = (m: AuctionMessage) => { if (!closed) res.write(`data: ${JSON.stringify(m)}\n\n`); };
       unsubscribe = this.o.subscribe((m) => { if (ready) send(m); else buffered.push(m); });
+      // Tin shout cũ không phát lại: trước khi gửi khung state đầu (ready=false) thì bỏ.
+      unsubscribeShout = this.o.shouts?.((shout) => { if (ready && !closed) res.write(`data: ${JSON.stringify({ shout })}\n\n`); });
 
       this.o.state().then((state) => {
         if (closed) return;

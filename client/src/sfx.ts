@@ -115,6 +115,19 @@ export function playAuctionStart() {
   setTimeout(() => out.disconnect(), 4500);
 }
 
+/** Thông báo của Ban quản lý: ba tiếng chuông ngắn đi lên (~1,5 s), nhẹ hơn và khác hồi chiêng đấu giá. */
+export function playShout() {
+  if (!ctx || ctx.state !== "running") return;
+  const c = ctx, t = c.currentTime + 0.02;
+  const out = c.createGain();
+  out.gain.value = 0.35;
+  out.connect(c.destination);
+  bell(c, out, t, 784, 0.5, 1.0); // G5
+  bell(c, out, t + 0.22, 988, 0.5, 1.0); // B5
+  bell(c, out, t + 0.44, 1319, 0.55, 1.1); // E6
+  setTimeout(() => out.disconnect(), 2500);
+}
+
 /** Ném vòng: tiếng "vút" nhẹ lúc vòng rời tay (nhiễu lọc, tần số quét xuống). */
 export function playWhoosh() {
   if (!ctx || ctx.state !== "running") return;

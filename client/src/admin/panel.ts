@@ -8,6 +8,7 @@ import { BannersTab } from "./banners.ts";
 import { StageTab } from "./stage.ts";
 import { AuctionsTab } from "./auctions.ts";
 import { AnnouncementsTab } from "./announcements.ts";
+import { BroadcastCard } from "./broadcast.ts";
 import { EventsTab } from "./events.ts";
 import { StreetBannersCard } from "./streetBanners.ts";
 import { DonationsTab } from "./donations.ts";
@@ -41,7 +42,7 @@ export function AdminTabView(p: { tab: AdminTab; meId: string; imageBase: string
     case "stage": return html`<${StageTab} imageBase=${p.imageBase} />`;
     case "auctions": return html`<${AuctionsTab} imageBase=${p.imageBase} />`;
     case "donations": return html`<${DonationsTab} canDelete=${p.staff === "admin"} />`;
-    case "announcements": return html`<${AnnouncementsTab} imageBase=${p.imageBase} /><${StreetBannersCard} imageBase=${p.imageBase} />`;
+    case "announcements": return html`<${BroadcastCard} /><${AnnouncementsTab} imageBase=${p.imageBase} /><${StreetBannersCard} imageBase=${p.imageBase} />`;
     case "events": return html`<${EventsTab} />`;
     case "settings": return html`<${SettingsTab} imageBase=${p.imageBase} />`;
     case "collabs": return html`<${CollabsTab} />`;

@@ -1,3 +1,4 @@
+import type { ShoutMsg } from "../../../shared/shout.ts";
 import type { AuctionEvent, AuctionMessage, AuctionPublic } from "../../../shared/auction.ts";
 
 export interface StreamOptions {
@@ -19,6 +20,8 @@ export interface StreamOptions {
   stallMs?: number;
   /** Tin giả khi đang poll (poll không có tin room): "update" khi trạng thái đổi, "end" khi món đang đấu vừa chốt / hủy. */
   onEvent?: (e: AuctionEvent, s: AuctionPublic) => void;
+  /** Tin báo của Ban quản lý (khung `{ shout }`, không có state). Chỉ nhận khi đang SSE. */
+  onShout?: (m: ShoutMsg) => void;
 }
 
 /**
@@ -95,8 +98,9 @@ export function connectAuctionStream(o: StreamOptions): { close(): void; mode():
         mode = "sse"; clearInterval(timer); clearInterval(retryTimer);
         o.onResync();
       }
-      let m: (Partial<AuctionMessage> & { state?: AuctionPublic }) | null;
+      let m: (Partial<AuctionMessage> & { state?: AuctionPublic; shout?: ShoutMsg }) | null;
       try { m = JSON.parse(ev.data); } catch { return; }
+      if (m?.shout) { o.onShout?.(m.shout); return; }
       if (!m || !m.state) return;
       prev = m.state;
       o.onMessage(m.event ? (m as AuctionMessage) : { state: m.state, event: { type: "update" }, seq: m.seq });

@@ -4,12 +4,15 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { AuctionStream } from "./stream.ts";
 import type { AuctionMessage, AuctionPublic } from "../../shared/auction.ts";
+import type { ShoutMsg } from "../../shared/shout.ts";
 
 const state = { seq: 7, live: null } as unknown as AuctionPublic;
 
 function setup(o: { maxPerIp?: number; state?: () => Promise<AuctionPublic> } = {}) {
   const listeners = new Set<(m: AuctionMessage) => void>();
+  const shoutListeners = new Set<(m: ShoutMsg) => void>();
   const stream = new AuctionStream({
+    shouts: (fn) => { shoutListeners.add(fn); return () => { shoutListeners.delete(fn); }; },
     state: o.state ?? (async () => state),
     subscribe: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
     maxPerIp: o.maxPerIp,
@@ -17,8 +20,8 @@ function setup(o: { maxPerIp?: number; state?: () => Promise<AuctionPublic> } = 
   });
   const app = express();
   app.get("/api/auctions/stream", stream.handler(0));
-  return new Promise<{ url: string; stream: AuctionStream; listeners: typeof listeners }>((resolve) => {
-    server = app.listen(0, () => resolve({ url: `http://127.0.0.1:${(server!.address() as AddressInfo).port}/api/auctions/stream`, stream, listeners }));
+  return new Promise<{ url: string; stream: AuctionStream; listeners: typeof listeners; shoutListeners: typeof shoutListeners }>((resolve) => {
+    server = app.listen(0, () => resolve({ url: `http://127.0.0.1:${(server!.address() as AddressInfo).port}/api/auctions/stream`, stream, listeners, shoutListeners }));
   });
 }
 
@@ -57,6 +60,21 @@ describe("AuctionStream", () => {
     await until(() => stream.size === 0);
     expect(stream.size).toBe(0);
     expect(listeners.size).toBe(0);
+  });
+
+  it("shout: chuyển tin dạng { shout }, đóng kết nối thì hủy đăng ký", async () => {
+    const { url, stream, shoutListeners } = await setup();
+    const ac = new AbortController();
+    const res = await fetch(url, { signal: ac.signal });
+    const reader = res.body!.getReader();
+    await readUntil(reader, /data: .*\n\n/);
+    expect(shoutListeners.size).toBe(1);
+    const shout: ShoutMsg = { id: "s1", at: 1, title: "Đấu giá", body: "Bắt đầu rồi", url: "/auction" };
+    [...shoutListeners].forEach((f) => f(shout));
+    expect(await readUntil(reader, /"shout"/)).toContain(`data: ${JSON.stringify({ shout })}\n\n`);
+    ac.abort();
+    await until(() => stream.size === 0);
+    expect(shoutListeners.size).toBe(0);
   });
 
   it("vượt maxPerIp → 503 JSON", async () => {

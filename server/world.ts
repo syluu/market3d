@@ -5,6 +5,7 @@ import { SellerHeartbeats } from "./presence.ts";
 import type { AuctionMessage } from "../shared/auction.ts";
 import type { OrderNoticeMsg } from "../shared/notify.ts";
 import type { DonationMsg } from "../shared/donations.ts";
+import type { ShoutMsg } from "../shared/shout.ts";
 import type { UserNotice } from "../shared/userNotice.ts";
 import { DEFAULT_BOTS, type BotSettings } from "../shared/settings.ts";
 
@@ -126,6 +127,18 @@ export function onDonationsChanged(fn: (m: DonationMsg) => void): () => void {
 
 export function donationsChanged(m: DonationMsg) {
   for (const fn of donationListeners) fn(m);
+}
+
+// ---- Thông báo tức thì: admin / cộng tác viên phát → room gửi cho mọi người đang trong chợ ----
+const shoutListeners = new Set<(m: ShoutMsg) => void>();
+
+export function onShout(fn: (m: ShoutMsg) => void): () => void {
+  shoutListeners.add(fn);
+  return () => { shoutListeners.delete(fn); };
+}
+
+export function shout(m: ShoutMsg) {
+  for (const fn of shoutListeners) fn(m);
 }
 
 // ---- Đổi tên hiển thị (PATCH /api/me) → room đổi tên nhân vật đang ở trong chợ ngay ----

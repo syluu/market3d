@@ -54,6 +54,8 @@ import {
 } from "./cameraZoom.ts";
 import { onUiLockChange, uiLocked } from "./uiLock.ts";
 import { dashboardMeChanged, showSellerOrders, toggleDashboard, type DashMode } from "./dashboard.ts";
+import { showShout } from "./shout.ts";
+import type { ShoutMsg } from "../../shared/shout.ts";
 import { clearToasts, configureOrderToasts, dismissToast, noticeToToast, showToast } from "./orderToast.ts";
 import { staffTitle } from "../../shared/admin.ts";
 import { ORDERS_REFRESH, type OrderNoticeMsg } from "../../shared/notify.ts";
@@ -1159,6 +1161,8 @@ async function join() {
   // Đấu giá: server gửi trạng thái mỗi khi đổi; vào (lại) phòng thì tải lại một lần cho chắc (có thể đã lỡ tin lúc mất kết nối).
   room.onMessage("auction", (m: AuctionMessage) => applyAuctionMessage(m));
   void loadAuction();
+  // Ban quản lý báo cả chợ (popup + chuông).
+  room.onMessage("shout", (m: ShoutMsg) => showShout(m));
   room.onMessage("emote", (m: EmoteMsg) => {
     const r = remotes.get(m.from);
     if (!r) return;

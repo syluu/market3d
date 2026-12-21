@@ -5,6 +5,7 @@ import {
 } from "./config.ts";
 import { STALL_DEPTH } from "./seat.ts";
 import { RING_BOOTH, laneSpot } from "./ringToss.ts";
+import { SHOOT_BOOTH } from "./shootingGallery.ts";
 import {
   STAGE_DECK_HALF_W, STAGE_DECK_Y, STAGE_PLAZA_HALF_W, STAGE_RAIL_GAP, STAGE_STEPS_HALF_W,
   SEGMENT_TOLERANCE, clampWalk, detour, donationStageSpot, groundHeight, nextWaypoint, stageCameraClip, stageLayout, walkArea, walkBlocks, walkExtent, walkSegment, walkable,
@@ -69,6 +70,8 @@ describe("clampWalk / walkSegment", () => {
     for (let i = 0; i < 3; i++) expect(clampWalk(rects, laneSpot(i).x, laneSpot(i).z)).toEqual(laneSpot(i)); // chỗ ném vòng
     expect(walkable(rects, TAROT_TENT.x, TAROT_TENT.z)).toBe(false);
     expect(walkable(rects, RING_BOOTH.x + 3, RING_BOOTH.z)).toBe(false);
+    expect(clampWalk(rects, SHOOT_BOOTH.x, SHOOT_BOOTH.z)).toEqual({ x: SHOOT_BOOTH.x, z: SHOOT_BOOTH.z }); // chỗ đứng bắn bia
+    expect(walkable(rects, SHOOT_BOOTH.x - 1.5, SHOOT_BOOTH.z)).toBe(false); // không đi vào trong gian bắn bia
     const box = donationStageSpot(MIN_ROWS); // hòm cạnh sân khấu: ngoài vùng đi, sát mép sân trước
     expect(clampWalk(rects, box.x, box.z).x).toBe(STAGE_PLAZA_HALF_W);
     expect(box.z).toBeLessThan(L.frontZ);

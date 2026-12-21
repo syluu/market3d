@@ -4,6 +4,7 @@ import {
 } from "./config.ts";
 import { STALL_DEPTH, STALL_WIDTH } from "./seat.ts";
 import { RING_BOOTH, TOSS_LANES, laneLocalX } from "./ringToss.ts";
+import { SHOOT_BACK_Z, SHOOT_BOOTH, SHOOT_COUNTER_Z, SHOOT_HALF_W } from "./shootingGallery.ts";
 
 /**
  * Sân khấu lớn ở cuối chợ (trong stageZone, quay mặt về phía cổng = z âm). Hàm thuần dùng chung cho server
@@ -99,7 +100,8 @@ const box = (x0: number, x1: number, z0: number, z1: number): Bounds =>
  *  - hai dãy sạp (scene.ts): mặt trước sạp |x| = STALL_OFFSET_X − STALL_DEPTH/2, có chậu cây và bảng MENU nhô ra lối đi;
  *    chặn liền từ sạp đầu tới sạp cuối, ra tới mép cỏ (khe giữa hai sạp chỉ ~1 m, sau lưng sạp là cỏ);
  *  - chân cổng + đồ trang trí hai bên cổng theo chủ đề (gate.ts: cột ±7.3, bồn cây / cây thông / hộp quà tới |x| ≈ 11.7);
- *  - bàn thờ (altar.ts), hòm công đức đầu chợ (donationBox.ts), gian ném vòng (ringToss.ts), lều Tarot (tarotTent.ts).
+ *  - bàn thờ (altar.ts), hòm công đức đầu chợ (donationBox.ts), gian ném vòng (ringToss.ts), gian bắn bia
+ *    (shootingGallery.ts), lều Tarot (tarotTent.ts).
  */
 export function walkBlocks(rows: number): Bounds[] {
   const front = STALL_OFFSET_X - STALL_DEPTH / 2 - 0.7; // chậu cây trước sạp ở ~0.45 m, bảng MENU ~0.15 m
@@ -118,6 +120,8 @@ export function walkBlocks(rows: number): Bounds[] {
     box(DONATION_GATE.x - 0.6 - 0.1, DONATION_GATE.x + 0.6 + PAD, DONATION_GATE.z - 0.8 - PAD, DONATION_GATE.z + 0.8 + PAD),
     // Gian ném vòng: từ vạch ném (chừa chỗ đứng) tới vách sau, phủ cả khoảng vòng bay.
     box(RING_BOOTH.x + 0.35, PAVED_HALF_W + 1, RING_BOOTH.z - W, RING_BOOTH.z + W),
+    // Gian bắn bia (bên trái lối đi, quầy quay ra lối đi): từ mặt quầy tới vách sau.
+    box(SHOOT_BOOTH.x - SHOOT_COUNTER_Z + PAD, SHOOT_BOOTH.x - SHOOT_BACK_Z - 0.3 - PAD, SHOOT_BOOTH.z - SHOOT_HALF_W - PAD, SHOOT_BOOTH.z + SHOOT_HALF_W + PAD),
     // Lều Tarot.
     box(TAROT_TENT.x - tent + 0.2, TAROT_TENT.x + tent, TAROT_TENT.z - tent, TAROT_TENT.z + tent),
   ];

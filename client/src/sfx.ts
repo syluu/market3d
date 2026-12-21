@@ -178,3 +178,36 @@ export function playRingDrop() {
   o.start(t);
   o.stop(t + 0.15);
 }
+
+/**
+ * Bắn bia (shootingGame.ts): một tiếng dao động ngắn, tần số có thể quét từ `freq` tới `to`.
+ * Tắt dần theo hàm mũ trong `dur` giây.
+ */
+export function playTone(freq: number, dur: number, opts: { to?: number; vol?: number; type?: OscillatorType } = {}) {
+  if (!ctx || ctx.state !== "running") return;
+  const c = ctx, t = c.currentTime + 0.005;
+  const o = c.createOscillator(), a = c.createGain();
+  o.type = opts.type ?? "square";
+  o.frequency.setValueAtTime(freq, t);
+  if (opts.to) o.frequency.exponentialRampToValueAtTime(opts.to, t + dur);
+  a.gain.setValueAtTime(opts.vol ?? 0.08, t);
+  a.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(a).connect(c.destination);
+  o.start(t);
+  o.stop(t + dur + 0.02);
+}
+
+/** Bắn bia: một nhát nhiễu trắng tắt dần (tiếng súng, tiếng nổ). */
+export function playNoise(dur: number, vol = 0.15) {
+  if (!ctx || ctx.state !== "running") return;
+  const c = ctx, t = c.currentTime + 0.005;
+  const len = Math.max(1, Math.floor(c.sampleRate * dur));
+  const buf = c.createBuffer(1, len, c.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 2;
+  const src = c.createBufferSource(), a = c.createGain();
+  src.buffer = buf;
+  a.gain.value = vol;
+  src.connect(a).connect(c.destination);
+  src.start(t);
+}

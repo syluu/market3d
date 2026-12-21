@@ -888,3 +888,21 @@ body.rt-on .seat-btn, body.rt-on .joystick, body.rt-on .qb, body.rt-on .hint, bo
 .rtb-list .rtb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rtb-list .rtb-hits { text-align: right; }
 .rtb-note { margin-top: 12px; font-size: 12px; }
+
+/* ---------- Bắn bia (shootingGallery.ts / shootingGame.ts) ---------- */
+.sg-btn { background: linear-gradient(180deg, #e8364f, #a3122a); box-shadow: 0 4px 16px rgba(163, 18, 42, .35), inset 0 0 0 2px rgba(255, 220, 170, .55); }
+body.sg-on .seat-btn, body.sg-on .joystick, body.sg-on .qb, body.sg-on .hint, body.sg-on .right-col, body.sg-on .where { display: none !important; }
+.sg-overlay { position: fixed; inset: 0; z-index: 60; background: #120e2b; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.sg-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+.sg-exit { position: absolute; top: max(10px, env(safe-area-inset-top)); right: 10px; z-index: 1; border: 0; border-radius: 999px; padding: 8px 14px; background: rgba(0, 0, 0, .45); color: #fff; font: 600 14px "Be Vietnam Pro", system-ui, sans-serif; cursor: pointer; }
+.sg-exit:hover { background: rgba(0, 0, 0, .65); }
+.sg-result { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 2; width: min(360px, calc(100vw - 32px)); padding: 22px 20px 18px; border-radius: 18px; background: rgba(18, 14, 43, .94); color: #fff; text-align: center; font-family: "Be Vietnam Pro", system-ui, sans-serif; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); }
+.sg-result.hidden { display: none; }
+.sg-res-title { font-size: 20px; font-weight: 800; color: #ffd43b; }
+.sg-res-score { margin: 6px 0 4px; font-size: 52px; font-weight: 900; color: #3ddc84; line-height: 1.1; }
+.sg-res-score small { font-size: 18px; color: #cfd3ff; font-weight: 600; }
+.sg-res-stats, .sg-res-best { font-size: 14px; color: #cfd3ff; margin-top: 4px; }
+.sg-res-act { display: flex; gap: 10px; justify-content: center; margin-top: 16px; }
+.sg-res-act button { flex: 1; border: 0; border-radius: 999px; padding: 11px 0; font: 700 15px "Be Vietnam Pro", system-ui, sans-serif; cursor: pointer; }
+.sg-again { background: #3ddc84; color: #0b2a17; }
+.sg-quit { background: rgba(255, 255, 255, .14); color: #fff; }

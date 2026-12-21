@@ -28,6 +28,7 @@ import { api, ApiError, getConfig, loadCatalog } from "./api.ts";
 import { clampWalk, detour, donationStageSpot, groundHeight, nextWaypoint, stageCameraClip, stageLayout, walkArea } from "../../shared/stage.ts";
 import { mountEvents } from "./events.ts";
 import { createRingToss } from "./ringToss.ts";
+import { createShootingGallery } from "./shootingGallery.ts";
 import type { TossBoard, TossLaneMsg, TossResMsg } from "../../shared/ringToss.ts";
 import type { MarketEvent } from "../../shared/events.ts";
 import type { AvatarStyle, PublicSettings } from "../../shared/settings.ts";
@@ -1308,6 +1309,10 @@ addEventListener("keydown", (e) => {
     }
     return;
   }
+  if (e.key.toLowerCase() === "f" && shooting.near) {
+    if (!e.repeat) void shooting.start();
+    return;
+  }
   if (e.key === "Escape" && (emoteMenuOpen() || dancePickOpen())) { toggleEmoteMenu(false); closeDancePick(); return; }
   if (e.key.toLowerCase() === "p" && !e.ctrlKey && !e.altKey && !e.metaKey) { if (!e.repeat) photo.shoot(); return; }
   // Phím 1–9, 0, -, =: động tác theo thứ tự trong bảng (không nhận Ctrl/Alt/Cmd + phím của trình duyệt).
@@ -1599,6 +1604,23 @@ const ringToss = createRingToss({
   note: (t) => note(t),
   cheer: () => doEmote(EMOTE_CHEER),
   send: (type, data) => { if (!room?.connection.isOpen) return false; room.send(type, data); return true; },
+});
+
+// ---------- Gian bắn bia ở đầu chợ (shootingGallery.ts): trò 2D phủ kín màn hình, lúc chơi thì ngừng vẽ chợ 3D ----------
+const shooting = createShootingGallery({
+  scene, camera,
+  pos: () => (me ? my : null),
+  canPlay: () => !!me && !!room && !sitting && !customizing && !selfie && !uiLocked() && me.pose !== POSE_INCENSE && !incensePending && !ringToss.active,
+  name: () => myName,
+  note: (t) => note(t),
+  face: (yaw) => { if (me) me.yaw = yaw; },
+  onActive: (on) => {
+    document.body.classList.toggle("sg-on", on);
+    keys.clear();
+    moveTarget = null;
+    if (!on) last = performance.now(); // khung hình đầu sau khi chơi không tính cả quãng đã dừng
+  },
+  onFinish: (r) => { if (r.score >= 300) doEmote(EMOTE_CHEER); },
 });
 
 /** Zoom đích (cuộn / chụm đặt) và zoom đang dùng (tiến dần tới đích mỗi khung hình). Nhớ qua các lần vào chợ. */
@@ -1923,6 +1945,8 @@ const perf = { fps: 0, frameP95: 0, drawCalls: 0, triangles: 0, ping: NaN, playe
   get myPos() { return { x: my.x, z: my.z }; },
   /** Gian ném vòng (ringToss.ts). */
   get ringToss() { return ringToss; },
+  /** Gian bắn bia (shootingGallery.ts). */
+  get shooting() { return shooting; },
   /** Số vật chọn được trong cảnh (bảng menu + món trên quầy). */
   get pickables() { return market.pickables.reduce((n, s) => n + s.items.length, 0); },
   stallIdAt: (code: string) => market.slots.find((s) => s.code === code)?.stall?.id ?? null,
@@ -2057,6 +2081,8 @@ function frame(now: number) {
   frameTimes.push(now - last);
   if (frameTimes.length > 120) frameTimes.shift();
   last = now;
+  // Đang bắn bia: trò vẽ trên canvas riêng phủ kín màn hình, chợ 3D không vẽ / không cập nhật gì.
+  if (shooting.active) { requestAnimationFrame(frame); return; }
 
   // 1) Di chuyển nhân vật của mình NGAY (client-side prediction); server chỉ sửa khi sai.
   if (me && customizing) {
@@ -2263,6 +2289,7 @@ function frame(now: number) {
   updateApproach();
   updateRoute();
   ringToss.update(dt);
+  shooting.update();
   updateIncense(now);
   updateHover();
   rentBtn.update(camera, vacantSlots(), my.x, my.z);

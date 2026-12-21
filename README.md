@@ -234,6 +234,16 @@ Admin / cộng tác viên lên lịch các hoạt động của chợ (đấu gi
   - **Đi tới** đi bộ qua các điểm giữa lối (ra khỏi chỗ trước bàn thờ / hai bên sân trước, đầu chợ) để không vướng góc giữa các vùng đi; tới sạp thì như bấm bảng MENU của sạp (tới nơi mở menu). Tự đi bằng phím / joystick / chạm thì bỏ lộ trình.
 - **Code:** `shared/events.ts` (kiểm tra dữ liệu, tính các lần diễn ra theo giờ Việt Nam UTC+7, nhắc, nhãn — hàm thuần, có test), `client/src/events.ts` (ô, popup, nhắc, dòng trên thẻ vào chợ), `client/src/ticker.ts` (`alert()`), `goToEvent` trong `main.ts`, tab `client/src/admin/events.ts`.
 
+### Trò chơi: bắn bia
+
+Gian bắn bia ở đầu chợ, bên trái lối đi (đối diện gian ném vòng, giữa bàn thờ và sạp hàng 1). Đứng gần sẽ hiện nút **🔫 Bắn bia (F)**.
+
+- **Chơi:** 60 giây, một người, trên lớp canvas 2D phủ kín màn hình. Cảm ứng: chạm vào bia là bắn. Chuột: rê để ngắm, bấm để bắn (chuột phải: nạp đạn). Bàn phím: mũi tên / WASD ngắm, Space bắn, R nạp, Esc thôi. Băng 6 viên, hết đạn tự nạp 1 giây. Vòng ngoài 10, hồng tâm 25, ngôi sao 50, bom −30; trúng liền 5 / 10 phát nhân ×2 / ×3. Màn dọc: khung chơi hẹp và cao hơn, bia to hơn 1,3 lần.
+- **Không làm nặng chợ:** code trò (`shootingGame.ts`, ~6 KB gzip) chỉ tải khi bấm chơi. Trong lúc chơi, `main.ts` bỏ qua cả khung hình chợ 3D (không vẽ, không cập nhật). Gian trong chợ: 2 draw call (gian gộp một geometry màu đỉnh + biển tên), ẩn khi camera xa hơn 65 m. Đo trên Chrome giả lập điện thoại 390 × 844, CPU chậm 4×: dạo chợ 88 FPS, đang bắn bia 144 FPS (giới hạn màn hình).
+- **Điểm:** kỷ lục lưu ở máy (`localStorage`, khóa `shootingGallery.best`); chưa có bảng điểm chung (điểm do client tính, cần server tính như ném vòng trước khi lên bảng chung). Được ≥ 300 điểm thì nhân vật tự hoan hô.
+
+Code: `shared/shootingGallery.ts` (vị trí gian), `client/src/shootingGallery.ts` (gian 3D, nút, bật / tắt), `client/src/shootingGame.ts` (trò chơi, chuyển từ "Bắn bia" của mobile-control), khối chặn đi ở `walkBlocks` (`shared/stage.ts`).
+
 ### Trò chơi: ném vòng cổ chai
 
 Gian ném vòng ở lối vào, bên phải lối đi (cạnh hòm công đức, giữa cổng và đầu chợ), có **3 làn** cho 3 người ném cùng lúc. Đứng gần gian sẽ hiện hai nút: **🎯 Ném vòng (E)** và **🏆 Bảng điểm**.

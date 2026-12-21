@@ -26,8 +26,8 @@ export interface HubDeps {
   /** Món chốt có người thắng → Google Chat cho admin. Mặc định notifyLotWon (webhook đấu giá); test thay. */
   onWon?: (lotId: number) => void;
   /** Món vừa mở / vừa chốt (mọi kết quả) → tin vào Space chung. Mặc định notifyLotStarted / notifyLotClosed; test thay. */
-  onStarted?: (lotId: number) => void;
-  onClosed?: (lotId: number) => void;
+  onStarted?: (lotId: number) => unknown;
+  onClosed?: (lotId: number) => unknown;
   /** Test thay fetch của Google Chat (khi dùng onWon mặc định). */
   fetch?: FetchFn;
   /** Mặc định COALESCE_MS; test đặt 0. */
@@ -68,8 +68,10 @@ export class AuctionHub {
   private readonly graceMs: number;
   private readonly coalesceMs: number;
   private readonly onWon: (lotId: number) => void;
-  private readonly onStarted: (lotId: number) => void;
-  private readonly onClosed: (lotId: number) => void;
+  private readonly onStarted: (lotId: number) => unknown;
+  private readonly onClosed: (lotId: number) => unknown;
+  /** Tin Space chung gửi lần lượt (tin chốt món trước tới Google Chat trước tin mở món sau). */
+  private chatQueue: Promise<unknown> = Promise.resolve();
 
   constructor(private d: HubDeps) {
     this.now = d.now ?? Date.now;
@@ -81,8 +83,8 @@ export class AuctionHub {
     this.graceMs = d.graceMs ?? BID_GRACE_MS;
     this.coalesceMs = d.coalesceMs ?? COALESCE_MS;
     this.onWon = d.onWon ?? ((id) => { void notifyLotWon(d.sql, id, d.fetch); });
-    this.onStarted = d.onStarted ?? ((id) => { void notifyLotStarted(d.sql, id, d.fetch); });
-    this.onClosed = d.onClosed ?? ((id) => { void notifyLotClosed(d.sql, id, d.fetch); });
+    this.onStarted = d.onStarted ?? ((id) => notifyLotStarted(d.sql, id, d.fetch));
+    this.onClosed = d.onClosed ?? ((id) => notifyLotClosed(d.sql, id, d.fetch));
   }
 
   /** Tăng ngay mỗi lần changed(): memo dữ liệu công khai khác (danh sách đầy đủ, chi tiết món — api/auctions.ts) so số này để bỏ bản cũ. */
@@ -181,11 +183,11 @@ export class AuctionHub {
       for (const c of r.closed) {
         sent.push(this.changed({ type: "end", lotId: c.id }));
         if (c.result === "sold") this.onWon(c.id);
-        this.onClosed(c.id);
+        this.queueChat(() => this.onClosed(c.id));
       }
       for (const s of r.started) {
         sent.push(this.changed({ type: "start", lotId: s.id, title: s.title }));
-        this.onStarted(s.id);
+        this.queueChat(() => this.onStarted(s.id));
       }
       await Promise.all(sent);
       if (r.closed.length || r.started.length) this.nextAt = 0; // vừa chốt → xét ngay món kế tiếp ở nhịp sau
@@ -193,6 +195,10 @@ export class AuctionHub {
     } finally {
       this.running = false;
     }
+  }
+
+  private queueChat(fn: () => unknown): void {
+    this.chatQueue = this.chatQueue.then(fn).catch((e) => console.warn("[auction] Lỗi gửi tin Space chung:", (e as Error).message));
   }
 
   /** Chạy bộ lập lịch mỗi giây. ready() = false (vd. chưa migrate xong) thì bỏ qua nhịp đó. */

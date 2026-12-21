@@ -1,7 +1,7 @@
 import type { Sql } from "../db/index.ts";
 import { loadSettings } from "../settings.ts";
 import { configuredPublicUrl } from "../env.ts";
-import { chatLink, head, notifyChat, plain, tag, type FetchFn } from "../notify/chat.ts";
+import { chatLink, head, notifyChat, plain, sendChat, tag, type FetchFn } from "../notify/chat.ts";
 import { userGoogleId } from "../notify/store.ts";
 import { formatVnd } from "../../shared/notify.ts";
 import { payCode, type LotResult, type PayStatus } from "../../shared/auction.ts";
@@ -86,21 +86,21 @@ async function publicHook(sql: Sql): Promise<{ url: string; market: string } | n
   return s.auctionPublicNotify && s.auctionPublicWebhook ? { url: s.auctionPublicWebhook, market: s.gateTitle } : null;
 }
 
-/** Món vừa mở → tin vào Space chung. Không throw: lỗi chỉ ghi log. */
+/** Món vừa mở → tin vào Space chung; chờ tới khi Google Chat nhận xong (hub xếp hàng các tin). Không throw: lỗi chỉ ghi log. */
 export async function notifyLotStarted(sql: Sql, lotId: number, fetchFn?: FetchFn): Promise<void> {
   try {
     const h = await publicHook(sql);
     if (!h) return;
     const r = await getLotRow(sql, lotId);
     if (!r || !r.ends_at) return;
-    notifyChat(h.url, lotStartedText({ id: r.id, title: r.title, startPrice: r.start_price, step: r.step, endsAt: r.ends_at },
+    await sendChat(h.url, lotStartedText({ id: r.id, title: r.title, startPrice: r.start_price, step: r.step, endsAt: r.ends_at },
       configuredPublicUrl(), h.market), fetchFn);
   } catch (e) {
     console.warn("[auction] Không gửi được tin mở món:", (e as Error).message);
   }
 }
 
-/** Món vừa chốt → tin vào Space chung. Không throw: lỗi chỉ ghi log. */
+/** Món vừa chốt → tin vào Space chung; chờ tới khi Google Chat nhận xong. Không throw: lỗi chỉ ghi log. */
 export async function notifyLotClosed(sql: Sql, lotId: number, fetchFn?: FetchFn): Promise<void> {
   try {
     const h = await publicHook(sql);
@@ -108,7 +108,7 @@ export async function notifyLotClosed(sql: Sql, lotId: number, fetchFn?: FetchFn
     const r = await getLotRow(sql, lotId);
     if (!r || r.status !== "ended" || !r.result) return;
     const winnerGoogleId = r.winner_id ? await userGoogleId(sql, r.winner_id) : null;
-    notifyChat(h.url, lotEndedText({
+    await sendChat(h.url, lotEndedText({
       id: r.id, title: r.title, result: r.result, finalPrice: r.final_price, bidCount: r.bid_count,
       winnerName: r.winner_name, winnerGoogleId,
     }, h.market), fetchFn);

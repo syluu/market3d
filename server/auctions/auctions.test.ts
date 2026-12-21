@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestDb, type TestDb } from "../test/db.ts";
 import { placeBid } from "./bids.ts";
 import { auctionTick, type TickConfig } from "./scheduler.ts";
@@ -380,6 +380,30 @@ describe("tin đấu giá công khai (Space chung)", () => {
 });
 
 describe("hub", () => {
+  it("tin Space chung tới Google Chat đúng thứ tự: chốt món A (có người thắng) trước, mở món B sau", async () => {
+    const HOOK = "https://chat.googleapis.com/v1/spaces/PUB/messages?key=k&token=t";
+    await saveSettings(db.sql, { auctionPublicWebhook: HOOK, auctionPublicNotify: true }, null);
+    await db.sql`update users set google_id = '987654' where id = ${AN}`;
+    const sent: string[] = [];
+    // Tin chốt gửi chậm hơn (Google Chat phản hồi chậm) → nếu gửi song song thì tin mở tới trước.
+    const fake = async (_u: string, init: RequestInit) => {
+      const text = JSON.parse(String(init.body)).text as string;
+      if (text.includes("đã chốt")) await new Promise((r) => setTimeout(r, 30));
+      sent.push(text);
+      return new Response("{}");
+    };
+    const hub = new AuctionHub({ sql: db.sql, now: () => T0 + 400 * S, publish: () => {}, config: async () => CFG, onWon: () => {}, fetch: fake, coalesceMs: 0 });
+    const a = await liveLot();
+    await placeBid(db.sql, a, AN, 100_000, T0 + S);
+    const b = await createLot(db.sql, input({ title: "B" }), ADMIN);
+    await scheduleLot(db.sql, b.id, new Date(T0 + 10 * S), T0);
+    await hub.tick();
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[0]).toContain(`DG${a} đã chốt`);
+    expect(sent[1]).toContain(`DG${b.id} bắt đầu`);
+    await saveSettings(db.sql, { auctionPublicWebhook: null, auctionPublicNotify: false }, null);
+  });
+
   it("một nhịp vừa chốt món A vừa mở món B → onClosed(A) trước onStarted(B); món không ai trả cũng báo chốt", async () => {
     const calls: string[] = [];
     const hub = new AuctionHub({

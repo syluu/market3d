@@ -188,6 +188,19 @@ describe("thắng → giỏ → báo chuyển khoản → admin xác nhận", ()
     expect((await call("admin", "POST", "/api/admin/notify/test", { target: "market" })).status).toBe(204);
     expect(chat.sent.at(-1)!.text).toContain("đơn hàng của các sạp");
     await call("admin", "PUT", "/api/admin/settings", { marketWebhook: null, sellerWebhooks: true });
+    // webhook thông tin đấu giá (Space chung): gửi thử theo target, dùng link đã lưu
+    expect((await call("admin", "POST", "/api/admin/notify/test", { target: "auctionPublic" })).status).toBe(400); // chưa lưu
+    const PUB = HOOK.replace("AAAA", "PUBL");
+    const saved = await json(await call("admin", "PUT", "/api/admin/settings", { auctionPublicWebhook: PUB, auctionPublicNotify: true }));
+    expect(saved.body.settings).toMatchObject({ auctionPublicWebhook: PUB, auctionPublicNotify: true });
+    expect((await call("admin", "PUT", "/api/admin/settings", { auctionPublicWebhook: "https://evil.vn/x" })).status).toBe(400);
+    expect((await call("admin", "PUT", "/api/admin/settings", { auctionPublicNotify: "yes" })).status).toBe(400);
+    expect((await call("admin", "POST", "/api/admin/notify/test", { target: "auctionPublic" })).status).toBe(204);
+    expect(chat.sent.at(-1)!.url).toBe(PUB);
+    expect(chat.sent.at(-1)!.text).toContain("tin đấu giá cho mọi người");
+    expect(chat.sent.at(-1)!.text).toContain("Khi một món đấu giá bắt đầu hoặc chốt");
+    expect(chat.sent.at(-1)!.text).not.toContain("chuyển khoản");
+    await call("admin", "PUT", "/api/admin/settings", { auctionPublicWebhook: null, auctionPublicNotify: false });
   });
 
   it("cài đặt đấu giá không lộ ra catalog công khai", async () => {
@@ -196,6 +209,8 @@ describe("thắng → giỏ → báo chuyển khoản → admin xác nhận", ()
     const s = catalog.current.catalog.settings as unknown as Record<string, unknown>;
     expect(s).not.toHaveProperty("auctionPayment");
     expect(s).not.toHaveProperty("auctionWebhook");
+    expect(s).not.toHaveProperty("auctionPublicWebhook");
+    expect(s).not.toHaveProperty("auctionPublicNotify");
     // Xóa (null) lưu được — trước đây tx.json(null) ra SQL NULL và vi phạm not null.
     const cleared = await json(await call("admin", "PUT", "/api/admin/settings", { auctionPayment: null, auctionWebhook: null }));
     expect(cleared.status).toBe(200);

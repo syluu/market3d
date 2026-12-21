@@ -1,9 +1,10 @@
 import type { Sql } from "../db/index.ts";
 import { loadSettings } from "../settings.ts";
 import { configuredPublicUrl } from "../env.ts";
-import { chatLink, notifyChat, plain, type FetchFn } from "../notify/chat.ts";
+import { chatLink, head, notifyChat, plain, tag, type FetchFn } from "../notify/chat.ts";
+import { userGoogleId } from "../notify/store.ts";
 import { formatVnd } from "../../shared/notify.ts";
-import { payCode, type PayStatus } from "../../shared/auction.ts";
+import { payCode, type LotResult, type PayStatus } from "../../shared/auction.ts";
 import type { UserNotice } from "../../shared/userNotice.ts";
 import { userNotice } from "../world.ts";
 import { getLotRow } from "./rows.ts";
@@ -38,6 +39,81 @@ export async function notifyLotWon(sql: Sql, lotId: number, fetchFn?: FetchFn): 
     }, configuredPublicUrl(), s.gateTitle), fetchFn);
   } catch (e) {
     console.warn("[auction] Không gửi được thông báo chốt món:", (e as Error).message);
+  }
+}
+
+/* ── Tin công khai vào Space chung cho mọi người trong chợ (Cài đặt → Đấu giá → Webhook thông tin đấu giá) ──
+ * Không chứa email / mã chuyển khoản của người thắng. Chỉ gửi khi bật auctionPublicNotify VÀ có auctionPublicWebhook. */
+
+export interface LotStartInfo { id: number; title: string; startPrice: number; step: number; endsAt: Date }
+
+const vnTime = (d: Date) =>
+  d.toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", hour12: false });
+
+/** Món vừa mở. origin "" (chưa đặt PUBLIC_URL) → không kèm link. */
+export function lotStartedText(l: LotStartInfo, origin: string, market: string): string {
+  return [
+    `📣 ${head(market)} · *Đấu giá DG${l.id} bắt đầu!*`,
+    `Món: *${plain(l.title)}* — giá khởi điểm *${formatVnd(l.startPrice)}*, bước giá ${formatVnd(l.step)}`,
+    `Kết thúc lúc *${vnTime(l.endsAt)}* (có thể kéo dài nếu có người trả sát giờ)`,
+    origin ? `👉 Vào trả giá: ${chatLink(origin, "/auction/", "Trang đấu giá")}` : "",
+  ].filter(Boolean).join("\n");
+}
+
+export interface LotEndInfo {
+  id: number; title: string; result: LotResult; finalPrice: number | null; bidCount: number;
+  winnerName: string | null; winnerGoogleId: string | null;
+}
+
+/** Món vừa chốt: có người thắng → tag (chưa có ID Google → tên in đậm); không → "không có người thắng". */
+export function lotEndedText(l: LotEndInfo, market: string): string {
+  const top = `🔨 ${head(market)} · *Đấu giá DG${l.id} đã chốt*`;
+  const item = `Món: *${plain(l.title)}*`;
+  if (l.result !== "sold") {
+    const why = l.result === "reserve_not_met" ? "chưa đạt giá sàn" : "không ai trả giá";
+    return [top, item, `Phiên đấu giá đã kết thúc, không có người thắng (${why}).`].join("\n");
+  }
+  const who = tag(l.winnerGoogleId) || `*${plain(l.winnerName ?? "") || "người thắng"}*`;
+  return [
+    top, item,
+    `Giá cuối *${formatVnd(l.finalPrice ?? 0)}* sau ${l.bidCount} lượt trả giá.`,
+    `🎉 Chúc mừng ${who}!`,
+  ].join("\n");
+}
+
+async function publicHook(sql: Sql): Promise<{ url: string; market: string } | null> {
+  const s = await loadSettings(sql);
+  return s.auctionPublicNotify && s.auctionPublicWebhook ? { url: s.auctionPublicWebhook, market: s.gateTitle } : null;
+}
+
+/** Món vừa mở → tin vào Space chung. Không throw: lỗi chỉ ghi log. */
+export async function notifyLotStarted(sql: Sql, lotId: number, fetchFn?: FetchFn): Promise<void> {
+  try {
+    const h = await publicHook(sql);
+    if (!h) return;
+    const r = await getLotRow(sql, lotId);
+    if (!r || !r.ends_at) return;
+    notifyChat(h.url, lotStartedText({ id: r.id, title: r.title, startPrice: r.start_price, step: r.step, endsAt: r.ends_at },
+      configuredPublicUrl(), h.market), fetchFn);
+  } catch (e) {
+    console.warn("[auction] Không gửi được tin mở món:", (e as Error).message);
+  }
+}
+
+/** Món vừa chốt → tin vào Space chung. Không throw: lỗi chỉ ghi log. */
+export async function notifyLotClosed(sql: Sql, lotId: number, fetchFn?: FetchFn): Promise<void> {
+  try {
+    const h = await publicHook(sql);
+    if (!h) return;
+    const r = await getLotRow(sql, lotId);
+    if (!r || r.status !== "ended" || !r.result) return;
+    const winnerGoogleId = r.winner_id ? await userGoogleId(sql, r.winner_id) : null;
+    notifyChat(h.url, lotEndedText({
+      id: r.id, title: r.title, result: r.result, finalPrice: r.final_price, bidCount: r.bid_count,
+      winnerName: r.winner_name, winnerGoogleId,
+    }, h.market), fetchFn);
+  } catch (e) {
+    console.warn("[auction] Không gửi được tin chốt món:", (e as Error).message);
   }
 }
 

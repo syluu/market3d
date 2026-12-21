@@ -5,7 +5,7 @@ import { auctionChanged } from "../world.ts";
 import type { FetchFn } from "../notify/chat.ts";
 import { auctionTick, type TickConfig } from "./scheduler.ts";
 import { loadAuctionPublic } from "./state.ts";
-import { notifyLotWon } from "./notify.ts";
+import { notifyLotClosed, notifyLotStarted, notifyLotWon } from "./notify.ts";
 
 /** Kiểm tra lại DB ít nhất chừng này một lần kể cả khi không có gì đang chờ (phòng khi DB bị sửa tay). */
 const SAFETY_MS = 30_000;
@@ -25,6 +25,9 @@ export interface HubDeps {
   graceMs?: number;
   /** Món chốt có người thắng → Google Chat cho admin. Mặc định notifyLotWon (webhook đấu giá); test thay. */
   onWon?: (lotId: number) => void;
+  /** Món vừa mở / vừa chốt (mọi kết quả) → tin vào Space chung. Mặc định notifyLotStarted / notifyLotClosed; test thay. */
+  onStarted?: (lotId: number) => void;
+  onClosed?: (lotId: number) => void;
   /** Test thay fetch của Google Chat (khi dùng onWon mặc định). */
   fetch?: FetchFn;
   /** Mặc định COALESCE_MS; test đặt 0. */
@@ -65,6 +68,8 @@ export class AuctionHub {
   private readonly graceMs: number;
   private readonly coalesceMs: number;
   private readonly onWon: (lotId: number) => void;
+  private readonly onStarted: (lotId: number) => void;
+  private readonly onClosed: (lotId: number) => void;
 
   constructor(private d: HubDeps) {
     this.now = d.now ?? Date.now;
@@ -76,6 +81,8 @@ export class AuctionHub {
     this.graceMs = d.graceMs ?? BID_GRACE_MS;
     this.coalesceMs = d.coalesceMs ?? COALESCE_MS;
     this.onWon = d.onWon ?? ((id) => { void notifyLotWon(d.sql, id, d.fetch); });
+    this.onStarted = d.onStarted ?? ((id) => { void notifyLotStarted(d.sql, id, d.fetch); });
+    this.onClosed = d.onClosed ?? ((id) => { void notifyLotClosed(d.sql, id, d.fetch); });
   }
 
   /** Tăng ngay mỗi lần changed(): memo dữ liệu công khai khác (danh sách đầy đủ, chi tiết món — api/auctions.ts) so số này để bỏ bản cũ. */
@@ -174,8 +181,12 @@ export class AuctionHub {
       for (const c of r.closed) {
         sent.push(this.changed({ type: "end", lotId: c.id }));
         if (c.result === "sold") this.onWon(c.id);
+        this.onClosed(c.id);
       }
-      for (const s of r.started) sent.push(this.changed({ type: "start", lotId: s.id, title: s.title }));
+      for (const s of r.started) {
+        sent.push(this.changed({ type: "start", lotId: s.id, title: s.title }));
+        this.onStarted(s.id);
+      }
       await Promise.all(sent);
       if (r.closed.length || r.started.length) this.nextAt = 0; // vừa chốt → xét ngay món kế tiếp ở nhịp sau
       return r.closed.length + r.started.length > 0;

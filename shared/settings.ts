@@ -265,6 +265,10 @@ export interface MarketSettings {
   auctionResultSec: number;
   /** Đấu giá: Incoming Webhook Google Chat — người thắng báo đã chuyển khoản thì gửi tin vào đây (null = không gửi). */
   auctionWebhook: string | null;
+  /** Đấu giá: Incoming Webhook của Space chung cho mọi người trong chợ — món mở / chốt thì gửi tin (null = chưa khai). */
+  auctionPublicWebhook: string | null;
+  /** Đấu giá: bật gửi tin vào auctionPublicWebhook (tắt thì giữ link). */
+  auctionPublicNotify: boolean;
   /**
    * Đơn của sạp: true = mỗi người bán tự khai webhook Google Chat (tab Thanh toán); false = mọi sạp dùng chung
    * `marketWebhook` của admin (một Space chung, tin tag chủ sạp).
@@ -296,12 +300,13 @@ export const DEFAULT_SETTINGS: MarketSettings = {
   avatarStyle: "chibi", effects: DEFAULT_EFFECTS, showPerf: true, nameTagBox: true, donation: DEFAULT_DONATION, announcements: DEFAULT_ANNOUNCEMENTS,
   streetBanners: DEFAULT_STREET_BANNERS, events: [], tarotAi: false, tarotAiModel: TAROT_AI_DEFAULT_MODEL, tarotAiLimit: DEFAULT_TAROT_AI_LIMIT,
   auctionPayment: null, auctionChain: DEFAULT_AUCTION_CHAIN, auctionResultSec: RESULT_SEC.default, auctionWebhook: null,
+  auctionPublicWebhook: null, auctionPublicNotify: false,
   sellerWebhooks: true, marketWebhook: null, donationWebhook: null,
   collaborators: [], bots: DEFAULT_BOTS,
 };
 
 /** Các cài đặt không công khai (không có trong catalog): thư viện nhạc, cài đặt đấu giá. */
-export type PrivateSettingName = "stageTracks" | "tarotAiModel" | "tarotAiLimit" | "auctionPayment" | "auctionChain" | "auctionResultSec" | "auctionWebhook" | "sellerWebhooks" | "marketWebhook" | "donationWebhook" | "collaborators" | "bots";
+export type PrivateSettingName = "stageTracks" | "tarotAiModel" | "tarotAiLimit" | "auctionPayment" | "auctionChain" | "auctionResultSec" | "auctionWebhook" | "auctionPublicWebhook" | "auctionPublicNotify" | "sellerWebhooks" | "marketWebhook" | "donationWebhook" | "collaborators" | "bots";
 /** Phần gửi cho mọi người (trong catalog): bỏ các cài đặt không công khai. */
 export type PublicSettings = Omit<MarketSettings, PrivateSettingName>;
 
@@ -758,6 +763,8 @@ export const SETTING_FIELDS: { [K in keyof MarketSettings]: FieldDef<K> } = {
   auctionChain: { key: "auction_chain", public: false, parse: parseAuctionChain },
   auctionResultSec: { key: "auction_result_sec", public: false, parse: parseAuctionResultSec },
   auctionWebhook: { key: "auction_webhook", public: false, parse: parseChatWebhook },
+  auctionPublicWebhook: { key: "auction_public_webhook", public: false, parse: parseChatWebhook },
+  auctionPublicNotify: { key: "auction_public_notify", public: false, parse: parseBool("Gửi tin đấu giá vào Space chung") },
   sellerWebhooks: { key: "seller_webhooks", public: false, parse: parseBool("Cho người bán tự khai webhook") },
   marketWebhook: { key: "market_webhook", public: false, parse: parseChatWebhook },
   donationWebhook: { key: "donation_webhook", public: false, parse: parseChatWebhook },

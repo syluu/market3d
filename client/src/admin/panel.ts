@@ -15,13 +15,14 @@ import { DonationsTab } from "./donations.ts";
 import { CollabsTab } from "./collabs.ts";
 import { RentalsTab } from "./rentals.ts";
 import { AuditTab } from "./audit.ts";
+import { GamesTab } from "./games.ts";
 import type { Staff } from "../../../shared/catalog.ts";
 
 /** Các tab quản trị — dùng chung cho trang /admin/ và ngăn kéo trong chợ (dashboard.ts). */
-export type AdminTab = "stalls" | "rentals" | "orders" | "revenue" | "users" | "banners" | "stage" | "auctions" | "donations" | "announcements" | "events" | "settings" | "collabs" | "audit";
+export type AdminTab = "stalls" | "rentals" | "orders" | "revenue" | "users" | "banners" | "stage" | "auctions" | "donations" | "announcements" | "events" | "games" | "settings" | "collabs" | "audit";
 export const ADMIN_TABS: [AdminTab, string][] = [
   ["stalls", "Sạp"], ["rentals", "Thuê sạp"], ["orders", "Đơn hàng"], ["revenue", "Doanh thu"], ["users", "Người dùng"],
-  ["banners", "Duyệt banner"], ["stage", "Sân khấu"], ["auctions", "Đấu giá"], ["donations", "Ủng hộ"], ["announcements", "Thông báo"], ["events", "Sự kiện"], ["settings", "Cài đặt"],
+  ["banners", "Duyệt banner"], ["stage", "Sân khấu"], ["auctions", "Đấu giá"], ["donations", "Ủng hộ"], ["announcements", "Thông báo"], ["events", "Sự kiện"], ["games", "Trò chơi"], ["settings", "Cài đặt"],
   ["collabs", "Cộng tác viên"], ["audit", "Nhật ký"],
 ];
 /** Tab chỉ admin thấy; cộng tác viên thấy các tab còn lại (server cũng chặn các thao tác này). */
@@ -44,6 +45,7 @@ export function AdminTabView(p: { tab: AdminTab; meId: string; imageBase: string
     case "donations": return html`<${DonationsTab} canDelete=${p.staff === "admin"} />`;
     case "announcements": return html`<${BroadcastCard} /><${AnnouncementsTab} imageBase=${p.imageBase} /><${StreetBannersCard} imageBase=${p.imageBase} />`;
     case "events": return html`<${EventsTab} />`;
+    case "games": return html`<${GamesTab} />`;
     case "settings": return html`<${SettingsTab} imageBase=${p.imageBase} />`;
     case "collabs": return html`<${CollabsTab} />`;
     case "audit": return html`<${AuditTab} />`;

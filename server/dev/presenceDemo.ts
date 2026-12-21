@@ -21,6 +21,7 @@
  *   curl 'http://localhost:2567/api/demo/set?music=on&cors=0&volume=0.5'
  *   curl 'http://localhost:2567/api/demo/set?music=on&url=https%3A%2F%2Fyoutu.be%2FID'   → nhạc từ link YouTube (hoặc link .mp3 bất kỳ)
  *   curl 'http://localhost:2567/api/demo/set?music=on&track=1'  → "bài trong thư viện nhạc" (stage-audio/….wav, như file admin tải lên)
+ *   curl 'http://localhost:2567/api/demo/set?shooting=0&ringToss=1'  → tắt / bật trò chơi (như tab admin "Trò chơi")
  *   curl 'http://localhost:2567/api/demo/donate?name=Lan&amount=200000'  → giả lập admin xác nhận một lượt ủng hộ (anon=1: ẩn danh)
  *   curl 'http://localhost:2567/api/demo/set?banners=0'         → tắt hết băng rôn mẫu (banners=1 để bật lại)
  *   curl 'http://localhost:2567/api/demo/order?kind=new'        → popup "Đơn mới" cho chủ sạp A01 (mở ?devToken=demo-a); kind=claimed&id=101 → đơn 101 báo đã chuyển khoản
@@ -34,7 +35,7 @@ import { DEFAULT_SETTINGS, parseSettingsPatch, type MarketSettings, type StageSl
 import { apiFallbacks, publicRoutes } from "../api/public.ts";
 import { CatalogStore } from "../catalog.ts";
 import { startRoomServer } from "../test/roomServer.ts";
-import { catalogChanged, donationsChanged, orderNotice, sellerPing, setRows } from "../world.ts";
+import { catalogChanged, donationsChanged, orderNotice, sellerPing, setRows, world } from "../world.ts";
 import type { DonationBoard } from "../../shared/donations.ts";
 
 const LOOK_A: Look = { hairStyle: 1, hairColor: 2, skin: 1, topType: 1, topColor: 10, pattern: 4, patternColor: 0, bottomType: 0, bottomColor: 8, shoeColor: 3, bag: 0, eyes: 1, blush: 1, mouth: 2, accessory: 1 };
@@ -168,7 +169,7 @@ createServer((_req, res) => { res.writeHead(200, { "Content-Type": "audio/wav", 
 
 const store = new CatalogStore(async () => currentCatalog());
 // Như server/index.ts: catalog đổi → vùng đi theo số hàng mới, báo room (client tải lại /api/stalls).
-store.onChange((c) => { setRows(c.rows); catalogChanged(); });
+store.onChange((c) => { setRows(c.rows); world.games = c.settings.games; catalogChanged(); });
 await store.start();
 await startRoomServer({
   port: PORT,
@@ -207,6 +208,8 @@ await startRoomServer({
         ...(q.theme !== undefined ? { gateTheme: q.theme } : {}), ...(q.title !== undefined ? { gateTitle: q.title } : {}),
       });
       if (patch.ok) settings = { ...settings, ...patch.value };
+      // Bật / tắt trò chơi như tab admin "Trò chơi": ringToss=0|1, shooting=0|1.
+      for (const id of ["ringToss", "shooting"] as const) if (q[id] !== undefined) settings = { ...settings, games: { ...settings.games, [id]: q[id] !== "0" } };
       if (q.banners !== undefined) settings = { ...settings, streetBanners: q.banners === "0" ? NO_BANNERS : DEMO_STREET_BANNERS };
       if (q.slides !== undefined) settings = { ...settings, stageSlides: demoSlides(Math.max(0, Number(q.slides) || 0)) };
       if (q.seconds !== undefined) settings = { ...settings, stageSlideSeconds: Math.min(60, Math.max(3, Number(q.seconds) || 8)) };

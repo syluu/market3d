@@ -347,3 +347,20 @@ describe("cài đặt bot", () => {
     expect("bots" in publicSettings(DEFAULT_SETTINGS)).toBe(false);
   });
 });
+
+describe("cài đặt trò chơi", () => {
+  it("mặc định bật mọi trò, công khai, cộng tác viên sửa được", () => {
+    expect(DEFAULT_SETTINGS.games).toEqual({ ringToss: true, shooting: true });
+    expect(publicSettings(DEFAULT_SETTINGS).games).toEqual({ ringToss: true, shooting: true });
+    expect(COLLAB_SETTINGS).toContain("games");
+  });
+  it("nhận bật / tắt từng trò; trò thiếu (thêm sau lần lưu trước) thì bật", () => {
+    expect(parseSettingsPatch({ games: { ringToss: false, shooting: true } })).toEqual({ ok: true, value: { games: { ringToss: false, shooting: true } } });
+    expect(parseSettingsPatch({ games: { shooting: false } })).toEqual({ ok: true, value: { games: { ringToss: true, shooting: false } } });
+  });
+  it("từ chối giá trị không phải true/false, trò lạ hoặc không phải object", () => {
+    for (const games of [{ ringToss: "no" }, { shooting: 0 }, { darts: true }, null, [], true]) {
+      expect(parseSettingsPatch({ games }).ok).toBe(false);
+    }
+  });
+});

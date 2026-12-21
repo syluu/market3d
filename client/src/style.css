@@ -906,3 +906,5 @@ body.sg-on .seat-btn, body.sg-on .joystick, body.sg-on .qb, body.sg-on .hint, bo
 .sg-res-act button { flex: 1; border: 0; border-radius: 999px; padding: 11px 0; font: 700 15px "Be Vietnam Pro", system-ui, sans-serif; cursor: pointer; }
 .sg-again { background: #3ddc84; color: #0b2a17; }
 .sg-quit { background: rgba(255, 255, 255, .14); color: #fff; }
+/* Trò chơi admin tắt (tab "Trò chơi"): nút xám, không bấm được. */
+.ring-actions .seat-btn.closed { background: rgba(60, 62, 70, .9); box-shadow: 0 4px 14px rgba(0, 0, 0, .2); cursor: default; opacity: .9; }

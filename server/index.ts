@@ -60,6 +60,7 @@ const loader = sql
       const r = await loadCatalogAndOwners(sql, IMG_BASE);
       loadedOwners = r.owners;
       world.bots = r.bots; // cài đặt bot (riêng tư, không nằm trong catalog): room đọc ở nhịp bot kế tiếp
+      world.games = r.catalog.settings.games; // trò chơi đang bật: room chặn tossStart khi ném vòng tắt
       return r.catalog;
     }
   : null;

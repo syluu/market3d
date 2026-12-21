@@ -151,6 +151,7 @@ Không cần rời chợ: trên thanh trên cùng, nút **Admin** (tài khoản 
 - **Người dùng:** tìm theo email hoặc tên; cấp hoặc bỏ quyền admin; khóa tài khoản.
 - **Sân khấu:** slide trên màn hình lớn ở cuối chợ (tải ảnh lên hoặc dán link ảnh, tiêu đề, chú thích, ↑ ↓ sắp xếp, xóa, số giây mỗi slide) và nhạc (dán link YouTube hoặc link MP3, xem / nghe thử, âm lượng, **Bật nhạc** / **Tắt nhạc**; **Thư viện nhạc**: tải file MP3 / M4A / OGG / WAV từ máy lên, đổi tên, xóa, **Phát bài này**). Xem [Sân khấu cuối chợ](#sân-khấu-cuối-chợ).
 - **Duyệt banner:** banner người bán gửi lên. Mỗi banner hiện bản lớn, bản 400 px (đúng ảnh sẽ hiện trong chợ) và banner đang hiện của sạp (nếu có). Bấm **Duyệt**, hoặc **Từ chối** kèm lý do (≤ 200 ký tự, người bán sẽ thấy). Link xem trước hết hạn sau 10 phút; bấm **Tải lại** để lấy link mới.
+- **Trò chơi:** bật / tắt từng gian trò chơi trong chợ (🎯 Ném vòng cổ chai, 🔫 Bắn bia; khóa `games` trong `market_settings`, mặc định bật hết). Tắt thì gian vẫn đứng ở chỗ cũ (lối đi không đổi) nhưng nút vào chơi thành "🔒 … tạm đóng"; ai đang chơi thì được đưa ra, server từ chối `tossStart`. Bảng điểm / kỷ lục giữ nguyên. Cộng tác viên cũng sửa được. Người trong chợ thấy sau khoảng 1 giây. Thử với server demo: `curl 'http://localhost:2567/api/demo/set?shooting=0&ringToss=1'`.
 - **Cài đặt:**
   - **Cổng chào:** chọn chủ đề (Mặc định, Giáng sinh, Năm mới / Tết, Trung thu) và chữ trên cổng (≤ 40 ký tự, mặc định "CHỢ 3D"), bấm Lưu. Lưu trong DB (bảng `market_settings`), người trong chợ thấy cổng mới sau khoảng 1 giây, không phải tải lại trang. Xem [Cổng chào](#cổng-chào-4-chủ-đề).
   - **AOI:** bật hoặc tắt AOI, chỉnh số người tối đa và bán kính tầm nhìn. Có hiệu lực ngay nhưng chỉ lưu trong RAM; giá trị mặc định lúc khởi động lấy từ `AOI_ENABLED`, `AOI_MAX`, `AOI_RADIUS`.
@@ -240,6 +241,7 @@ Gian bắn bia ở đầu chợ, bên trái lối đi (đối diện gian ném v
 
 - **Chơi:** 60 giây, một người, trên lớp canvas 2D phủ kín màn hình. Cảm ứng: chạm vào bia là bắn. Chuột: rê để ngắm, bấm để bắn (chuột phải: nạp đạn). Bàn phím: mũi tên / WASD ngắm, Space bắn, R nạp, Esc thôi. Băng 6 viên, hết đạn tự nạp 1 giây. Vòng ngoài 10, hồng tâm 25, ngôi sao 50, bom −30; trúng liền 5 / 10 phát nhân ×2 / ×3. Màn dọc: khung chơi hẹp và cao hơn, bia to hơn 1,3 lần.
 - **Không làm nặng chợ:** code trò (`shootingGame.ts`, ~6 KB gzip) chỉ tải khi bấm chơi. Trong lúc chơi, `main.ts` bỏ qua cả khung hình chợ 3D (không vẽ, không cập nhật). Gian trong chợ: 2 draw call (gian gộp một geometry màu đỉnh + biển tên), ẩn khi camera xa hơn 65 m. Đo trên Chrome giả lập điện thoại 390 × 844, CPU chậm 4×: dạo chợ 88 FPS, đang bắn bia 144 FPS (giới hạn màn hình).
+- **Bật / tắt:** tab admin **Trò chơi** (tắt thì nút thành "🔒 Bắn bia tạm đóng", đang chơi thì được đưa ra).
 - **Điểm:** kỷ lục lưu ở máy (`localStorage`, khóa `shootingGallery.best`); chưa có bảng điểm chung (điểm do client tính, cần server tính như ném vòng trước khi lên bảng chung). Được ≥ 300 điểm thì nhân vật tự hoan hô.
 
 Code: `shared/shootingGallery.ts` (vị trí gian), `client/src/shootingGallery.ts` (gian 3D, nút, bật / tắt), `client/src/shootingGame.ts` (trò chơi, chuyển từ "Bắn bia" của mobile-control), khối chặn đi ở `walkBlocks` (`shared/stage.ts`).
@@ -254,6 +256,8 @@ Gian ném vòng ở lối vào, bên phải lối đi (cạnh hòm công đức,
 - **Bảng điểm:** treo trên mái gian (chạm vào hoặc bấm "🏆 Bảng điểm" để xem to). **Kỷ lục** (điểm cao nhất từ trước tới nay; bằng điểm thì người đạt trước giữ) được ghim trên đầu, bên dưới là **10 lượt gần nhất**. Mỗi lượt đủ 5 vòng được ghi vào bảng `ring_toss_games` (migration 016). Bảng mới gửi cho mọi người trong chợ ngay khi có người chơi xong. Trúng từ 3 vòng trở lên thì nhân vật tự hoan hô.
 - **Người khác thấy gì:** thấy bạn đứng ở làn và bảng điểm đổi. Vòng bay chỉ hiện ở máy người ném.
 - **Hiệu năng:** thêm 3 draw call (gian + 27 chai gộp một geometry, bảng điểm, 5 vòng InstancedMesh), khoảng 12 nghìn tam giác. Camera ở xa hơn 65 m thì ẩn cả gian. Không có vật lý: đường bay tính một lần lúc ném. Mạng: 1 tin mỗi cú ném, bảng điểm (~1 KB) chỉ gửi khi có người chơi xong. Đo trên Chrome desktop ở mức Vừa, giả lập CPU chậm 4×: 60 FPS và frame p95 16,8 ms, như lúc chưa có gian.
+
+Admin tắt trò ở tab **Trò chơi** thì nút thành "🔒 Ném vòng tạm đóng" (bảng điểm vẫn xem được) và server từ chối `tossStart` (`MSG_TOSS_CLOSED`).
 
 Code: `client/src/ringToss.ts` (gian, nhập liệu, HUD, bảng điểm), `shared/ringToss.ts` (lực, điểm rơi, trúng / trượt, làn, seed; có test), `server/ringToss.ts` (bảng điểm), các message `tossStart` / `toss` / `tossStop` trong `server/MarketRoom.ts`.
 

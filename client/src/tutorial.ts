@@ -23,7 +23,8 @@ const KEY_TIPS: [string, string][] = [
   ["Enter", "Chat với người đứng gần"],
   ["1–9, 0, -, =", "Động tác (hoặc nút 😀)"],
   ["P", "Chụp ảnh"],
-  ["E", "Ngồi / đứng ở sạp của bạn"],
+  ["E", "Ngồi / đứng ở sạp của bạn · ném vòng (ở gian đầu chợ)"],
+  ["F", "Bắn bia (đứng ở gian bắn bia đầu chợ)"],
 ];
 
 const isTouch = () => matchMedia("(pointer: coarse)").matches || document.body.classList.contains("has-joystick");

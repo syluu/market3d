@@ -31,6 +31,8 @@ export interface ShootingGalleryHost {
   onActive(active: boolean): void;
   /** Chơi xong một lượt (ví dụ: hoan hô khi được nhiều điểm). */
   onFinish(r: ShootResult): void;
+  /** Admin có bật trò bắn bia không (tab "Trò chơi"). Tắt: nút thành "tạm đóng", đang chơi thì thôi. */
+  enabled(): boolean;
 }
 
 export interface ShootingGallery {
@@ -142,13 +144,14 @@ export function createShootingGallery(h: ShootingGalleryHost): ShootingGallery {
   let best = Number(localStorage.getItem(BEST_KEY)) || 0;
 
   async function start() {
+    if (!h.enabled()) { h.note("Gian bắn bia đang tạm đóng"); return; }
     const p = h.pos();
     if (active || loading || !h.canPlay() || !p || Math.hypot(p.x - SHOOT_BOOTH.x, p.z - SHOOT_BOOTH.z) > SHOOT_NEAR) return;
     loading = true;
     btn.textContent = "⏳ Đang mở…";
     try {
       const { createShootingGame } = await import("./shootingGame.ts");
-      if (!h.canPlay()) return;
+      if (!h.canPlay() || !h.enabled()) return;
       active = true;
       h.face(SHOOT_BOOTH.yaw);
       actions.classList.add("hidden");
@@ -167,7 +170,7 @@ export function createShootingGallery(h: ShootingGalleryHost): ShootingGallery {
       h.note("Không mở được trò bắn bia, thử lại sau");
     } finally {
       loading = false;
-      btn.textContent = "🔫 Bắn bia (F)";
+      shownOpen = null; // update() vẽ lại nút theo trạng thái bật / tắt
     }
   }
 
@@ -181,7 +184,18 @@ export function createShootingGallery(h: ShootingGalleryHost): ShootingGallery {
 
   btn.addEventListener("click", () => void start());
 
+  /** Trạng thái bật / tắt đang hiện trên nút (null = cần vẽ lại). */
+  let shownOpen: boolean | null = null;
+
   function update() {
+    const open = h.enabled();
+    if (active && !open) { stop(); h.note("Gian bắn bia vừa tạm đóng"); }
+    if (open !== shownOpen && !loading) {
+      shownOpen = open;
+      btn.disabled = !open;
+      btn.classList.toggle("closed", !open);
+      btn.textContent = open ? "🔫 Bắn bia (F)" : "🔒 Bắn bia tạm đóng";
+    }
     const cp = h.camera.position;
     group.visible = Math.hypot(cp.x - SHOOT_BOOTH.x, cp.z - SHOOT_BOOTH.z) < HIDE_FAR;
     const p = h.pos();

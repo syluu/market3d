@@ -105,6 +105,8 @@ const BOT_SPAWN_PER_TICK = 15;
 export const MSG_INCENSE_FULL = "Bàn thờ đang đông người thắp hương, bạn chờ một chút nhé";
 /** Hết làn ném vòng (message "tossDenied"). */
 export const MSG_TOSS_FULL = "Gian ném vòng đang kín chỗ, bạn chờ một chút nhé";
+/** Admin tắt trò ném vòng (tab "Trò chơi"). */
+export const MSG_TOSS_CLOSED = "Gian ném vòng đang tạm đóng";
 
 export class MarketRoom extends Room<{ state: MarketState }> {
   maxClients = MAX_CLIENTS;
@@ -361,6 +363,7 @@ export class MarketRoom extends Room<{ state: MarketState }> {
       const p = this.state.players.get(client.sessionId);
       const tr = this.tracks.get(client.sessionId);
       if (!p || !tr || p.pose === POSE_SIT || p.pose === POSE_INCENSE) return;
+      if (!world.games.ringToss) { tr.tossLane = -1; tr.toss = null; client.send("tossDenied", MSG_TOSS_CLOSED); return; }
       let nearest = Infinity;
       for (let i = 0; i < TOSS_LANES; i++) { const s = laneSpot(i); nearest = Math.min(nearest, Math.hypot(tr.x - s.x, tr.z - s.z)); }
       if (nearest > TOSS_NEAR + 1) return;

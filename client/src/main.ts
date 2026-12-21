@@ -1604,6 +1604,7 @@ const ringToss = createRingToss({
   note: (t) => note(t),
   cheer: () => doEmote(EMOTE_CHEER),
   send: (type, data) => { if (!room?.connection.isOpen) return false; room.send(type, data); return true; },
+  enabled: () => catalog.settings.games?.ringToss !== false,
 });
 
 // ---------- Gian bắn bia ở đầu chợ (shootingGallery.ts): trò 2D phủ kín màn hình, lúc chơi thì ngừng vẽ chợ 3D ----------
@@ -1621,6 +1622,7 @@ const shooting = createShootingGallery({
     if (!on) last = performance.now(); // khung hình đầu sau khi chơi không tính cả quãng đã dừng
   },
   onFinish: (r) => { if (r.score >= 300) doEmote(EMOTE_CHEER); },
+  enabled: () => catalog.settings.games?.shooting !== false,
 });
 
 /** Zoom đích (cuộn / chụm đặt) và zoom đang dùng (tiến dần tới đích mỗi khung hình). Nhớ qua các lần vào chợ. */
@@ -2082,7 +2084,8 @@ function frame(now: number) {
   if (frameTimes.length > 120) frameTimes.shift();
   last = now;
   // Đang bắn bia: trò vẽ trên canvas riêng phủ kín màn hình, chợ 3D không vẽ / không cập nhật gì.
-  if (shooting.active) { requestAnimationFrame(frame); return; }
+  // Vẫn gọi shooting.update(): admin tắt trò lúc đang chơi thì đưa người chơi ra.
+  if (shooting.active) { shooting.update(); requestAnimationFrame(frame); return; }
 
   // 1) Di chuyển nhân vật của mình NGAY (client-side prediction); server chỉ sửa khi sai.
   if (me && customizing) {

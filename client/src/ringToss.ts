@@ -70,6 +70,8 @@ export interface RingTossHost {
   cheer(): void;
   /** Gửi message lên room; false nếu đang mất kết nối. */
   send(type: string, data?: unknown): boolean;
+  /** Admin có bật trò ném vòng không (tab "Trò chơi"). Tắt: nút thành "tạm đóng", đang chơi thì thôi. */
+  enabled(): boolean;
 }
 
 export interface RingToss {
@@ -327,6 +329,8 @@ export function createRingToss(h: RingTossHost): RingToss {
   document.body.append(actions, hud, power, pop, result);
 
   let active = false, near = false;
+  /** Trạng thái bật / tắt đang hiện trên nút. */
+  let shownOpen = true;
   /** Làn server giữ cho mình (−1 = chưa) và seed của lượt đang chơi (null = chưa có / lượt đã xong, chờ server). */
   let lane = -1;
   let seed: number | null = null;
@@ -421,6 +425,7 @@ export function createRingToss(h: RingTossHost): RingToss {
 
   /** Bấm "Ném vòng" / "Chơi lại": xin server một làn (giữ làn cũ nếu đang có) và seed của lượt mới. */
   function start() {
+    if (!h.enabled()) { h.note("Gian ném vòng đang tạm đóng"); return; }
     if (!h.canPlay() || asking) return;
     if (!h.send("tossStart")) { h.note("Đang mất kết nối, thử lại sau ít giây"); return; }
     asking = performance.now();
@@ -644,7 +649,15 @@ export function createRingToss(h: RingTossHost): RingToss {
       if (h.arrived() === pending) { h.clearArrived(); if (h.canPlay()) begin(); else stop(); }
       else if (h.target() !== pending) stop();
     }
+    const open = h.enabled();
+    if ((active || pending || asking) && !open) { stop(); h.note("Gian ném vòng vừa tạm đóng"); }
     if (active && (!p || !h.canPlay() || Math.hypot(p.x - spot().x, p.z - spot().z) > LEAVE)) stop();
+    if (open !== shownOpen) {
+      shownOpen = open;
+      btn.disabled = !open;
+      btn.classList.toggle("closed", !open);
+      btn.textContent = open ? "🎯 Ném vòng (E)" : "🔒 Ném vòng tạm đóng";
+    }
 
     let nearNow = false;
     if (!active && !pending && !asking && p && h.canPlay()) {

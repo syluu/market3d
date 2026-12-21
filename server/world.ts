@@ -7,7 +7,7 @@ import type { OrderNoticeMsg } from "../shared/notify.ts";
 import type { DonationMsg } from "../shared/donations.ts";
 import type { ShoutMsg } from "../shared/shout.ts";
 import type { UserNotice } from "../shared/userNotice.ts";
-import { DEFAULT_BOTS, type BotSettings } from "../shared/settings.ts";
+import { DEFAULT_BOTS, DEFAULT_GAMES, type BotSettings, type GameToggles } from "../shared/settings.ts";
 
 /** Sạp đã có người bán: ô (để tính ghế) và user id của người bán. Chỉ ở server, không gửi ra ngoài. */
 export interface StallOwner { slot: number; userId: string }
@@ -28,9 +28,11 @@ export const world: {
   rows: number;
   /** Bot dạo chợ (cài đặt admin, nạp cùng catalog): room thêm / bớt bot cho khớp ở nhịp kế tiếp. */
   bots: BotSettings;
+  /** Trò chơi đang bật (cài đặt công khai, nạp cùng catalog): room từ chối vào chơi trò đang tắt. */
+  games: GameToggles;
 } = {
   bounds: { ...BOUNDS }, walk: walkArea(MIN_ROWS), auth: null, allowGuests: false, stallOwners: new Map(), sellerHeartbeats: new SellerHeartbeats(),
-  rows: MIN_ROWS, bots: { ...DEFAULT_BOTS },
+  rows: MIN_ROWS, bots: { ...DEFAULT_BOTS }, games: { ...DEFAULT_GAMES },
 };
 
 export function setRows(rows: number) {

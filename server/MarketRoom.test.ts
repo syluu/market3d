@@ -7,7 +7,7 @@ import { SIT_NOT_OWNER, SIT_NO_STALL, SIT_TOO_FAR, SellerHeartbeats } from "./pr
 import { startRoomServer } from "./test/roomServer.ts";
 import { clampWalk, stageLayout, STAGE_RAIL_GAP, walkArea } from "../shared/stage.ts";
 import { catalogChanged, purchased, renamed, sellerPing, shout, setRows, setStallOwners, setStallSlots, world, type StallOwner } from "./world.ts";
-import { CHAT_COOLDOWN_MS, MSG_CHAT_DUPLICATE, MSG_CHAT_TOO_FAST, MSG_INCENSE_FULL, MSG_TOSS_FULL, REST_GRACE_MS, kickUser } from "./MarketRoom.ts";
+import { CHAT_COOLDOWN_MS, MSG_CHAT_DUPLICATE, MSG_CHAT_TOO_FAST, MSG_INCENSE_FULL, MSG_TOSS_CLOSED, MSG_TOSS_FULL, REST_GRACE_MS, kickUser } from "./MarketRoom.ts";
 import { INCENSE_SLOTS } from "../shared/incense.ts";
 import { BOTTLES, TOSS_LANES, TOSS_MIN_GAP_MS, laneSpot, powerFor, tossOutcome } from "../shared/ringToss.ts";
 import { resetRingTossForTest } from "./ringToss.ts";
@@ -560,7 +560,22 @@ describe("MarketRoom: khóa tài khoản", () => {
 });
 
 describe("MarketRoom: ném vòng", () => {
-  afterEach(() => { resetRingTossForTest(); });
+  afterEach(() => { resetRingTossForTest(); world.games = { ringToss: true, shooting: true }; });
+
+  it("admin tắt trò ném vòng (tab Trò chơi): từ chối vào chơi, bật lại thì được", async () => {
+    const s = laneSpot(0);
+    const a = await join({ x: s.x, z: s.z });
+    await until(() => a.me());
+    world.games = { ringToss: false, shooting: true };
+    a.room.send("tossStart");
+    await until(() => last(a.msgs, "tossDenied") !== undefined);
+    expect(last(a.msgs, "tossDenied")).toBe(MSG_TOSS_CLOSED);
+    expect(last(a.msgs, "tossLane")).toBeUndefined();
+    world.games = { ringToss: true, shooting: true };
+    await sleep(450);
+    a.room.send("tossStart");
+    await until(() => last(a.msgs, "tossLane") !== undefined);
+  });
 
   it("giữ làn trống gần nhất cho người đứng gần gian; hết làn thì báo; ở xa thì bỏ qua", async () => {
     const people: Awaited<ReturnType<typeof join>>[] = [];

@@ -282,7 +282,19 @@ export interface MarketSettings {
   collaborators: string[];
   /** Bot dạo chợ (server/bots.ts): làm chợ đông hoặc để thử tải. Chỉ admin thấy; trong chợ bot trông như người thật. */
   bots: BotSettings;
+  /** Trò chơi trong chợ (tab admin "Trò chơi"): bật / tắt từng gian. Tắt: gian vẫn đứng đó nhưng treo biển tạm đóng. */
+  games: GameToggles;
 }
+
+/** Bật / tắt từng trò chơi trong chợ. Thêm trò mới: thêm khóa ở đây, GAME_LIST và DEFAULT_GAMES. */
+export interface GameToggles { ringToss: boolean; shooting: boolean }
+export type GameId = keyof GameToggles;
+/** Danh sách trò cho tab admin (thứ tự hiện), kèm chỗ đặt gian để admin dễ nhận ra. */
+export const GAME_LIST: readonly { id: GameId; name: string; where: string }[] = [
+  { id: "ringToss", name: "🎯 Ném vòng cổ chai", where: "Đầu chợ, bên phải lối vào (3 làn, có bảng điểm chung)" },
+  { id: "shooting", name: "🔫 Bắn bia", where: "Đầu chợ, bên trái lối vào (chơi một mình, kỷ lục lưu ở máy)" },
+];
+export const DEFAULT_GAMES: GameToggles = { ringToss: true, shooting: true };
 
 /** Bot dạo chợ: bật / tắt và số bot (0–BOTS_MAX). */
 export interface BotSettings { enabled: boolean; count: number }
@@ -302,7 +314,7 @@ export const DEFAULT_SETTINGS: MarketSettings = {
   auctionPayment: null, auctionChain: DEFAULT_AUCTION_CHAIN, auctionResultSec: RESULT_SEC.default, auctionWebhook: null,
   auctionPublicWebhook: null, auctionPublicNotify: false,
   sellerWebhooks: true, marketWebhook: null, donationWebhook: null,
-  collaborators: [], bots: DEFAULT_BOTS,
+  collaborators: [], bots: DEFAULT_BOTS, games: DEFAULT_GAMES,
 };
 
 /** Các cài đặt không công khai (không có trong catalog): thư viện nhạc, cài đặt đấu giá. */
@@ -703,6 +715,21 @@ function parseBots(v: unknown): ParseResult<BotSettings> {
   return { ok: true, value: { enabled: v.enabled, count: v.count } };
 }
 
+/** Trò nào thiếu trong giá trị đã lưu (trò thêm sau khi admin lưu lần trước) thì lấy mặc định (bật). */
+function parseGames(v: unknown): ParseResult<GameToggles> {
+  if (!isObj(v)) return { ok: false, error: "Cài đặt trò chơi không hợp lệ" };
+  const ids = GAME_LIST.map((g) => g.id);
+  const bad = onlyKeys(v, ids, "Trò chơi");
+  if (bad) return { ok: false, error: bad };
+  const out = { ...DEFAULT_GAMES };
+  for (const id of ids) {
+    if (v[id] === undefined) continue;
+    if (typeof v[id] !== "boolean") return { ok: false, error: `Bật / tắt trò "${id}" phải là true/false` };
+    out[id] = v[id] as boolean;
+  }
+  return { ok: true, value: out };
+}
+
 function parseTarotModel(v: unknown): ParseResult<string> {
   const t = typeof v === "string" ? v.trim() : "";
   if (!t || t.length > 100 || !TAROT_MODEL_RE.test(t)) return { ok: false, error: "Tên model phải có dạng nhà-cung-cấp/tên-model, vd. anthropic/claude-haiku-5.5" };
@@ -726,10 +753,11 @@ function parseCollaborators(v: unknown): ParseResult<string[]> {
 }
 
 /**
- * Cài đặt cộng tác viên được sửa (PUT /api/admin/settings): các tab Sân khấu (slide, nhạc, thư viện nhạc), Thông báo và Sự kiện.
+ * Cài đặt cộng tác viên được sửa (PUT /api/admin/settings): các tab Sân khấu (slide, nhạc, thư viện nhạc), Thông báo, Sự kiện
+ * và Trò chơi.
  * Các cài đặt khác (tab Cài đặt, danh sách cộng tác viên) chỉ admin.
  */
-export const COLLAB_SETTINGS: readonly (keyof MarketSettings)[] = ["stageSlides", "stageSlideSeconds", "stageMusic", "stageVideo", "stageLights", "stageTracks", "announcements", "streetBanners", "events"];
+export const COLLAB_SETTINGS: readonly (keyof MarketSettings)[] = ["stageSlides", "stageSlideSeconds", "stageMusic", "stageVideo", "stageLights", "stageTracks", "announcements", "streetBanners", "events", "games"];
 
 interface FieldDef<K extends keyof MarketSettings> {
   /** Khóa trong bảng market_settings. */
@@ -770,6 +798,7 @@ export const SETTING_FIELDS: { [K in keyof MarketSettings]: FieldDef<K> } = {
   donationWebhook: { key: "donation_webhook", public: false, parse: parseChatWebhook },
   collaborators: { key: "collaborators", public: false, parse: parseCollaborators },
   bots: { key: "bots", public: false, parse: parseBots },
+  games: { key: "games", public: true, parse: parseGames },
 };
 
 export const SETTING_NAMES = Object.keys(SETTING_FIELDS) as (keyof MarketSettings)[];

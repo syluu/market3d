@@ -13,7 +13,10 @@ export function WebhookCard(p: {
   load: () => Promise<string | null>;
   save: (url: string | null) => Promise<string | null>;
   test: (url: string) => Promise<void>;
+  /** Chữ trạng thái / nút xóa link khi việc bật-tắt nằm ở công tắc riêng (mặc định: "Đang bật" / "Chưa bật" / "Tắt"). */
+  labels?: { on: string; off: string; clear: string };
 }) {
+  const lb = p.labels ?? { on: "Đang bật", off: "Chưa bật", clear: "Tắt" };
   const [saved, setSaved] = useState<string | null | undefined>(undefined);
   const [url, setUrl] = useState("");
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
@@ -63,11 +66,11 @@ export function WebhookCard(p: {
         <input type="url" placeholder="https://chat.googleapis.com/v1/spaces/…/messages?key=…&token=…"
           value=${url} onInput=${(e: Event) => setUrl(val(e))} />
       </label>
-      <p class=${saved ? "ok" : "muted"}><small>${saved ? "Đang bật" : "Chưa bật"}</small></p>
+      <p class=${saved ? "ok" : "muted"}><small>${saved ? lb.on : lb.off}</small></p>
       <div class="row">
         <button class="primary" disabled=${busy}>Lưu</button>
         <button type="button" disabled=${busy} onClick=${test}>Gửi thử</button>
-        ${saved && html`<button type="button" class="danger" disabled=${busy} onClick=${off}>Tắt</button>`}
+        ${saved && html`<button type="button" class="danger" disabled=${busy} onClick=${off}>${lb.clear}</button>`}
       </div>
       ${msg && html`<p class=${msg.ok ? "ok" : "err"}>${msg.text}</p>`}
       <details>

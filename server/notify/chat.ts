@@ -76,10 +76,10 @@ export function plain(s: string): string {
 }
 
 /** Tag một người trong Google Chat theo ID Google (chuỗi số đã kiểm tra lúc đăng nhập). */
-const tag = (googleId: string | null | undefined) => (googleId && /^[0-9]{1,32}$/.test(googleId) ? `<users/${googleId}>` : "");
+export const tag = (googleId: string | null | undefined) => (googleId && /^[0-9]{1,32}$/.test(googleId) ? `<users/${googleId}>` : "");
 
 /** Tên chợ admin đặt (Cài đặt → Cổng chào → Chữ trên cổng) đứng đầu mọi tin. */
-const head = (market: string) => `*${plain(market) || "Chợ 3D"}*`;
+export const head = (market: string) => `*${plain(market) || "Chợ 3D"}*`;
 
 /** mention = ID Google của chủ sạp (null = chưa biết → không tag). */
 export function orderClaimedText(o: OrderView, origin: string, market: string, mention?: string | null): string {
@@ -117,15 +117,18 @@ export function lotSubmittedText(l: LotSubmission, origin: string, market: strin
 }
 
 /** mention = ID Google của người bấm "Gửi thử" → tag chính họ để thấy tag có hoạt động. */
-export function testText(where: string, market: string, mention?: string | null): string {
-  const t = `✅ ${head(market)}: webhook cho ${plain(where)} hoạt động. Khi người mua báo đã chuyển khoản, tin sẽ gửi vào đây.`;
+export const TEST_NEXT_DEFAULT = "Khi người mua báo đã chuyển khoản, tin sẽ gửi vào đây.";
+
+/** next = câu nói khi nào Space này có tin (mặc định: tin chuyển khoản). */
+export function testText(where: string, market: string, mention?: string | null, next = TEST_NEXT_DEFAULT): string {
+  const t = `✅ ${head(market)}: webhook cho ${plain(where)} hoạt động. ${next}`;
   return tag(mention) ? `${t}\n👤 Thử tag: ${tag(mention)}` : t;
 }
 
 /** Gửi tin thử (nút "Gửi thử"); lỗi từ Google Chat → 400 kèm lý do để người dùng sửa link. */
 export async function sendTest(
-  url: string, where: string, market: string, mention: string | null, fetchFn?: FetchFn,
+  url: string, where: string, market: string, mention: string | null, fetchFn?: FetchFn, next?: string,
 ): Promise<void> {
-  try { await sendChat(url, testText(where, market, mention), fetchFn); }
+  try { await sendChat(url, testText(where, market, mention, next), fetchFn); }
   catch (e) { throw new ValidationError("Gửi thử không được: " + (e as Error).message); }
 }

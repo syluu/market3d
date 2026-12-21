@@ -210,20 +210,29 @@ export function adminApiRoutes(app: Application, d: AdminDeps) {
     res.json({ settings, versions });
   }));
 
-  // Gửi thử webhook Google Chat (Cài đặt): target "auction" (đấu giá) hoặc "market" (webhook chung cho đơn của mọi sạp).
+  // Gửi thử webhook Google Chat (Cài đặt): target "auction" (thanh toán đấu giá), "auctionPublic" (tin đấu giá cho Space
+  // chung), "market" (webhook chung cho đơn của mọi sạp) hoặc "donation".
   // Link trong body; để trống thì dùng link đã lưu. Tin tag chính admin đang bấm để thấy tag có hoạt động.
   r.post("/notify/test", adminOnly, handle(async (req, res) => {
     const body = (req.body ?? {}) as { webhook?: unknown; target?: unknown };
-    const target = body.target === "market" ? "market" : body.target === "donation" ? "donation" : "auction";
+    const targets = ["market", "donation", "auctionPublic"] as const;
+    const target = targets.find((t) => t === body.target) ?? "auction";
     const p = parseChatWebhook(body.webhook);
     if (!p.ok) throw new ValidationError(p.error);
     const settings = await loadSettings(d.sql);
-    const saved = { market: settings.marketWebhook, donation: settings.donationWebhook, auction: settings.auctionWebhook }[target];
+    const saved = {
+      market: settings.marketWebhook, donation: settings.donationWebhook, auction: settings.auctionWebhook,
+      auctionPublic: settings.auctionPublicWebhook,
+    }[target];
     const url = p.value ?? saved;
     if (!url) throw new ValidationError("Chưa có link webhook");
     const mention = await userGoogleId(d.sql, (req as AuthedRequest).user.id);
-    const where = { market: "đơn hàng của các sạp", donation: "ủng hộ quỹ", auction: "đấu giá" }[target];
-    await sendTest(url, where, settings.gateTitle, mention, d.fetch);
+    const where = {
+      market: "đơn hàng của các sạp", donation: "ủng hộ quỹ", auction: "theo dõi thanh toán đấu giá",
+      auctionPublic: "tin đấu giá cho mọi người",
+    }[target];
+    const next = target === "auctionPublic" ? "Khi một món đấu giá bắt đầu hoặc chốt, tin sẽ gửi vào đây." : undefined;
+    await sendTest(url, where, settings.gateTitle, mention, d.fetch, next);
     res.status(204).end();
   }));
 

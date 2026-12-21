@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestDb, type TestDb } from "../test/db.ts";
 import { placeBid } from "./bids.ts";
 import { auctionTick, type TickConfig } from "./scheduler.ts";
@@ -10,7 +10,8 @@ import {
 import { claimLot, listWon } from "./buyer.ts";
 import { AuctionHub } from "./hub.ts";
 import { BID_GRACE_MS, type AuctionMessage, type LotInput } from "../../shared/auction.ts";
-import { lotWonText } from "./notify.ts";
+import { lotWonText, notifyLotClosed, notifyLotStarted } from "./notify.ts";
+import { saveSettings } from "../settings.ts";
 import { pendingCounts } from "../admin/pending.ts";
 import { listMine } from "./submissions.ts";
 
@@ -335,7 +336,87 @@ describe("thanh toán", () => {
   });
 });
 
+describe("tin đấu giá công khai (Space chung)", () => {
+  const HOOK = "https://chat.googleapis.com/v1/spaces/PUB/messages?key=k&token=t";
+  let sent: string[] = [];
+  const fake = async (_url: string, init: RequestInit) => { sent.push(JSON.parse(String(init.body)).text); return new Response("{}"); };
+  beforeEach(async () => {
+    sent = [];
+    await saveSettings(db.sql, { auctionPublicWebhook: null, auctionPublicNotify: false, gateTitle: "Chợ Tết" }, null);
+  });
+
+  it("chỉ gửi khi bật công tắc VÀ có link", async () => {
+    const id = await liveLot();
+    await saveSettings(db.sql, { auctionPublicWebhook: HOOK }, null);
+    await notifyLotStarted(db.sql, id, fake);
+    expect(sent).toEqual([]); // có link, công tắc tắt
+    await saveSettings(db.sql, { auctionPublicWebhook: null, auctionPublicNotify: true }, null);
+    await notifyLotStarted(db.sql, id, fake);
+    expect(sent).toEqual([]); // bật, chưa có link
+    await saveSettings(db.sql, { auctionPublicWebhook: HOOK }, null);
+    await notifyLotStarted(db.sql, id, fake);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("*Chợ Tết*");
+    expect(sent[0]).toContain("Tai nghe");
+  });
+
+  it("món chốt có người thắng: tag Google ID, không lộ email / mã chuyển khoản; không ai trả → không có người thắng", async () => {
+    await saveSettings(db.sql, { auctionPublicWebhook: HOOK, auctionPublicNotify: true }, null);
+    await db.sql`update users set google_id = '987654' where id = ${AN}`;
+    const id = await liveLot();
+    await placeBid(db.sql, id, AN, 100_000, T0 + S);
+    await auctionTick(db.sql, CFG, T0 + 400 * S);
+    await notifyLotClosed(db.sql, id, fake);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("<users/987654>");
+    expect(sent[0]).not.toContain("an@x.vn");
+    expect(sent[0]).not.toMatch(/chuyển khoản|nội dung/i); // mã DG… là mã món công khai, nhưng không kèm hướng dẫn chuyển khoản
+
+    const none = await liveLot({}, T0 + 500 * S);
+    await auctionTick(db.sql, CFG, T0 + 900 * S);
+    await notifyLotClosed(db.sql, none, fake);
+    expect(sent[1]).toContain("không có người thắng");
+  });
+});
+
 describe("hub", () => {
+  it("tin Space chung tới Google Chat đúng thứ tự: chốt món A (có người thắng) trước, mở món B sau", async () => {
+    const HOOK = "https://chat.googleapis.com/v1/spaces/PUB/messages?key=k&token=t";
+    await saveSettings(db.sql, { auctionPublicWebhook: HOOK, auctionPublicNotify: true }, null);
+    await db.sql`update users set google_id = '987654' where id = ${AN}`;
+    const sent: string[] = [];
+    // Tin chốt gửi chậm hơn (Google Chat phản hồi chậm) → nếu gửi song song thì tin mở tới trước.
+    const fake = async (_u: string, init: RequestInit) => {
+      const text = JSON.parse(String(init.body)).text as string;
+      if (text.includes("đã chốt")) await new Promise((r) => setTimeout(r, 30));
+      sent.push(text);
+      return new Response("{}");
+    };
+    const hub = new AuctionHub({ sql: db.sql, now: () => T0 + 400 * S, publish: () => {}, config: async () => CFG, onWon: () => {}, fetch: fake, coalesceMs: 0 });
+    const a = await liveLot();
+    await placeBid(db.sql, a, AN, 100_000, T0 + S);
+    const b = await createLot(db.sql, input({ title: "B" }), ADMIN);
+    await scheduleLot(db.sql, b.id, new Date(T0 + 10 * S), T0);
+    await hub.tick();
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[0]).toContain(`DG${a} đã chốt`);
+    expect(sent[1]).toContain(`DG${b.id} bắt đầu`);
+    await saveSettings(db.sql, { auctionPublicWebhook: null, auctionPublicNotify: false }, null);
+  });
+
+  it("một nhịp vừa chốt món A vừa mở món B → onClosed(A) trước onStarted(B); món không ai trả cũng báo chốt", async () => {
+    const calls: string[] = [];
+    const hub = new AuctionHub({
+      sql: db.sql, now: () => T0 + 400 * S, publish: () => {}, config: async () => CFG, onWon: () => {},
+      onStarted: (id) => calls.push(`start:${id}`), onClosed: (id) => calls.push(`end:${id}`), coalesceMs: 0,
+    });
+    const a = await liveLot();
+    const b = await createLot(db.sql, input({ title: "B" }), ADMIN);
+    await scheduleLot(db.sql, b.id, new Date(T0 + 10 * S), T0);
+    await hub.tick();
+    expect(calls).toEqual([`end:${a}`, `start:${b.id}`]);
+  });
+
   it("nhịp lập lịch mở / chốt món và phát tin start / end; trả giá phát trạng thái mới; chốt có người thắng → báo admin", async () => {
     let t = T0;
     const msgs: AuctionMessage[] = [];

@@ -196,6 +196,8 @@ describe("/api/admin/settings: phiên bản (hai admin sửa cùng lúc)", () =>
     const music = (volume: number) => ({ url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", playing: false, volume });
     const cases: [string, unknown, unknown][] = [
       ["auctionWebhook", hook(1), hook(2)],
+      ["auctionPublicWebhook", hook(7), hook(8)],
+      ["auctionPublicNotify", true, false],
       ["marketWebhook", hook(3), null],
       ["donationWebhook", hook(5), hook(6)],
       ["sellerWebhooks", false, true],

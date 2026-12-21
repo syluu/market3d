@@ -33,14 +33,50 @@ function useSettingKey<K extends keyof MarketSettings>(key: K) {
     },
   };
 }
-const testHook = (target: "auction" | "market" | "donation") => (url: string) =>
+const testHook = (target: "auction" | "auctionPublic" | "market" | "donation") => (url: string) =>
   api<void>("/api/admin/notify/test", { method: "POST", body: JSON.stringify({ webhook: url, target }) });
 
-/** Webhook Google Chat cho đấu giá: người thắng báo đã chuyển khoản → tin vào Space của công ty. */
+/**
+ * Webhook thông tin đấu giá: Space chung cho mọi người trong chợ — món bắt đầu (kèm link trả giá) và món chốt (giá cuối,
+ * tag người thắng). Công tắc riêng: tắt thì giữ link, bật lại dùng tiếp.
+ */
+function AuctionPublicWebhookCard() {
+  const [on, setOn] = useState<boolean | null>(null);
+  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const notify = useSettingKey("auctionPublicNotify");
+  const hook = useSettingKey("auctionPublicWebhook");
+  const title = "Webhook thông tin đấu giá (Space cho mọi người trong chợ)";
+  useEffect(() => { notify.load().then(setOn, (e) => setMsg({ text: errMsg(e), ok: false })); }, []);
+  if (on === null) return html`<div class="card"><h3>${title}</h3><p class=${msg ? "err" : "muted"}>${msg?.text ?? "Đang tải…"}</p></div>`;
+  const toggle = async (v: boolean) => {
+    setBusy(true);
+    try { setOn(await notify.save(v)); setMsg({ text: v ? "Đã bật gửi tin đấu giá" : "Đã tắt gửi tin đấu giá", ok: true }); }
+    catch (e) { setMsg({ text: errMsg(e), ok: false }); }
+    setBusy(false);
+  };
+  return html`
+    <div class="card">
+      <h3>${title}</h3>
+      <label class="check">
+        <input type="checkbox" checked=${on} disabled=${busy} onChange=${(e: Event) => { void toggle((e.currentTarget as HTMLInputElement).checked); }} />
+        Bật gửi tin đấu giá
+      </label>
+      <p class="muted"><small>Khi một món bắt đầu: tin kèm link vào trả giá. Khi món chốt: giá cuối và tag người thắng (người thắng cần
+        đã đăng nhập chợ bằng Google và ở trong Space). Tắt thì giữ link bên dưới, bật lại là gửi tiếp.</small></p>
+      ${msg && html`<p class=${msg.ok ? "ok" : "err"}>${msg.text}</p>`}
+    </div>
+    <${WebhookCard} title="Link webhook thông tin đấu giá"
+      hint=${"Dán link Incoming Webhook của Space chung (mọi người trong chợ). Tin không có email hay hướng dẫn chuyển khoản của người thắng."}
+      labels=${{ on: "Đã lưu link", off: "Chưa có link", clear: "Xóa link" }}
+      load=${hook.load} save=${hook.save} test=${testHook("auctionPublic")} />`;
+}
+
+/** Webhook theo dõi thanh toán đấu giá: Space của admin — món chốt có người thắng, người thắng báo đã chuyển khoản, món chờ duyệt. */
 function AuctionWebhookCard() {
   const hook = useSettingKey("auctionWebhook");
-  return html`<${WebhookCard} title="Đấu giá: thông báo qua Google Chat"
-    hint=${"Khi người thắng bấm \u201CTôi đã chuyển khoản\u201D, chợ gửi tin (mã DG…, món, số tiền, người thắng) vào Space này để kiểm tra tài khoản công ty."}
+  return html`<${WebhookCard} title="Webhook theo dõi thanh toán đấu giá (Space admin)"
+    hint=${"Dành cho admin: khi món chốt có người thắng, khi người thắng bấm \u201CTôi đã chuyển khoản\u201D (mã DG…, món, số tiền, người thắng) và khi có món mới chờ duyệt, chợ gửi tin vào Space này để kiểm tra tài khoản công ty."}
     load=${hook.load} save=${hook.save} test=${testHook("auction")} />`;
 }
 
@@ -199,7 +235,7 @@ const SECTIONS = [
   { id: "look", title: "Nhân vật & không khí", hint: "Kiểu nhân vật, ánh sáng, hiệu ứng" },
   { id: "donation", title: "Ủng hộ quỹ", hint: "Tài khoản quỹ, mã QR, thông báo Google Chat" },
   { id: "orders", title: "Đơn hàng: thông báo qua Google Chat", hint: "Webhook riêng từng sạp hoặc chung" },
-  { id: "auction", title: "Đấu giá", hint: "Tài khoản nhận tiền, nối tiếp tự động, thông báo" },
+  { id: "auction", title: "Đấu giá", hint: "Tài khoản nhận tiền, nối tiếp tự động, tin Google Chat cho mọi người và cho admin" },
   { id: "tarot", title: "Thầy Tarot AI", hint: "AI viết lời giải theo câu hỏi của khách" },
   { id: "bots", title: "Bot dạo chợ", hint: "Thêm người đi dạo cho chợ đông, hoặc để thử tải" },
   { id: "aoi", title: "AOI – tầm nhìn", hint: "Số người và bán kính mỗi người thấy" },
@@ -233,7 +269,7 @@ export function SettingsTab({ imageBase }: { imageBase: string }) {
     look: html`<${LookCard} />`,
     donation: html`<${DonationCard} imageBase=${imageBase} />`,
     orders: html`<${OrderWebhookCard} />`,
-    auction: html`<${AuctionCard} /><${AuctionWebhookCard} />`,
+    auction: html`<${AuctionCard} /><${AuctionPublicWebhookCard} /><${AuctionWebhookCard} />`,
     tarot: html`<${TarotAiCard} />`,
     bots: html`<${BotCard} />`,
     aoi: html`<${AoiCard} />`,

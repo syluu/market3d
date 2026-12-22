@@ -97,6 +97,15 @@ describe("quản lý hộ sạp (X-Manage-Stall)", () => {
     expect(world.sellerHeartbeats.size).toBe(0);
   });
 
+  it("gửi banner cho sạp khi quản lý hộ (vé → confirm) → chờ duyệt", async () => {
+    const t = await (await call("collab", "POST", "/api/uploads", { kind: "banner" }, stall)).json();
+    store.put(PENDING_BUCKET, t.path);
+    store.put(PENDING_BUCKET, thumbPath(t.path));
+    const r = await call("collab", "POST", "/api/uploads/confirm", { kind: "banner", path: t.path }, stall);
+    expect(r.status).toBe(200);
+    expect((await r.json()).banner.status).toBe("pending");
+  });
+
   it("gỡ banner chờ duyệt của sạp khi quản lý hộ", async () => {
     const t = await (await call("seller", "POST", "/api/uploads", { kind: "banner" })).json();
     store.put(PENDING_BUCKET, t.path);

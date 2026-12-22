@@ -1,6 +1,6 @@
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import type { Sql } from "../db/index.ts";
-import type { AuthedRequest } from "../auth.ts";
+import type { AuthUser, AuthedRequest } from "../auth.ts";
 import { slotPosition } from "../../shared/catalog.ts";
 import { auditAction, auditMiddleware } from "../admin/audit.ts";
 
@@ -9,6 +9,11 @@ import { auditAction, auditMiddleware } from "../admin/audit.ts";
  * /api/uploads/*. Không có header → như cũ (người bán dùng sạp của mình).
  */
 export const MANAGE_STALL_HEADER = "x-manage-stall";
+
+/** Người bán mà thao tác được tính cho: quản lý hộ → chủ sạp hiện tại (banner kiểm người bán chưa đổi bằng seller_id). */
+export function actingSellerId(u: AuthUser): string {
+  return u.managing ? u.managing.sellerId ?? "" : u.id;
+}
 
 /**
  * Đặt sau `auth.required`, trước `requireStall`. Có header: chỉ staff (admin / cộng tác viên) được qua, sạp phải còn;

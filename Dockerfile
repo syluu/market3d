@@ -22,7 +22,7 @@ ENV NODE_ENV=production PORT=2567
 COPY package.json package-lock.json ./
 RUN --mount=type=bind,source=deploy/certs,target=/tmp/certs \
     if ls /tmp/certs/*.crt >/dev/null 2>&1; then cat /tmp/certs/*.crt > /tmp/extra-ca.pem; export NODE_EXTRA_CA_CERTS=/tmp/extra-ca.pem; fi; \
-    npm ci --omit=dev; rc=$?; rm -f /tmp/extra-ca.pem; npm cache clean --force; exit $rc
+    npm ci --omit=dev; rc=$?; npm cache clean --force; rm -f /tmp/extra-ca.pem; exit $rc
 COPY tsconfig.json ./
 COPY shared shared
 COPY server server

@@ -6,6 +6,10 @@ import type { MeView } from "../../../shared/catalog.ts";
 import { SELLER_TABS, SellerTabView, useSellerData, type SellerTab } from "./panel.ts";
 import { staffTitle } from "../../../shared/admin.ts";
 import { startPresencePing } from "./presence.ts";
+import { parseManageParam, setManagedStall } from "../manageStall.ts";
+
+/** /seller/?stall=<id>: admin / cộng tác viên quản lý hộ sạp đó. */
+const MANAGE = parseManageParam(location.search);
 
 const BASE_TITLE = "Quản lý sạp – Chợ 3D";
 
@@ -21,10 +25,13 @@ export function App(p: { imageBase: string }) {
     onAuthChange(refresh);
   }, []);
 
-  const key = me && me.stallId !== null ? `${me.id}:${me.stallId}` : null;
+  const managing = !!me?.staff && MANAGE !== null;
+  setManagedStall(managing ? MANAGE : null);
+  const key = !me ? null : managing ? `${me.id}:m${MANAGE}` : me.stallId !== null ? `${me.id}:${me.stallId}` : null;
   const { data, err, reload } = useSellerData(key, () => setMe(null)); // hết phiên → nút đăng nhập
   // Đang mở trang này (và đang hiện) → người trong chợ thấy người bán online, không phải "(vắng)".
-  useEffect(() => (key !== null ? startPresencePing() : undefined), [key]);
+  // Quản lý hộ thì không ping: khách không tưởng chủ sạp đang có mặt.
+  useEffect(() => (key !== null && !managing ? startPresencePing() : undefined), [key]);
 
   const logout = async () => { await signOut(); setMe(null); };
 
@@ -40,7 +47,14 @@ export function App(p: { imageBase: string }) {
       <a href="/">Về chợ</a>
     </main>`;
   }
-  if (me.stallId === null) {
+  if (MANAGE !== null && !me.staff) {
+    return html`<main class="center">
+      <h1>Quản lý sạp</h1>
+      <p>Chỉ admin / cộng tác viên quản lý hộ sạp được.</p>
+      <div class="row"><button onClick=${logout}>Đăng xuất</button><a href="/">Về chợ</a></div>
+    </main>`;
+  }
+  if (me.stallId === null && !managing) {
     return html`<main class="center">
       <h1>Quản lý sạp</h1>
       <p>Tài khoản <b>${me.email}</b> chưa được gán sạp nào. Nhờ admin gán sạp cho email này.</p>
@@ -58,6 +72,8 @@ export function App(p: { imageBase: string }) {
       <a href="/">Về chợ</a>
       <button onClick=${logout}>Đăng xuất</button>
     </header>
+    ${managing && html`<p class="manage-note">Bạn đang quản lý hộ sạp
+      <b>${data ? `${data.stall.code} · ${data.stall.name}` : `#${MANAGE}`}</b> · <a href="/admin/">Về Admin</a></p>`}
     <main>
       <${SellerTabView} tab=${tab} data=${data} err=${err} imageBase=${p.imageBase} baseTitle=${BASE_TITLE} reload=${reload} />
     </main>`;

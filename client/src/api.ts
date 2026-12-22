@@ -2,6 +2,7 @@ import { EMPTY_CATALOG, type AppConfig, type Catalog, type MeView } from "../../
 import { normalizeSettings } from "../../shared/settings.ts";
 import { accessToken } from "./auth.ts";
 import { MSG_OFFLINE, apiErrorMessage } from "./apiError.ts";
+import { manageHeaders } from "./manageStall.ts";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -27,6 +28,7 @@ export async function api<T>(path: string, init: RequestInit & { auth?: boolean 
   const headers = new Headers(init.headers);
   const token = auth ? await accessToken() : null;
   if (token) headers.set("Authorization", `Bearer ${token}`);
+  for (const [k, v] of Object.entries(manageHeaders(path))) headers.set(k, v);
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   let res: Response;
   try {

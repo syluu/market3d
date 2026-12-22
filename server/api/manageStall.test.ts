@@ -106,3 +106,38 @@ describe("quản lý hộ sạp (X-Manage-Stall)", () => {
     expect(r.status).toBe(200);
   });
 });
+
+describe("nhật ký khi quản lý hộ", () => {
+  const audit = () => db.sql<{ actor_email: string; action: string; target: string; detail: Record<string, unknown> }[]>`
+    select actor_email, action, target, detail from admin_audit order by id`;
+  const product = async () => (await (await call("seller", "POST", "/api/seller/products", { name: "Trà", price: 1000, category: "drink" })).json()).id as number;
+  beforeEach(async () => { await db.sql`delete from admin_audit`; });
+
+  it("sửa sản phẩm → một dòng seller.products.update, target là mã ô", async () => {
+    const id = await product();
+    expect((await call("collab", "PATCH", `/api/seller/products/${id}`, { price: 2000 }, stall)).status).toBe(200);
+    const rows = await audit();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ actor_email: "ctv@x.vn", action: "seller.products.update", target: "A01" });
+  });
+
+  it("lưu webhook → link bị che trong nhật ký", async () => {
+    await saveSettings(db.sql, { sellerWebhooks: true, marketWebhook: null }, null);
+    const webhook = "https://chat.googleapis.com/v1/spaces/X/messages?key=k&token=t";
+    expect((await call("collab", "PUT", "/api/seller/notify", { webhook }, stall)).status).toBe(200);
+    const rows = await audit();
+    expect(rows).toHaveLength(1);
+    expect((rows[0].detail.body as { webhook: string }).webhook).toBe("***");
+    expect(JSON.stringify(rows[0].detail)).not.toContain("token=t");
+  });
+
+  it("GET, presence, xin vé upload, request lỗi, chủ sạp tự sửa → không ghi", async () => {
+    await call("collab", "GET", "/api/seller/stall", undefined, stall);
+    await call("collab", "POST", "/api/seller/presence", undefined, stall);
+    await call("collab", "POST", "/api/uploads", { kind: "banner" }, stall);
+    expect((await call("collab", "PATCH", "/api/seller/products/999999", { price: 2 }, stall)).status).toBe(404);
+    const id = await product();
+    await call("seller", "PATCH", `/api/seller/products/${id}`, { price: 3000 });
+    expect(await audit()).toHaveLength(0);
+  });
+});

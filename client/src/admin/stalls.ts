@@ -150,6 +150,7 @@ export function StallsTab({ staff = "admin" }: { staff?: Staff }) {
               ${(s.openOrders ?? 0) > 0 && html`<br /><small class="muted">${s.openOrders} đơn chưa xong</small>`}</td>
             <td class="act">
               <button onClick=${() => edit(s)}>Sửa</button>
+              <button onClick=${() => { window.open(`/seller/?stall=${s.id}`, "_blank", "noopener"); }}>Quản lý sạp</button>
               ${isAdmin && html`<button class="danger" onClick=${() => { void remove(s); }}>Gỡ</button>`}
             </td>
           </tr>`;

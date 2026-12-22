@@ -17,6 +17,7 @@ import {
 import { confirmBanner, createBannerUpload } from "../seller/banner.ts";
 import { sellerBannerRoutes } from "./banners.ts";
 import { sellerPing } from "../world.ts";
+import { actingSellerId, manageStall } from "../seller/manage.ts";
 import { listOrders, ordersCsv } from "../orders/reports.ts";
 import { parseListQuery } from "../orders/validate.ts";
 import { vnToday } from "../../shared/orders.ts";
@@ -41,6 +42,7 @@ export function sellerApiRoutes(app: Application, d: SellerDeps): Router {
   const writes = rateLimit(d.limits?.writes ?? new RateLimiter(60));
   const uploads = rateLimit(d.limits?.uploads ?? new RateLimiter(30));
   const pings = rateLimit(d.limits?.presence ?? new RateLimiter(10));
+  const manage = manageStall(d.sql);
 
   /** Ghi xong thì nạp lại catalog trước khi trả lời: đồ trên quầy và version của sạp đổi ngay. */
   // Sản phẩm đổi (kể cả tồn kho) → nạp lại catalog và bỏ memo tồn kho để người mua thấy ngay.
@@ -56,7 +58,7 @@ export function sellerApiRoutes(app: Application, d: SellerDeps): Router {
   // ---- /api/seller ----
   const r = express.Router();
   r.use(
-    d.auth.required, requireStall,
+    d.auth.required, manage, requireStall,
     (req: Request, res: Response, next: NextFunction) => {
       if (req.method === "GET" || req.path === "/presence") next(); else writes(req, res, next);
     },
@@ -65,7 +67,8 @@ export function sellerApiRoutes(app: Application, d: SellerDeps): Router {
 
   // Trang /seller đang mở và đang hiện: người bán được coi là online (presence 3) tới SELLER_ONLINE_TTL_MS sau lần cuối.
   r.post("/presence", pings, (req, res) => {
-    sellerPing(stallOf(req), (req as AuthedRequest).user.id);
+    // Quản lý hộ không làm sạp thành "người bán đang online".
+    if (!(req as AuthedRequest).user.managing) sellerPing(stallOf(req), (req as AuthedRequest).user.id);
     res.status(204).end();
   });
 
@@ -123,7 +126,7 @@ export function sellerApiRoutes(app: Application, d: SellerDeps): Router {
   // ---- /api/uploads ----
   const u = express.Router();
   u.use(
-    d.auth.required, requireStall,
+    d.auth.required, manage, requireStall,
     (_req: Request, res: Response, next: NextFunction) => {
       if (!d.images) { res.status(503).json({ error: "Server chưa bật upload ảnh (thiếu SUPABASE_SERVICE_ROLE_KEY)" }); return; }
       next();
@@ -142,7 +145,7 @@ export function sellerApiRoutes(app: Application, d: SellerDeps): Router {
     const c = parseUploadConfirmRequest(req.body);
     if (c.kind === "banner") {
       // Bản chờ duyệt không vào catalog công khai → không nạp lại catalog.
-      res.json({ banner: await confirmBanner(d.sql, d.images!, stallOf(req), (req as AuthedRequest).user.id, c.path) });
+      res.json({ banner: await confirmBanner(d.sql, d.images!, stallOf(req), actingSellerId((req as AuthedRequest).user), c.path) });
       return;
     }
     const out = await confirmUpload(d.sql, d.images!, stallOf(req), c);

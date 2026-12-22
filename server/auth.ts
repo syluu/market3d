@@ -25,6 +25,8 @@ export interface AuthUser {
   look: Look | null;
   stallId: number | null;
   nameConfirmed: boolean;
+  /** Admin / cộng tác viên đang quản lý hộ sạp này (header X-Manage-Stall, server/seller/manage.ts); stallId = sạp đó. */
+  managing?: { stallId: number; code: string; sellerId: string | null };
 }
 
 export interface AuthDeps {
@@ -318,6 +320,7 @@ export function requireStaff(req: Request, res: Response, next: NextFunction) {
 /** Sau `auth.required`: chỉ cho qua người bán (hoặc admin) đang có sạp. */
 export function requireStall(req: Request, res: Response, next: NextFunction) {
   const u = (req as Partial<AuthedRequest>).user;
+  if (u?.managing) { next(); return; }
   if (!u || u.stallId === null || (u.role !== "seller" && u.role !== "admin")) {
     res.status(403).json({ error: "Bạn chưa có sạp" });
     return;

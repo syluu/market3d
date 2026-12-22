@@ -8,6 +8,7 @@ import { handle } from "./handle.ts";
 import {
   approveBanner, cancelPendingBanner, dropBannerFiles, listPendingBanners, rejectBanner, removeBanner,
 } from "../seller/banner.ts";
+import { actingSellerId } from "../seller/manage.ts";
 import { parseBannerDecision, parseBannerReject } from "../seller/validate.ts";
 
 export interface BannerDeps {
@@ -19,7 +20,7 @@ export interface BannerDeps {
 
 const stallOf = (req: Request) => (req as AuthedRequest).user.stallId!;
 /** Người bán đang thao tác: hàm banner kiểm tra lại họ vẫn là người bán của sạp (admin có thể vừa đổi). */
-const userOf = (req: Request) => (req as AuthedRequest).user.id;
+const userOf = (req: Request) => actingSellerId((req as AuthedRequest).user);
 
 /**
  * Gắn vào router /api/seller (đã có auth, requireStall, giới hạn ghi, express.json).

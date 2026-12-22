@@ -1,5 +1,6 @@
 import { api, ApiError } from "../api.ts";
 import { accessToken } from "../auth.ts";
+import { manageHeaders } from "../manageStall.ts";
 import {
   vnToday,
   type AdminStats, type OrderView, type PaymentInfo, type SellerStats, type StatsRange, type StatusFilter,
@@ -64,7 +65,8 @@ export const adminStatsApi = (r: StatsRange) => api<AdminStats>(`/api/admin/stat
 /** Tải CSV (cần header Authorization nên không dùng được thẻ <a href> trực tiếp). Người bán: chỉ đơn của sạp mình. */
 export async function downloadOrdersCsv(q: OrderQuery, base: "/api/admin" | "/api/seller" = "/api/admin"): Promise<void> {
   const token = await accessToken();
-  const res = await fetch(`${base}/orders.csv?${qs(q)}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const path = `${base}/orders.csv?${qs(q)}`;
+  const res = await fetch(path, { headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...manageHeaders(path) } });
   if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({}))).error ?? `HTTP ${res.status}`);
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement("a");

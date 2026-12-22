@@ -9,6 +9,7 @@
 #   RESTART_DOCKER  =1 để restart docker sau khi cài và sau khi gỡ CA. Chỉ cần khi phải kéo image mới
 #                   từ Docker Hub (lỗi "x509: certificate signed by unknown authority"); container sẽ khởi động lại.
 #   SERVICES        dịch vụ cần build (mặc định: app).
+#   PULL            =0 để bỏ qua git pull (code đã đưa lên bằng git bundle, xem deploy/certs/README.md).
 set -euo pipefail
 
 # Cả phần dưới nằm trong { ... exit; }: bash đọc hết trước khi chạy, nên `git pull` sửa chính file này cũng không sao.
@@ -47,8 +48,12 @@ cp "$CA_SRC" "$SYS_CA"
 update-ca-certificates >/dev/null
 if [ "${RESTART_DOCKER:-0}" = 1 ]; then systemctl restart docker; fi
 
-echo "==> git pull"
-git -C "$REPO" pull
+if [ "${PULL:-1}" = 1 ]; then
+  echo "==> git pull"
+  git -C "$REPO" pull
+else
+  echo "==> Bỏ qua git pull (PULL=0), dùng code hiện có: $(git -C "$REPO" log --oneline -1)"
+fi
 
 echo "==> Build + chạy: $SERVICES"
 cp "$CA_SRC" "$BUILD_CA"

@@ -20,3 +20,6 @@ deploy/backups/
 
 # Video demo + script quay/dựng (1.1 GB, chứa .mp4): giữ trên máy, không đưa lên repo
 video/
+
+# CA bổ sung lúc build (deploy/certs/README.md): không commit
+deploy/certs/*.crt

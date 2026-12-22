@@ -9,3 +9,4 @@ deploy
 .env*
 .playwright-mcp
 *.log
+!deploy/certs

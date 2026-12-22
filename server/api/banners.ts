@@ -19,7 +19,11 @@ export interface BannerDeps {
 
 const stallOf = (req: Request) => (req as AuthedRequest).user.stallId!;
 /** Người bán đang thao tác: hàm banner kiểm tra lại họ vẫn là người bán của sạp (admin có thể vừa đổi). */
-const userOf = (req: Request) => (req as AuthedRequest).user.id;
+/** Quản lý hộ: thao tác như chủ sạp hiện tại (banner kiểm người bán chưa đổi bằng seller_id). */
+const userOf = (req: Request) => {
+  const u = (req as AuthedRequest).user;
+  return u.managing ? u.managing.sellerId ?? "" : u.id;
+};
 
 /**
  * Gắn vào router /api/seller (đã có auth, requireStall, giới hạn ghi, express.json).
